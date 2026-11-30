@@ -152,7 +152,7 @@ function stage(g: Game, P: number, E: number, low: boolean, seed: number): Cast 
   const side = tune.side ?? 1, reach = Math.max(eHQ.hx, eHQ.hz), van: Unit[] = [];
   const want = uP.clone().multiplyScalar(-.2).addScaledVector(perp, side), diag = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => V3(a, 0, b).normalize()).sort((a, b) => b.dot(want) - a.dot(want));
   // Nearer for a slim headquarters, so it still fills the frame; the diagonal with the clearest view of it, and level ground, wins.
-  const out2 = clamp(Math.max(eHQ.h * 1.25, reach * 3.2), 18, 25), hb = V3(eHQ.pos.x, T.h(eHQ.pos.x, eHQ.pos.z) + eHQ.h * .5, eHQ.pos.z);
+  const out2 = clamp(Math.max(eHQ.h * 1.25, reach * 3.2), 19.5, 24), hb = V3(eHQ.pos.x, T.h(eHQ.pos.x, eHQ.pos.z) + eHQ.h * .5, eHQ.pos.z);
   let dg = diag[0], bestC = 1e9; diag.forEach((d, i) => { const x = eHQ.pos.x + d.x * out2, z = eHQ.pos.z + d.z * out2, [sx, sz] = spot(g, x, z, 1.4); if (Math.hypot(sx - x, sz - z) > 2.5 || Math.abs(T.h(x, z) - T.h(eHQ.pos.x, eHQ.pos.z)) > 2) return;
     const e = V3(x, T.h(x, z) + 1.6, z); let cl = i * .5; for (const p of g.props) { if (!p.alive || p.dress || p.h < 1.2) continue; const k = clamp(((p.x - e.x) * (hb.x - e.x) + (p.z - e.z) * (hb.z - e.z)) / ((hb.x - e.x) ** 2 + (hb.z - e.z) ** 2), 0, 1); if (k <= 0 || k >= .97) continue; if (Math.hypot(e.x + (hb.x - e.x) * k - p.x, e.z + (hb.z - e.z) * k - p.z) < p.r + 2.5) cl += 3 + p.h * .2; }
     if (!lineClear(g, e, hb)) cl += 50; if (cl < bestC) { bestC = cl; dg = d; } });
@@ -368,7 +368,9 @@ export class Flyover {
     g.dustT = 0; g.thudT = 0;   // the menu leaves its dust and thud clocks part-run
     // The game's effect pools (puffs, tracers, chunks, scorch...) hand out their first free slot and roll its dice only when one is free,
     // so slots the menu or the last film left busy would change the rolls: every slot starts free.
-    for (const v of [...Object.values(g), ...Object.values(g.fx)]) if (Array.isArray(v) && v.length && v[0] && typeof v[0] === 'object' && ((v[0] as any).m?.isObject3D || (v[0] as any).g?.isObject3D || (v[0] as any).obj?.isObject3D) && typeof (v[0] as any).t === 'number')
+    // The hit effects' fallen bodies and loose pieces are not pools: they are let go of, not cleared slot by slot.
+    { const fx = g.fx as any; for (const b of fx.bodies || []) if (b.obj) g.scene.remove(b.obj); for (const q of fx.pieces || []) g.scene.remove(q.o); if (fx.bodies) fx.bodies.length = 0; if (fx.pieces) fx.pieces.length = 0; }
+    for (const v of [...Object.values(g), ...Object.values(g.fx)]) if (Array.isArray(v) && v !== (g.fx as any).bodies && v !== (g.fx as any).pieces && v.length && v[0] && typeof v[0] === 'object' && ((v[0] as any).m?.isObject3D || (v[0] as any).g?.isObject3D || (v[0] as any).obj?.isObject3D) && typeof (v[0] as any).t === 'number')
       for (const e of v as any[]) { e.t = 0; (e.m || e.g || e.obj).visible = false; if ('rest' in e) e.rest = false; if ('u' in e) e.u = null; }
     // The hit effects roll the real Math.random (src/hitfx.ts keeps its own), and they fill the same puff and chip pools as the world, whose
     // rolls happen only when a slot is free. While the film runs the hit effects get pools of their own, the back part of each (split()).

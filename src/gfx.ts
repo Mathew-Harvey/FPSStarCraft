@@ -121,7 +121,7 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
-uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
+uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uFill,uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
@@ -305,12 +305,15 @@ void main(){
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
   vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  // Fill: light thrown back off the ground into the shade. Only things seen from a stride away on any side ask for it (the cover kit);
+  // they keep more of their paint in the shade, and the inker's deep hatching and spotted blacks ease off to match. 0 for everything else.
+  shc=mix(shc,base*vec3(.7,.66,.8),uFill); deep*=1.-uFill*.8;
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
   // Inside each flat tone the form still turns a little, the way their painters grade a panel by hand, and hard things take a
   // streak of shine where the sun glances off them.
-  { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat));
+  { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat)*(1.-uFill*.5));
     float shn=uShine+vSh; vec3 hv=normalize(normalize(vL)+normalize(-vP)); float sp=pow(max(dot(n,hv),0.),mix(6.,70.,shn));
     col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22)); }
   // A sculpted model says where it tucks in and where it stands proud. Tucks take the dark an inker lays into a fold, down to a
@@ -333,7 +336,7 @@ void main(){
   float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2;
   col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch);
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
-  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
+  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uFill));
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
@@ -374,10 +377,10 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
-export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
+export interface ToonOpts { /** Light in the shade, 0 to 1 (see uFill in the shader). */ fill?: number; color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uFill: { value: o.fill || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
   });
 }

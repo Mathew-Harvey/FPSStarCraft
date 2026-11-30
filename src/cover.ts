@@ -17,7 +17,8 @@ import { MAP, VHOME, ROAD, NORTH_PATH, OUTPOST, UNIT, swapEnd, roadPt, startXZ, 
 import { multi, MATCH } from './core/sides';
 import { turn as ringTurn } from './teammaps';
 import * as T from './terrain';
-import { M, G, mk, beam, offDice, V3 } from './gfx';
+import { M, TX, G, mk, beam, offDice, V3, R, rnd, toonMaterial, INK, tone, stencil, grime, paint, type Ctx } from './gfx';
+import { skin, pen, nicks, scrawl } from './skins';
 import { slab, rbox } from './sculpt';
 import { bake } from './models';
 import { shape } from './weak';
@@ -297,13 +298,13 @@ export function upK(g: Game, me: Unit, tx: number, tz: number, ty?: number) {
 export function coverHurt(g: Game, p: Prop) {
   const pc = p.cover!, k = p.hp / p.maxHp, want = k < 1 / 3 ? 2 : k < 2 / 3 ? 1 : 0; if (want <= pc.stage) return; pc.stage = want; show(pc);
   if (g.evq) return; const mat = g.propMat(p);
-  for (let i = 0; i < 4 + want * 2; i++) { const [x, z] = world(pc, (Math.random() * 2 - 1) * pc.hu, (Math.random() * 2 - 1) * pc.hv); g.chunk(V3(x, pc.gy + pc.top * (.5 + Math.random() * .5), z), .25 + Math.random() * .3, i % 2 ? mat : M.conc, 4, V3(pc.x, pc.gy, pc.z), true); }
+  for (let i = 0; i < 4 + want * 2; i++) { const [x, z] = world(pc, (Math.random() * 2 - 1) * pc.hu, (Math.random() * 2 - 1) * pc.hv); g.chunk(V3(x, pc.gy + pc.top * (.5 + Math.random() * .5), z), .25 + Math.random() * .3, i % 2 ? mat : offDice(kit).conc, 4, V3(pc.x, pc.gy, pc.z), true); }
   g.puff(V3(pc.x, pc.gy + pc.top * .6, pc.z), 3, Math.min(3, pc.hu * .6 + .6), M.dust, 1, 1.4);
 }
 /** A piece comes down: chunks the size of its blocks fly out from its boxes, dust, a thump. Its boxes are gone at once, so whoever stood on it falls. */
 export function coverBreak(g: Game, p: Prop) {
   const pc = p.cover!; if (pc.obj) pc.obj.visible = false; if (g.evq) return;
-  const mats = pc.kind === 'low' ? [M.conc, M.conc, M.rockB] : pc.kind === 'screen' ? [M.corr, M.steelD, M.conc] : pc.kind === 'tall' ? [M.wallD, M.wallR, M.pD] : [M.wallY, M.wallT, M.steelD];
+  const k = offDice(kit), mats = pc.kind === 'low' ? [k.conc, k.conc, M.rockB] : pc.kind === 'screen' ? [k.corr, k.panel, k.conc] : pc.kind === 'tall' ? [k.crateT, k.crateO, k.bolt] : [k.crateY, k.crateT, k.deck];
   for (const q of pc.parts) { const vol = q.hu * q.hv * (q.y1 - q.y0), n = Math.max(2, Math.min(9, Math.round(vol * 1.4)));
     for (let i = 0; i < n; i++) { const [x, z] = world(pc, q.cu + (Math.random() * 2 - 1) * q.hu, q.cv + (Math.random() * 2 - 1) * q.hv); g.chunk(V3(x, pc.gy + q.y0 + Math.random() * (partTop(q, q.cu) - q.y0), z), Math.min(1.3, .35 + Math.random() * .6 + Math.min(q.hu, q.hv) * .3), mats[i % 3], 5, V3(pc.x, pc.gy, pc.z), true); } }
   for (let i = 0; i < 4; i++) { const [x, z] = world(pc, (Math.random() * 2 - 1) * pc.hu, (Math.random() * 2 - 1) * pc.hv); g.puff(V3(x, pc.gy + pc.top * .5, z), 3, Math.min(4, pc.hu * .7 + .8), M.dust, 1.4, 1.6); }
@@ -315,7 +316,46 @@ function show(pc: CoverPiece) { if (pc.looks) pc.looks.forEach((l, i) => { l.vis
 
 // ---------------------------------------------------------------- the drawings
 // The yard's own kit: rounded slabs with tiled skins (src/sculpt.ts slab, the same as the crates and containers), the concrete, the
-// corrugated sheet and the painted container skins, steel beams for posts and rails. The ink line is the screen pass every solid mesh gets.
+// corrugated sheet and painted skins, steel beams for posts and rails. The ink line is the screen pass every solid mesh gets.
+//
+// The skins are the cover's own. The yard's building skins (wallD, wallR, conc) are painted dark and inked heavily, because a building is
+// seen from across the yard. A piece of cover is seen from a stride away, and as often from its shaded side as its lit one: there the toon
+// shade (about a third of the paint's value, then the inked hatching) turned those dark skins nearly black. These are painted light, with
+// thin ink and the wear drawn in, and their materials take a fill light in the shade (fill .75, see uFill in src/gfx.ts), so every
+// face reads in day and night while the lit side still stands out from the shaded one.
+// They are made the first time a piece is drawn (only on a page that draws, inside offDice), never on the server or in a bot match.
+let KIT: Record<'conc' | 'crateT' | 'crateO' | 'crateY' | 'deck' | 'rail' | 'panel' | 'corr' | 'hazard' | 'steel' | 'bolt', THREE.ShaderMaterial> | null = null;
+function kit() {
+  if (KIT) return KIT;
+  const cracks = (g: Ctx, s: number, n: number) => { for (let i = 0; i < n; i++) { let x = R(.1, .9) * s, y = R(.05, .5) * s; const pts = [[x, y]]; for (let k = 0; k < 4; k++) { x += R(-40, 40); y += R(25, 60); pts.push([x, y]); } pen(g, pts, R(2, 3.4)); g.globalAlpha = .6; pen(g, pts.map(q => [q[0] + 4, q[1] + 2]), 2, 'rgba(255,250,236,.9)'); g.globalAlpha = 1; } };
+  const runs = (g: Ctx, s: number, n: number, col: string) => { for (let i = 0; i < n; i++) { const x = R(0, s), l = R(.15, .5) * s, gr = g.createLinearGradient(0, 0, 0, l); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, R(10, 30), l); } };
+  // Worn concrete: pale cast block, a pen line round each block, cracks with a lit lip, pits, rust runs from the cap, dust up the foot.
+  const conc = skin('#d6cdbd', { wear: .35, metal: '#a39885', hatch: 1, ink: 7, pre: (g, s) => runs(g, s, 4, 'rgba(150,84,48,.32)'),
+    post: (g, s) => { cracks(g, s, 3); for (let i = 0; i < 60; i++) { g.fillStyle = rnd() < .5 ? 'rgba(90,78,70,.55)' : 'rgba(255,250,236,.6)'; g.beginPath(); g.arc(R(0, s), R(0, s), R(1.5, 4), 0, 7); g.fill(); }
+      const gr = g.createLinearGradient(0, s * .7, 0, s); gr.addColorStop(0, 'rgba(214,150,96,0)'); gr.addColorStop(1, 'rgba(214,150,96,.45)'); g.fillStyle = gr; g.fillRect(0, s * .7, s, s * .3); } });
+  // Painted crates: a bright coat over ribbed steel, chipped to the metal at the edges, a stencil, a rust run or two.
+  const crate = (base: string, txt: string, ink: string) => skin(base, { rivets: 4, wear: 1, metal: '#d9dfe6', hatch: 1, ink: 8,
+    pre: (g, s) => { for (let i = 0; i < 6; i++) { const x = (i + .5) / 6 * s; g.fillStyle = 'rgba(30,20,40,.12)'; g.fillRect(x, 0, s / 14, s); pen(g, [[x, 0], [x + R(-2, 2), s * .5], [x, s]], 3); g.globalAlpha = .5; pen(g, [[x - 6, 0], [x - 6, s]], 2.5, tone(base, 1.5), .2); g.globalAlpha = 1; } runs(g, s, 3, 'rgba(120,52,30,.4)'); },
+    post: (g, s) => stencil(g, txt, s * .5, s * .5, txt.length > 2 ? 130 : 200, ink, -.03) });
+  // Steel deck: light checker plate (raised bars, each inked under and lit on top) with a black and yellow hazard band along two edges.
+  const deck = paint('#b9c0ca', (g, s) => {
+    for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { const x = (i + .5) / 12 * s, y = (j + .5) / 12 * s, a = (i + j) % 2 ? .8 : -.8, dx = Math.cos(a) * 11, dy = Math.sin(a) * 11;
+      pen(g, [[x - dx + 1, y - dy + 2], [x + dx + 1, y + dy + 2]], 4, INK, .3); g.globalAlpha = .8; pen(g, [[x - dx, y - dy], [x + dx, y + dy]], 3, '#eef2f6', .3); g.globalAlpha = 1; }
+    for (const [y0, y1] of [[0, .13], [.87, 1]]) { g.save(); g.beginPath(); g.rect(0, y0 * s, s, (y1 - y0) * s); g.clip(); g.fillStyle = '#f2b51e'; g.fillRect(0, y0 * s, s, (y1 - y0) * s); g.fillStyle = INK;
+      for (let i = -2; i < 14; i++) { const x = i * s / 8, h = (y1 - y0) * s; g.beginPath(); g.moveTo(x, y0 * s); g.lineTo(x + s / 16, y0 * s); g.lineTo(x + s / 16 - h, y1 * s); g.lineTo(x - h, y1 * s); g.fill(); } g.restore();
+      for (const y of [y0, y1]) if (y > 0 && y < 1) pen(g, [[0, y * s], [s * .5, y * s + R(-2, 2)], [s, y * s]], 5); }
+    nicks(g, s, 30, '#f4f6f8', 60, 4); nicks(g, s, 16, INK, 40, 3); grime(g, s, 8);
+  }, { blot: 40 });
+  // The safety rail: yellow paint on box section, worn bright along its edges.
+  const rail = skin('#f2b51e', { kind: 'band', wear: .8, metal: '#d9dfe6', hatch: 0, ink: 7 });
+  // The screen's plain sheets: sun-faded sand paint with a hand-lettered warning.
+  const panel = skin('#dcc89a', { wear: .7, metal: '#b8bec8', hatch: 1, ink: 7, pre: (g, s) => runs(g, s, 4, 'rgba(130,70,40,.35)'), post: (g, s) => { scrawl(g, 'KEEP', s * .5, s * .38, s * .14, '#b8342a', .16); scrawl(g, 'CLEAR', s * .5, s * .6, s * .14, '#b8342a', .16); } });
+  const mat = (t: THREE.Texture, shine: number, rx = 1) => toonMaterial(t, { fill: .75, shine, rx });
+  return KIT = { conc: mat(conc, .08), crateT: mat(crate('#3dbcae', 'A-4', 'rgba(244,234,210,.92)'), .36), crateO: mat(crate('#e8692f', 'IHC', 'rgba(244,234,210,.92)'), .36), crateY: mat(crate('#f4bf2a', '07', 'rgba(14,13,20,.85)'), .36),
+    deck: mat(deck, .5), rail: mat(rail, .36), panel: mat(panel, .2),
+    // the yard's corrugated sheet, hazard paint, steel and dark bolt-on parts, with the same fill
+    corr: mat(TX.corr, .36, 2), hazard: mat(TX.hazard, .36), steel: mat(TX.steelD, .62), bolt: mat(M.pD.uniforms.uMap.value as THREE.Texture, .36) };
+}
 /** A wedge: a ramp's solid body, `len` long on u, `w` wide, rising from 0 at u = len/2 to `h` at u = -len/2. */
 function wedge(len: number, w: number, h: number) {
   const a = len / 2, b = w / 2, P = [[-a, 0, -b], [a, 0, -b], [-a, h, -b], [-a, 0, b], [a, 0, b], [-a, h, b]];
@@ -324,40 +364,41 @@ function wedge(len: number, w: number, h: number) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals(); return geo;
 }
 type Look = (g: THREE.Group, st: number, rnd: () => number) => void;
+let K: ReturnType<typeof kit>;
 const LOOKS: Record<CoverKind, Look> = {
   // Two courses of cast blocks with a capping course, rubble at its foot; hurt, the cap cracks off an end and rebar shows.
   low: (g, st, r) => {
     const L = COVER.low, n = 4, w = L.len / n;
-    for (let i = 0; i < n; i++) { const x = -L.len / 2 + w * (i + .5); mk(slab(w - .04, .5, L.thick, 1.3, .06), M.conc, [x, .25, 0], 0, [0, (r() - .5) * .03, 0], g); }
-    for (let i = 0; i < n - 1; i++) { const x = -L.len / 2 + w * (i + 1); if (st === 2 && i === 2) continue; mk(slab(w - .04, .46, L.thick * .94, 1.3, .06), M.conc, [x + (st && i === 0 ? .08 : 0), .73, (r() - .5) * .04], 0, [0, (r() - .5) * .04, st === 2 ? (r() - .5) * .12 : 0], g); }
-    for (const sx of [-1, 1]) mk(slab(w * .5 - .04, .46, L.thick * .94, 1.3, .06), M.conc, [sx * (L.len / 2 - w * .25), .73, 0], 0, 0, g);
-    mk(slab(L.len - (st ? .7 : .06), .14, L.thick + .08, 2, .04), M.steelD, [st ? -.32 : 0, L.h - .07, 0], 0, [0, 0, st === 2 ? .05 : 0], g);
-    mk(G.box, M.hazard1, [L.len / 2 - .02, .95, 0], [.04, .18, L.thick + .02], 0, g); mk(G.box, M.hazard1, [-L.len / 2 + .02, .95, 0], [.04, .18, L.thick + .02], 0, g);
-    for (let i = 0; i < 3 + st * 3; i++) mk(G.dod, M.conc, [(r() - .5) * L.len, .1, (r() < .5 ? -1 : 1) * (L.thick / 2 + .15 + r() * .3)], [.25 + r() * .2, .18, .25 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
+    for (let i = 0; i < n; i++) { const x = -L.len / 2 + w * (i + .5); mk(slab(w - .04, .5, L.thick, 1.3, .06), K.conc, [x, .25, 0], 0, [0, (r() - .5) * .03, 0], g); }
+    for (let i = 0; i < n - 1; i++) { const x = -L.len / 2 + w * (i + 1); if (st === 2 && i === 2) continue; mk(slab(w - .04, .46, L.thick * .94, 1.3, .06), K.conc, [x + (st && i === 0 ? .08 : 0), .73, (r() - .5) * .04], 0, [0, (r() - .5) * .04, st === 2 ? (r() - .5) * .12 : 0], g); }
+    for (const sx of [-1, 1]) mk(slab(w * .5 - .04, .46, L.thick * .94, 1.3, .06), K.conc, [sx * (L.len / 2 - w * .25), .73, 0], 0, 0, g);
+    mk(slab(L.len - (st ? .7 : .06), .14, L.thick + .08, 2, .04), K.deck, [st ? -.32 : 0, L.h - .07, 0], 0, [0, 0, st === 2 ? .05 : 0], g);
+    mk(G.box, K.hazard, [L.len / 2 - .02, .95, 0], [.04, .18, L.thick + .02], 0, g); mk(G.box, K.hazard, [-L.len / 2 + .02, .95, 0], [.04, .18, L.thick + .02], 0, g);
+    for (let i = 0; i < 3 + st * 3; i++) mk(G.dod, K.conc, [(r() - .5) * L.len, .1, (r() < .5 ? -1 : 1) * (L.thick / 2 + .15 + r() * .3)], [.25 + r() * .2, .18, .25 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
     if (st) for (let i = 0; i < 2 + st * 2; i++) beam([L.len / 2 - .4 - i * .25, .8, (r() - .5) * .3], [L.len / 2 - .3 - i * .2 + (r() - .5) * .3, 1.25 + r() * .2, (r() - .5) * .4], .022, M.rust, g);
   },
   // Two shipping crates, one on the other and a little turned; hurt, the top crate slews and sags.
   tall: (g, st, r) => {
     const L = COVER.tall, hh = L.h / 2;
     const crate = (mat: THREE.Material, y: number, ry: number, rz: number, w: number, d: number) => { const c = new THREE.Group(); c.position.set(0, y, 0); c.rotation.set(0, ry, rz); g.add(c);
-      mk(slab(w, hh - .02, d, 1.3, .07), mat, 0, 0, 0, c); for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) mk(rbox(.16, .16, .16, .03), M.pD, [sx * (w / 2 - .06), sy * (hh / 2 - .07), sz * (d / 2 - .06)], 0, 0, c);
-      for (const sx of [-.3, .3]) beam([sx * w, -hh / 2 + .1, d / 2 + .01], [sx * w, hh / 2 - .1, d / 2 + .01], .025, M.nD, c); };
-    crate(M.wallD, hh / 2, 0, 0, L.w, L.d);
-    crate(M.wallR, hh * 1.5, (st ? .12 : .05) * (r() < .5 ? -1 : 1), st === 2 ? .06 : 0, L.w - .08, L.d - .06);
-    if (st) for (let i = 0; i < 2 + st * 3; i++) mk(G.dod, i % 2 ? M.wallR : M.rockB, [(r() - .5) * L.w * 1.2, .1, (r() < .5 ? -1 : 1) * (L.d / 2 + .2 + r() * .4)], [.2 + r() * .2, .14, .2 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
-    if (st === 2) mk(G.box, M.nD, [L.w * .2, hh * 1.4, L.d / 2 + .005], [.5, .32, .02], [0, 0, .3], g);
+      mk(slab(w, hh - .02, d, 1.3, .07), mat, 0, 0, 0, c); for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) mk(rbox(.16, .16, .16, .03), K.bolt, [sx * (w / 2 - .06), sy * (hh / 2 - .07), sz * (d / 2 - .06)], 0, 0, c);
+      for (const sx of [-.3, .3]) beam([sx * w, -hh / 2 + .1, d / 2 + .01], [sx * w, hh / 2 - .1, d / 2 + .01], .025, K.bolt, c); };
+    crate(K.crateT, hh / 2, 0, 0, L.w, L.d);
+    crate(K.crateO, hh * 1.5, (st ? .12 : .05) * (r() < .5 ? -1 : 1), st === 2 ? .06 : 0, L.w - .08, L.d - .06);
+    if (st) for (let i = 0; i < 2 + st * 3; i++) mk(G.dod, i % 2 ? K.crateO : M.rockB, [(r() - .5) * L.w * 1.2, .1, (r() < .5 ? -1 : 1) * (L.d / 2 + .2 + r() * .4)], [.2 + r() * .2, .14, .2 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
+    if (st === 2) mk(G.box, K.bolt, [L.w * .2, hh * 1.4, L.d / 2 + .005], [.5, .32, .02], [0, 0, .3], g);
   },
   // A fence of corrugated sheet between steel posts on a concrete footing; hurt, sheets buckle and tear at the corners.
   screen: (g, st, r) => {
     const L = COVER.screen, n = 4, w = L.len / n;
-    mk(slab(L.len, .3, L.thick + .14, 2, .05), M.conc, [0, .15, 0], 0, 0, g);
+    mk(slab(L.len, .3, L.thick + .14, 2, .05), K.conc, [0, .15, 0], 0, 0, g);
     for (let i = 0; i < n; i++) { const x = -L.len / 2 + w * (i + .5), bend = st === 2 && i === 1 ? .1 : st && i === 2 ? .05 : 0;
-      mk(slab(w - .06, L.h - .42, .1, 1.2, .02), i % 2 ? M.corr : M.wallD, [x, .3 + (L.h - .42) / 2, 0], 0, [bend, (r() - .5) * .02, 0], g); }
-    for (let i = 0; i <= n; i++) beam([-L.len / 2 + w * i, 0, 0], [-L.len / 2 + w * i, L.h, 0], .07, M.steelD, g);
-    beam([-L.len / 2, L.h - .1, 0], [L.len / 2, L.h - .1 - (st === 2 ? .15 : 0), 0], .05, M.steelD, g);
-    for (const sx of [-1, 1]) mk(G.box, M.hazard1, [sx * (L.len / 2 - .45), 1.6, 0], [.5, .3, .14], 0, g);
-    if (st) for (let i = 0; i < st * 3; i++) mk(G.box, M.nD, [(r() - .5) * L.len * .8, .6 + r() * 1.8, (r() < .5 ? -1 : 1) * .065], [.18 + r() * .2, .12 + r() * .2, .01], [0, 0, r() * 3], g);
-    if (st) for (let i = 0; i < 2 + st * 2; i++) mk(G.dod, M.conc, [(r() - .5) * L.len, .1, (r() < .5 ? -1 : 1) * (.4 + r() * .4)], [.22 + r() * .2, .15, .22 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
+      mk(slab(w - .06, L.h - .42, .1, 1.2, .02), i % 2 ? K.corr : K.panel, [x, .3 + (L.h - .42) / 2, 0], 0, [bend, (r() - .5) * .02, 0], g); }
+    for (let i = 0; i <= n; i++) beam([-L.len / 2 + w * i, 0, 0], [-L.len / 2 + w * i, L.h, 0], .07, K.steel, g);
+    beam([-L.len / 2, L.h - .1, 0], [L.len / 2, L.h - .1 - (st === 2 ? .15 : 0), 0], .05, K.steel, g);
+    for (const sx of [-1, 1]) mk(G.box, K.hazard, [sx * (L.len / 2 - .45), 1.6, 0], [.5, .3, .14], 0, g);
+    if (st) for (let i = 0; i < st * 3; i++) mk(G.box, K.bolt, [(r() - .5) * L.len * .8, .6 + r() * 1.8, (r() < .5 ? -1 : 1) * .065], [.18 + r() * .2, .12 + r() * .2, .01], [0, 0, r() * 3], g);
+    if (st) for (let i = 0; i < 2 + st * 2; i++) mk(G.dod, K.conc, [(r() - .5) * L.len, .1, (r() < .5 ? -1 : 1) * (.4 + r() * .4)], [.22 + r() * .2, .15, .22 + r() * .2], [r() * 3, r() * 3, r() * 3], g);
   },
   // Two containers stacked square, a steel deck with a low rail and a tall plate blind at each end, and along the outer side a concrete ramp
   // with a checker-plate top up to a landing. Drawn in the platform's own frame, then moved to the footprint's.
@@ -365,38 +406,38 @@ const LOOKS: Record<CoverKind, Look> = {
     const P = COVER.perch, a = P.size / 2, n = P.rampLen, L1 = P.landing, w = P.rampW, hh = P.h / 2, [mu, mv] = perchMid();
     const g = new THREE.Group(); g.position.set(mu, 0, mv); g0.add(g);
     const box = (mat: THREE.Material, y: number, ry: number) => { const c = new THREE.Group(); c.position.set(0, y, 0); c.rotation.y = ry; g.add(c);
-      mk(slab(P.size - .04, hh - .04, P.size - .04, 2.3, .09), mat, 0, 0, 0, c); for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) mk(rbox(.2, .2, .2, .04), M.pD, [sx * (a - .08), sy * (hh / 2 - .1), sz * (a - .08)], 0, 0, c);
-      for (const sx of [-.25, .25]) beam([sx * P.size, -hh / 2 + .12, -a - .01], [sx * P.size, hh / 2 - .12, -a - .01], .03, M.nD, c); };
-    box(M.wallY, hh / 2, st === 2 ? .05 : 0); box(M.wallT, hh * 1.5, st ? -.03 : .02);
-    mk(slab(P.size + .16, .14, P.size + .16, 2, .03), M.steelD, [0, P.h - .05, 0], 0, 0, g);
+      mk(slab(P.size - .04, hh - .04, P.size - .04, 2.3, .09), mat, 0, 0, 0, c); for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) mk(rbox(.2, .2, .2, .04), K.bolt, [sx * (a - .08), sy * (hh / 2 - .1), sz * (a - .08)], 0, 0, c);
+      for (const sx of [-.25, .25]) beam([sx * P.size, -hh / 2 + .12, -a - .01], [sx * P.size, hh / 2 - .12, -a - .01], .03, K.bolt, c); };
+    box(K.crateY, hh / 2, st === 2 ? .05 : 0); box(K.crateT, hh * 1.5, st ? -.03 : .02);
+    mk(slab(P.size + .16, .14, P.size + .16, 2, .03), K.deck, [0, P.h - .05, 0], 0, 0, g);
     // the low rail: the inner side whole, the outer side open over the landing
-    mk(slab(P.size, P.rail, .16, 1.4, .03), M.wallD, [0, P.h + P.rail / 2, -a + .08], 0, [st === 2 ? .1 : 0, 0, 0], g);
-    mk(slab(P.size - L1, P.rail, .16, 1.4, .03), M.wallD, [-L1 / 2, P.h + P.rail / 2, a - .08], 0, 0, g);
-    mk(slab(L1, P.rail, .16, 1.4, .03), M.wallD, [a - L1 / 2, P.h + P.rail / 2, a + w - .08], 0, 0, g);
-    mk(G.box, M.hazard1, [0, P.h + P.rail - .07, -a - .005], [P.size - .3, .1, .02], 0, g);
+    mk(slab(P.size, P.rail, .16, 1.4, .03), K.rail, [0, P.h + P.rail / 2, -a + .08], 0, [st === 2 ? .1 : 0, 0, 0], g);
+    mk(slab(P.size - L1, P.rail, .16, 1.4, .03), K.rail, [-L1 / 2, P.h + P.rail / 2, a - .08], 0, 0, g);
+    mk(slab(L1, P.rail, .16, 1.4, .03), K.rail, [a - L1 / 2, P.h + P.rail / 2, a + w - .08], 0, 0, g);
+    mk(G.box, K.hazard, [0, P.h + P.rail - .07, -a - .005], [P.size - .3, .1, .02], 0, g);
     // the blinds: plate on two posts, a hazard band along the top, bolted to the deck
     const blind = (u: number, v1: number, v2: number, tilt: number) => { const l = v2 - v1, c = (v1 + v2) / 2;
-      mk(slab(.14, P.blind, l, 1.2, .03), M.corr, [u, P.h + P.blind / 2, c], 0, [tilt, 0, 0], g);
-      for (const v of [v1 + .1, v2 - .1]) beam([u, P.h, v], [u, P.h + P.blind + .1, v], .06, M.steelD, g);
-      mk(G.box, M.hazard1, [u, P.h + P.blind - .12, c], [.16, .16, l - .1], 0, g); };
+      mk(slab(.14, P.blind, l, 1.2, .03), K.corr, [u, P.h + P.blind / 2, c], 0, [tilt, 0, 0], g);
+      for (const v of [v1 + .1, v2 - .1]) beam([u, P.h, v], [u, P.h + P.blind + .1, v], .06, K.steel, g);
+      mk(G.box, K.hazard, [u, P.h + P.blind - .12, c], [.16, .16, l - .1], 0, g); };
     blind(-a + .07, -a, a, st === 2 ? .06 : 0); blind(a - .07, -a, a + w, st ? -.03 : 0);
     // the landing and the ramp
-    mk(slab(L1, P.h, w, 1.5, .05), M.conc, [a - L1 / 2, hh, a + w / 2], 0, 0, g);
+    mk(slab(L1, P.h, w, 1.5, .05), K.conc, [a - L1 / 2, hh, a + w / 2], 0, 0, g);
     const rc = a - L1 - n / 2, ang = Math.atan2(P.h, n), sl = Math.hypot(n, P.h);
-    const wd = mk(wedge(n, w, P.h), M.conc, [rc, 0, a + w / 2], 0, [0, Math.PI, 0], g); void wd;
-    mk(slab(sl, .1, w + .06, 1.6, .02), M.steelD, [rc, P.h / 2 + .04, a + w / 2], 0, [0, 0, ang], g);
-    mk(slab(L1, .1, w + .06, 1.6, .02), M.steelD, [a - L1 / 2, P.h + .02, a + w / 2], 0, 0, g);
-    for (let i = 1; i < 7; i++) { const k = i / 7; mk(G.box, M.hazard1, [a - L1 - n * k, P.h * (1 - k) + .1, a + w / 2], [.06, .04, w - .1], [0, 0, ang], g); }
-    beam([a - L1 - n, .1, a + w], [a - L1, P.h + .9, a + w], .035, M.steelD, g); beam([a - L1, P.h + .9, a + w], [a, P.h + .9, a + w], .035, M.steelD, g);
-    if (st) for (let i = 0; i < 3 + st * 3; i++) mk(G.dod, i % 2 ? M.wallY : M.conc, [(r() - .5) * P.size * 1.3, .12, -a - .3 - r() * .6], [.25 + r() * .25, .16, .25 + r() * .25], [r() * 3, r() * 3, r() * 3], g);
-    if (st) mk(G.box, M.nD, [(r() - .5) * 1.5, hh * (st === 2 ? .8 : 1.4), -a - .01], [.7, .4, .02], [0, 0, .3], g);
+    const wd = mk(wedge(n, w, P.h), K.conc, [rc, 0, a + w / 2], 0, [0, Math.PI, 0], g); void wd;
+    mk(slab(sl, .1, w + .06, 1.6, .02), K.deck, [rc, P.h / 2 + .04, a + w / 2], 0, [0, 0, ang], g);
+    mk(slab(L1, .1, w + .06, 1.6, .02), K.deck, [a - L1 / 2, P.h + .02, a + w / 2], 0, 0, g);
+    for (let i = 1; i < 7; i++) { const k = i / 7; mk(G.box, K.hazard, [a - L1 - n * k, P.h * (1 - k) + .1, a + w / 2], [.06, .04, w - .1], [0, 0, ang], g); }
+    beam([a - L1 - n, .1, a + w], [a - L1, P.h + .9, a + w], .035, K.steel, g); beam([a - L1, P.h + .9, a + w], [a, P.h + .9, a + w], .035, K.steel, g);
+    if (st) for (let i = 0; i < 3 + st * 3; i++) mk(G.dod, i % 2 ? K.crateY : K.conc, [(r() - .5) * P.size * 1.3, .12, -a - .3 - r() * .6], [.25 + r() * .25, .16, .25 + r() * .25], [r() * 3, r() * 3, r() * 3], g);
+    if (st) mk(G.box, K.bolt, [(r() - .5) * 1.5, hh * (st === 2 ? .8 : 1.4), -a - .01], [.7, .4, .02], [0, 0, .3], g);
   },
 };
 /** The three drawings of a piece (whole, hurt, nearly gone), only on a page that draws, on dice of their own (offDice). */
 function draw(g: Game, pc: CoverPiece, n: number) {
   if (g.evq || typeof document === 'undefined') return;
   offDice(() => {
-    const root = new THREE.Group(); root.position.set(pc.x, pc.gy, pc.z); root.rotation.y = -pc.yaw; pc.looks = [];
+    K = kit(); const root = new THREE.Group(); root.position.set(pc.x, pc.gy, pc.z); root.rotation.y = -pc.yaw; pc.looks = [];
     for (let st = 0; st < 3; st++) { let s = 9001 + n * 131 + st * 17; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; const l = new THREE.Group(); LOOKS[pc.kind](l, st, rnd); bake(l); l.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; } }); root.add(l); pc.looks.push(l); }
     show(pc); g.scene.add(root); pc.obj = root;
   });

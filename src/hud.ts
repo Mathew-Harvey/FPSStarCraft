@@ -8,10 +8,13 @@ import type { Game } from './game';
 import { UNIT, BLD, FACTION, SIDE, fac, foeOf, atHome, homeXZ, Kind, Unit, Building, MAP, MAPS, OUTPOST, VHOME, ROAD, NORTH_PATH, roadPt, isWorker, OVERTIME } from './data';
 import { keyName, abilityWords } from './card';
 import { emblem } from './emblems';
-import { abilitiesOf, whyNot } from './core/ability';
+import { abilitiesOf, abilityOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
 import { cone, conePx } from './gunplay';
 import { KINDS, shownKey } from './sides/table';
+import { KIT } from './kit';
+import { kitRow, rowHtml, radialHtml } from './kitshow';
+import { meterOf, pidOf, radialNow, radialOf, kitState } from './kitplay';
 import { sideLine } from './sides/drive';
 import { sideCross } from './sides/show';
 import { viewKind, heldItem } from './loot/play';
@@ -185,7 +188,12 @@ export class Hud {
     const used = g.supplyUsed(side), cap = Math.min(200, g.supplyCap(side)); this.set('sup', `${used}/${cap}`); this.cls('resSup', used >= cap ? 'low' : '');
     this.set('flux', String(Math.floor(g.flux(side))));
     // The driven body's abilities: key, name, and what stops it now (energy or the wait).
-    { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0);
+    // Stage 9a: every body has the kit row instead (src/kitshow.ts): one icon per slot with its key, the wait as a wipe, the charged move's ring last.
+    if (KIT[me.kind]) { const on = !cv && !tab; this.vis('abil', on); this.cls('abil', 'abil kit');
+      if (on) { const m = meterOf(g, pidOf(g, me)), ks = kitState(g), cells = kitRow(me.kind, k => [me.abCd?.[k] ?? 0, abilityOf(me.kind, k)?.cd ?? 0], k => { const w = whyNot(g, me, k, { x: me.pos.x, z: me.pos.z }); return w === 'energy' || w === 'busy' || w === 'cannot act' ? abilityWords(w, abilityOf(me.kind, k)!, me) : w === 'cooldown' || w === 'refused' || w === 'range' || w === 'aim' || w === 'target' ? '' : w; }, g.kitOff ? 0 : m);
+        this.set('abil', rowHtml(me.kind, g.kitOff ? cells.filter(c => c.slot !== 'q') : cells, ks.full && Math.floor(g.time * 2) % 2 === 0), true); }
+      const rad = radialNow(g); this.vis('kitRad', on && rad.open); if (on && rad.open) this.set('kitRad', radialHtml(radialOf(me.kind), rad.pick), true); }
+    else { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0); this.vis('kitRad', false); this.cls('abil', 'abil');
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
         return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
@@ -202,7 +210,7 @@ export class Hud {
     else if (g.eco && !g.story) this.set('goal', `${['Break', 'Silence', 'Squash'][fac(foe)]} ${nk > 1 ? 'every ' + BLD[fq].name : 'the ' + BLD[fq].name} · <em>${MAP.hid ? nk ? nk + ' seen' : 'not seen yet' : nk + ' standing'}</em>` + (sq ? ` · ${['Squad', 'Chorus', 'Swarm'][fac(side)]} ${sq}` : ''), true); else if (g.story) { const next = D.objectives().find(o => !o.done); this.set('goal', (next ? next.text : 'Job done') + clock + (sq ? ` · ${['Squad', 'Chorus', 'Swarm'][fac(side)]} ${sq}` : ''), true); } else this.set('goal', `${SIDE.out === 2 ? 'Squash the Mother Caps' : 'Smash the Choir Stones'} · <em>${st} left</em>` + (sq ? ` · Squad ${sq}` : ''), true);
     this.set('qm', `<span class="k" style="font-size:13px">G</span> ${F.voice} <b>${S.auto ? 'Auto' : 'Off'}</b>`, true); this.cls('qm', 'qm c out' + (S.auto ? '' : ' off'));
     // who
-    this.set('whoName', UNIT[me.kind].name); this.img('whoImg', me.kind); this.set('whoHp', String(Math.max(0, Math.ceil(me.hp))));
+    this.set('whoName', UNIT[me.kind].name + (KIT[me.kind] ? ` · ${KIT[me.kind].role}` : ''));   // the role word (stage 9a) shows with the name after a swap this.img('whoImg', me.kind); this.set('whoHp', String(Math.max(0, Math.ceil(me.hp))));
     const hpw = Math.max(0, me.hp / me.maxHp * 100).toFixed(0); if (this.cache.get('hpw') !== hpw) { this.cache.set('hpw', hpw); const b = this.$('whoBar'); b.style.width = hpw + '%'; b.style.background = +hpw < 35 ? 'var(--red)' : 'var(--grn)'; }
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);

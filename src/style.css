@@ -829,3 +829,26 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .deathcard div{color:#d9cfb8}
 .hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
 /* ---- end stage 8b */
+/* Stage 9a: the kit row. One icon per slot (C, E, Alt), the charged move last and larger with a ring that fills; the wait is a clockwise wipe. */
+.abil.kit{display:flex;gap:6px;align-items:flex-end}
+.hud.slim .abil.kit{left:330px;bottom:12px;gap:6px}
+.abil.kit .kc{position:relative;width:40px;height:40px;min-width:0;padding:0;display:block;background:rgba(30,22,26,.88);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);overflow:visible}
+.abil.kit .kc img{position:absolute;left:2px;top:2px;width:36px;height:36px;pointer-events:none}
+.abil.kit .kc::after{content:"";position:absolute;inset:0;background:conic-gradient(rgba(8,6,12,.74) calc(var(--cd,0) * 360deg),transparent 0);pointer-events:none}
+.abil.kit .kc .k{position:absolute;left:-5px;bottom:-6px;z-index:2;min-width:14px;padding:0 3px;font-size:12px;line-height:15px;background:var(--yel);color:var(--ink);font-weight:700;text-align:center;grid-row:auto}
+.abil.kit .kc em{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:15px;color:#fff;-webkit-text-stroke:.25em var(--ink);paint-order:stroke fill}
+.abil.kit .kc b{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);white-space:nowrap;font-size:12px;line-height:1.1;display:none;background:rgba(30,22,26,.92);padding:1px 4px;border:2px solid var(--ink)}
+.abil.kit .kc b i{font-style:normal;color:#ff8a7a}
+.abil.kit .kc:hover b,.hud.slimo .abil.kit .kc b{display:block}
+.abil.kit .kc.off img{opacity:.55}.abil.kit .kc.off .k{background:var(--muted)}
+.abil.kit .kq{width:54px;height:54px;border-radius:50%;background:radial-gradient(rgba(30,22,26,.92) 58%,transparent 60%),conic-gradient(var(--fam,#ffe27a) calc((1 - var(--cd,0)) * 360deg),rgba(255,255,255,.12) 0)}
+.abil.kit .kq::after{display:none}
+.abil.kit .kq img{left:5px;top:5px;width:42px;height:42px}
+.abil.kit .kq em{font-size:12px}
+.abil.kit .kq.on{box-shadow:0 0 0 3px var(--ink),0 0 14px 4px var(--fam,#ffe27a)}
+.abil.kit .kq.pulse{transform:scale(1.08)}
+.kitrad{position:absolute;left:50%;top:50%;width:0;height:0;z-index:6;pointer-events:none}
+.kitrad .kr{position:absolute;left:-36px;top:-26px;width:72px;text-align:center;background:rgba(30,22,26,.86);border:2px solid var(--ink);padding:2px}
+.kitrad .kr.on{background:rgba(70,52,30,.95);border-color:var(--yel)}
+.kitrad .kr img{display:block;margin:0 auto}.kitrad .kr b{display:block;font-size:11px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.touch .hud.slim .abil.kit{left:14px;bottom:auto;top:200px}

@@ -27,6 +27,7 @@
       <div class="brkm" id="brkm" hidden></div>
       <div class="prompt" id="prompt" hidden></div>
       <div class="abil" id="abil" hidden></div>
+      <div class="kitrad" id="kitRad" hidden></div>
       <div class="who"><div class="frame"><img id="whoImg" alt=""></div><div class="nm d out" id="whoName">Rigger</div><div class="sub c" id="whoSub">You · Ironhold Charter</div><div class="bar"><i id="whoBar"></i></div><div class="hp out" id="whoHp">45</div></div>
       <div class="hint" id="hint"></div>
       <div class="slots" id="slots"><div><b>1</b><span>Drill</span></div><div><b>2</b><span>Build</span></div></div>
@@ -205,6 +206,7 @@
       <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Adjusts to your machine</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
       <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want (a mouse side button works too). The two main mouse buttons stay as they are. Crouch starts on Left Ctrl: careful, Ctrl+W closes the browser tab and no page can stop that (and Left Alt, the dash, may open the browser's menu bar: move the dash if it does), so the mouse's back button crouches as well, and you can move crouch to any key.</p>
       <div class="row only-keys"><span class="lbl">Key set</span><div class="diff" id="keySet" role="group" aria-label="Key set"><button type="button">First person<small>Walking, shooting, building</small></button><button type="button">Command view<small>Orders and groups from above</small></button></div></div>
+      <div class="row only-keys" id="abKeysRow"><span class="lbl">Ability keys</span><div class="diff" id="abKeys" role="group" aria-label="Ability keys"><button type="button">Fixed<small>Every body: C, E, Q charged, F use</small></button><button type="button">Classic<small>Each ability on its own key, as before</small></button></div></div>
       <div class="row only-keys" id="keyLayoutRow"><span class="lbl">Card keys</span><div class="diff" id="keyLayout" role="group" aria-label="Command card keys"><button type="button">By name<small>First free letter of each name</small></button><button type="button">Grid<small>Q W E R T · A S D F G · Z X C V B</small></button></div></div>
       <div class="binds only-keys" id="keys"></div>
       <div class="row only-keys"><button type="button" class="mini-btn" id="keysReset">Put these keys back</button></div>
@@ -293,6 +295,7 @@
       <label>Start ore <select id="mRuleOre"><option value="0">None</option><option value="50">50</option><option value="100">100 (usual)</option><option value="250">250</option><option value="500">500</option><option value="1000">1000</option><option value="2500">2500</option><option value="5000">5000</option></select></label>
       <label>Start Flux <select id="mRuleFlux"><option value="0">None (usual)</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option><option value="1000">1000</option><option value="2000">2000</option></select></label>
       <label class="mguns" title="Versus only. Co-op always brings two; ranked never does.">Brought guns <span class="mg"><input type="checkbox" id="mRuleGuns"><small>Two each from the rack, in versus</small></span></label>
+      <label class="mguns" title="The move each body charges by fighting (Q). On by default.">Charged moves <span class="mg"><input type="checkbox" id="mRuleCharged" checked><small>Q when the ring is full</small></span></label>
       <label>Game speed <select id="mRuleSpeed"><option value="0.5">Half</option><option value="0.75">Slow</option><option value="1">Normal</option><option value="1.25">Fast</option><option value="1.5">Faster</option><option value="2">Double</option></select></label>
       </div>
       <div id="mBring"></div>

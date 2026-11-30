@@ -55,29 +55,29 @@ export const NEW: Record<string, NewAbility> = {
   i_plate: N('Plate Up', 'guard', 0, 16, { t: 3, k: .3 }, 'Bolts the spare plate on: 30% less from every hit for 3 s.'),
   i_flare: N('Flare Shot', 'mark', 0, 14, { t: 5, k: .15, r: 5, range: 60 }, 'Lights up the enemy you aim at: your side hits it 15% harder for 5 s.'),
   i_pack: N('Blast Pack', 'blast', 0, 14, { t: 1, dmg: 40, r: 3, range: 14 }, 'Lobs a charge that goes off a second later: 40 to everything within 3 m.'),
-  i_stim: N('Stim Shot', 'heal', 0, 18, { t: 3, k: .12 }, 'A jab in the arm: 12% of your health back over 3 s.'),
-  i_kit: N('Field Kit', 'aid', 0, 20, { k: .12, r: 8 }, 'Hands out dressings: you and every friend within 8 m get 12% of their health back.'),
+  i_stim: N('Stim Shot', 'heal', 0, 18, { t: 3, k: .08 }, 'A jab in the arm: 8% of your health back over 3 s.'),
+  i_kit: N('Field Kit', 'aid', 0, 20, { k: .08, r: 8 }, 'Hands out dressings: you and every friend within 8 m get 8% of their health back.'),
   i_spot: N('Spot', 'spot', 0, 1, { t: 4, k: .1, range: 70 }, 'Points out the body under the crosshair: your side sees it and hits it 10% harder for 4 s.'),
-  i_look: N('Spyglass', 'look', 0, 0, { k: 14 }, 'Hold to look further.'),
+  i_look: N('Spyglass', 'look', 0, 0, { k: 6 }, 'Hold to look further.'),
   i_thrust: N('Thrust', 'boost', 0, 6, { t: .45, k: 24 }, 'A shove of the rotors: a quick burst forward.'),
   // Veyl
   v_glass: N('Glass Skin', 'guard', 1, 16, { t: 3, k: .3 }, 'Sings a skin of glass over the body: 30% less from every hit for 3 s.'),
   v_fork: N('Tuning Fork', 'mark', 1, 14, { t: 5, k: .15, r: 5, range: 60 }, 'Rings the enemy you aim at: your side hits it 15% harder for 5 s.'),
   v_chime: N('Chime Burst', 'blast', 1, 14, { t: 1, dmg: 40, r: 3, range: 14 }, 'Throws a chime that cracks a second later: 40 to everything within 3 m.'),
-  v_still: N('Still Note', 'heal', 1, 18, { t: 3, k: .12 }, 'Holds one quiet note: 12% of your health back over 3 s.'),
-  v_hymn: N('Small Hymn', 'aid', 1, 20, { k: .12, r: 8 }, 'A short hymn: you and every friend within 8 m get 12% of their health back.'),
+  v_still: N('Still Note', 'heal', 1, 18, { t: 3, k: .08 }, 'Holds one quiet note: 8% of your health back over 3 s.'),
+  v_hymn: N('Small Hymn', 'aid', 1, 20, { k: .08, r: 8 }, 'A short hymn: you and every friend within 8 m get 8% of their health back.'),
   v_point: N('Point Note', 'spot', 1, 1, { t: 4, k: .1, range: 70 }, 'Sings at the body under the crosshair: your side sees it and hits it 10% harder for 4 s.'),
-  v_look: N('Far Ear', 'look', 1, 0, { k: 14 }, 'Hold to listen further.'),
+  v_look: N('Far Ear', 'look', 1, 0, { k: 6 }, 'Hold to listen further.'),
   v_glide: N('Glide', 'boost', 1, 6, { t: .45, k: 24 }, 'Rides a gust: a quick burst forward.'),
   // Gloam
   g_bark: N('Bark Over', 'guard', 2, 16, { t: 3, k: .3 }, 'Grows bark over the soft parts: 30% less from every hit for 3 s.'),
   g_scent: N('Scent Mark', 'mark', 2, 14, { t: 5, k: .15, r: 5, range: 60 }, 'Sprays the enemy you aim at: the brood hits it 15% harder for 5 s.'),
   g_pod: N('Burst Pod', 'blast', 2, 14, { t: 1, dmg: 40, r: 3, range: 14 }, 'Spits a pod that bursts a second later: 40 to everything within 3 m.'),
-  g_knit: N('Sap Knit', 'heal', 2, 18, { t: 3, k: .12 }, 'Sap closes the wounds: 12% of your health back over 3 s.'),
-  g_sap: N('Shared Sap', 'aid', 2, 20, { k: .12, r: 8 }, 'Weeps sap for the brood: you and every friend within 8 m get 12% of their health back.'),
+  g_knit: N('Sap Knit', 'heal', 2, 18, { t: 3, k: .08 }, 'Sap closes the wounds: 8% of your health back over 3 s.'),
+  g_sap: N('Shared Sap', 'aid', 2, 20, { k: .08, r: 8 }, 'Weeps sap for the brood: you and every friend within 8 m get 8% of their health back.'),
   g_scurry: N('Scurry', 'haste', 2, 14, { t: 4, k: .3 }, 'All legs at once: 30% faster for 4 s.'),
   g_sniff: N('Sniff', 'spot', 2, 1, { t: 4, k: .1, range: 70 }, 'Smells out the body under the crosshair: the brood sees it and hits it 10% harder for 4 s.'),
-  g_look: N('Long Eye', 'look', 2, 0, { k: 14 }, 'Hold to look further.'),
+  g_look: N('Long Eye', 'look', 2, 0, { k: 6 }, 'Hold to look further.'),
   g_swoop: N('Swoop', 'boost', 2, 6, { t: .45, k: 24 }, 'Folds the wings and drops forward: a quick burst.'),
 };
 /** The new ability of each verb on each side (the main and second fillers, the movement of a flier). */
@@ -205,7 +205,7 @@ export const CHARGED: Record<0 | 1 | 2, Record<Role, Charged>> = {
     Flank: C('Vanishing Verse', 'veil', { wind: .6, t: 6, k: .35, k2: .3 }, 'For 6 s you are unseen and 35% faster, and your hits give back 30% of what they deal.'),
     Heavy: C('Standing Wave', 'pulses', { wind: .8, t: 7, every: .5, dmg: .9, r: 7, at: 'self', slow: .45 }, 'For 7 s a wave of sound stands round you: enemies within 7 m are hurt and slowed.'),
     Support: C('Grand Ward', 'shield', { wind: .7, t: 7, k: .35, r: 12 }, 'Every friend within 12 m gets a glass shield of 35% of its health for 7 s.'),
-    Air: C('Falling Star', 'pulses', { wind: .9, t: 1.2, every: .4, dmg: 4, r: 4.5, at: 'below' }, 'A long falling note, then three crashes of light on the ground below you.'),
+    Air: C('Falling Star', 'pulses', { wind: .9, t: 1.2, every: .4, dmg: 8, r: 4.5, at: 'below' }, 'A long falling note, then three crashes of light on the ground below you.'),
   },
   2: {
     Line: C('Spore Volley', 'pulses', { wind: .7, t: 6, every: .5, dmg: 1, r: 3.5, at: 'ahead', ahead: 12 }, 'For 6 s the brood spits spore bursts onto the ground 12 m in front of you.'),
@@ -219,7 +219,12 @@ export const chargedOf = (kind: string): Charged | null => { const r = KIT[kind]
 
 /** A body's damage a second when played well, for the charged move's worth and the meter: the stage 5 number where it has one, else a
  *  Linesman's scaled by the square root of the body's worth (the rule KINDS was built with). */
-export function dpsOf(kind: string, worth: number): number { return KINDS[kind]?.dps ?? LINESMAN_DPS * Math.sqrt(Math.max(25, worth) / 50); }
+/** Ironhold's ground bodies have no KINDS row, so their damage a second was measured in test/kit.ts's scripted fight
+ *  (KIT_DPS=1) and scaled so the linesman reads LINESMAN_DPS (66.8 measured): rigger 57.6, breacher 85.5, gantry 71.3,
+ *  longshot 75.7, patch 34.0, sapper 43.7, piledriver 24.3. Bodies that cannot hit the ground dummy keep the worth rule. */
+const IRON_RAW: Record<string, number> = { rigger: 57.6, linesman: 66.8, breacher: 85.5, gantry: 71.3, longshot: 75.7, patch: 34.0, sapper: 43.7, piledriver: 24.3, piledriverset: 30.2 };
+export const IRON_DPS: Record<string, number> = Object.fromEntries(Object.entries(IRON_RAW).map(([k, v]) => [k, +(v * LINESMAN_DPS / 66.8).toFixed(1)]));
+export function dpsOf(kind: string, worth: number): number { return KINDS[kind]?.dps ?? IRON_DPS[kind] ?? LINESMAN_DPS * Math.sqrt(Math.max(25, worth) / 50); }
 
 /** The meter. Full is 1. A player keeps one meter whatever body they are in. */
 export const METER = {
@@ -243,7 +248,7 @@ export function kitGain(kind: string, dps: number): { dmg: number; ehp: number }
   for (const s of [r.c, r.e]) { const a = s.kit ? NEW[s.kit] : null; if (!a) continue;
     if (a.verb === 'blast') dmg += a.dmg / a.cd / Math.max(1, dps);
     if (a.verb === 'mark') dmg += a.k * a.t / a.cd;
-    if (a.verb === 'heal' || a.verb === 'aid') heal += a.k * Math.min(1, 18 / a.cd);
+    if (a.verb === 'heal' || a.verb === 'aid') heal += a.k * (1 + Math.floor(18 / a.cd));   // cast at once and again on each wait within an 18 s life
     if (a.verb === 'guard') guard += a.k * a.t / a.cd; }
   return { dmg, ehp: (1 + heal) / (1 - guard) - 1 };
 }

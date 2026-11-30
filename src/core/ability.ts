@@ -41,7 +41,10 @@ const ABS: Record<string, AbilityDef[]> = {};
 /** Adds abilities to a kind of body. A key given again replaces the old one. */
 export function defineAbilities(kind: string, list: AbilityDef[]) { const have = ABS[kind] || []; for (const a of list) { const i = have.findIndex(h => h.key === a.key); if (i >= 0) have[i] = a; else have.push(a); } ABS[kind] = have; }
 export const abilitiesOf = (kind: string): AbilityDef[] => ABS[kind] || [];
-export const abilityOf = (kind: string, key: string) => abilitiesOf(kind).find(a => a.key === key) || null;
+/** Abilities found by key but never listed (src/kitplay.ts: the new driven-only abilities and the charged moves). No bot brain, autocast or
+ *  command card goes through abilitiesOf to them; a cast by key (a player's, or a client's 'ab' on the server) does. */
+export const EXTRA_AB = { of: null as null | ((kind: string, key: string) => AbilityDef | null) };
+export const abilityOf = (kind: string, key: string) => abilitiesOf(kind).find(a => a.key === key) || EXTRA_AB.of?.(kind, key) || null;
 
 /** Energy dials: a second's regrowth, and what a body with energy starts with. */
 export const ENERGY = { regen: .7875, start: 50 };

@@ -62,7 +62,7 @@ export interface Gun { range: number; cd: number; hit(g: Game, u: Unit, t: Tgt):
 export function fireAt(g: Game, u: Unit, t: Tgt, gun: Gun) {
   u.cd = gun.cd * (.9 + Math.random() * .2); u.swing = 1; u.flashT = .07; g.aimAt(u, t, UNIT[u.kind].bodyY);
   const a = muzzle(u), b = aimPt(t), hit = !isUnit(t) || Math.random() < (gun.acc ?? .8); if (!hit) b.add(V3(R(-1.4, 1.4), R(-.4, 1.2), R(-1.4, 1.4)));
-  g.tracer(a, b, tracerMat, gun.w ?? .08); (gun.snd || ((v: number) => sfx.shot(v)))(g.vol(u.pos) * .5);
+  g.tracer(a, b, tracerMat, gun.w ?? .08); (gun.snd || ((v: number) => sfx.shot(v)))(g.vol(u.pos, 120) * .5);   // gunshots carry to 120 m (src/audio.ts HEAR)
   if (!hit) return; const dm = gun.hit(g, u, t) * mulOf(g, u);
   if (gun.splash) { b.y = Math.max(.3, b.y); g.damage(t, dm, u); g.burst(b, dm * .5, gun.splash, u, t); } else g.damage(t, dm, u);
 }

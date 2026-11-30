@@ -17,6 +17,7 @@ import { sideCross } from './sides/show';
 import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
+import { deathCard, deathLine, feelHud } from './feel';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -177,7 +178,7 @@ export class Hud {
     const me = g.me; if (!me) return;
     const C = g.cmd, cv = C.on, tab = g.tab, lost = g.staticT > 0 && !cv, ref = cv ? C.focus : me.pos;
     if (this.cache.get('cv') !== (cv ? '1' : '0')) { this.cache.set('cv', cv ? '1' : '0'); this.root.classList.toggle('cmdv', cv); } this.command(g, cv);
-    this.vis('hudMain', !tab && !lost); this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);
+    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b) this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);
     // top row
     const side = g.myTeam, F = FACTION[side], cash = g.cash(side); this.set('ore', String(Math.floor(cash)));
     // Supply is out of 200 at most, however many supply buildings stand. Flux is the second resource; it reads 0 until the side has any.
@@ -235,6 +236,7 @@ export class Hud {
     if (tab) this.set('cards', g.tabList.length ? g.tabList.map((e, i) => `<div class="card${i === g.tabSel ? ' on' : ''}${e.alert ? ' alert' : ''}"><div class="frame"><img src="${this.portraits[e.unit.kind] || ''}" alt=""></div><div class="n d">${e.label}</div><div class="t">${e.task}</div><div class="bar"><i style="width:${(e.hp * 100).toFixed(0)}%;background:${e.hp < .35 ? 'var(--red)' : 'var(--grn)'}"></i></div><span class="k">${i + 1}</span></div>`).join('') : '<div class="none">Nobody else to jump into yet. Train someone first.</div>', true);
     // effects
     this.dirA = Math.max(0, this.dirA - dt * 1.1); this.$('hurtDir').style.opacity = this.dirA.toFixed(2); this.hurtA = Math.max(0, this.hurtA - dt * 1.2); this.$('hurt').style.opacity = (this.hurtA + (me.hp / me.maxHp < .3 ? .25 + Math.sin(now * 6) * .1 : 0)).toFixed(2);
+    this.feel(g, cv);   // stage 8b: low health edge, break flash and mark, death card
     if (this.hitT > 0) { this.hitT -= dt; this.$('hitm').style.opacity = this.hitT > 0 ? '1' : '0'; }
 
     // world-anchored bars
@@ -293,6 +295,23 @@ export class Hud {
     // minimap
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
   }
+
+  // ---- stage 8b: the low health edge, a guard breaking, and the death card (src/feel.ts works them out; src/style.css "stage 8b")
+  private dcEl: HTMLElement | null = null;
+  private feel(g: Game, cv: boolean) {
+    const F = feelHud(g), h = this.$('hurt'), r = (n: number) => n.toFixed(2);
+    // In first person the red of a hit and the dark of low health are two layers on the screen edge (CSS variables on the hurt layer).
+    h.style.setProperty('--hurt', r(this.hurtA)); h.style.setProperty('--low', r(cv ? 0 : F.low));
+    const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
+    // the shooter's mark round the crosshair for CUE.mark seconds when its hit broke a guard (src/feel.ts)
+    this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
+    // the death card, lower centre-left: who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
+    const c = cv ? null : deathCard(g); let e = this.dcEl;
+    if (c && !e) { e = this.dcEl = document.createElement('div'); e.id = 'deathcard'; this.root.appendChild(e); }
+    if (e) { const key = c ? c.at + '|' + c.lines.join('|') : ''; if (this.cache.get('dc') !== key) { this.cache.set('dc', key); e.className = 'deathcard' + (c ? ' s' + Math.max(0, c.side) : ''); e.innerHTML = ''; if (c) { const [a, ...rest] = c.lines; const b = document.createElement('b'); b.textContent = a; e.appendChild(b); for (const l of rest) { const d = document.createElement('div'); d.textContent = l; e.appendChild(d); } } } e.hidden = !c; }
+  }
+  /** The death card's text as shown (for the tests): empty when none. */
+  deathText() { return this.dcEl && !this.dcEl.hidden ? this.dcEl.innerText || this.dcEl.textContent || '' : ''; }
 
   // ---- slim HUD (stage 7): what the first person HUD shows, and when. Sizes and places are in src/style.css under "slim HUD".
   /** Set by src/main.ts each frame: 0 while the mouse is captured, 1 while the cursor is free (holding it at a screen edge turns the view), 2 while it is turning the view. */
@@ -491,6 +510,11 @@ export class Hud {
     if (C.on) { c.strokeStyle = '#7ef0ff'; c.lineWidth = big ? .7 : 1; for (const u of C.sel) { c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), IC[u.kind] ? uSize(u.kind) * .42 : 4, 0, 7); c.stroke(); } }
     if (C.on && !C.map) { const p = new THREE.Vector3(), pts: number[][] = []; for (const [sx, sy] of [[0, 0], [this.W, 0], [this.W, this.H], [0, this.H]]) if (C.ground(sx, sy, p)) pts.push([X(p.x), Z(p.z)]); if (pts.length === 4) { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); pts.forEach((pt, i) => i ? c.lineTo(pt[0], pt[1]) : c.moveTo(pt[0], pt[1])); c.closePath(); c.stroke(); } }
     if (me && me.alive && !(C.on && g.net && me.pilot !== g.net.id)) { c.save(); c.translate(X(me.pos.x), Z(me.pos.z)); c.rotate(-g.yaw); c.fillStyle = '#fff'; c.strokeStyle = '#0e0d14'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, 8); c.lineTo(5, -5); c.lineTo(0, -2); c.lineTo(-5, -5); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+    // stage 8b: for a few seconds after a death, a line from where the body fell to its killer (only the way the hit came from if the
+    // killer could not be seen there), and a cross where it fell
+    { const dl = deathLine(g); if (dl) { const x = X(dl.x), z = Z(dl.z), len = Math.hypot(dl.kx - dl.x, dl.kz - dl.z), f = dl.line || len < 1 ? 1 : Math.min(1, 14 / len), kx = X(dl.x + (dl.kx - dl.x) * f), kz = Z(dl.z + (dl.kz - dl.z) * f), s = big ? 2.4 : 3.4;
+      c.save(); c.lineCap = 'round'; c.strokeStyle = '#0e0d14'; c.lineWidth = big ? 2.6 : 4; c.beginPath(); c.moveTo(x, z); c.lineTo(kx, kz); c.stroke(); c.strokeStyle = '#ff4b3a'; c.lineWidth = big ? 1.2 : 2; c.setLineDash(dl.line ? [] : [3, 3]); c.beginPath(); c.moveTo(x, z); c.lineTo(kx, kz); c.stroke(); c.setLineDash([]);
+      c.lineWidth = big ? 1.2 : 2; c.beginPath(); c.moveTo(x - s, z - s); c.lineTo(x + s, z + s); c.moveTo(x + s, z - s); c.lineTo(x - s, z + s); c.stroke(); if (dl.line) { c.beginPath(); c.arc(kx, kz, s * 1.2, 0, 7); c.stroke(); } c.restore(); } }
     if (!big) return;
     sheetFurniture(c, S, 180, k, MAP.name, sheetSub);
     // the full map names what is on it

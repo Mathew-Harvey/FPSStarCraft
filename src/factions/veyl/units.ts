@@ -73,7 +73,7 @@ export function seek(g: Game, u: Unit, range: number, bRange: number): Unit | Bu
 }
 /** A hit by a beam or bolt: a line drawn from the body to the target, the damage, a puff. */
 function zap(g: Game, u: Unit, t: Unit | Building, dmg: number, w = .08, mat: THREE.Material = beamMat) {
-  g.tracer(from(u), V3(t.pos.x, yOf(t), t.pos.z), mat, w); g.damage(t, dmg, u); if (g.vol(u.pos) > .05) sfx.zap(g.vol(u.pos) * .7); g.puff(TMP.set(t.pos.x, yOf(t), t.pos.z), 1, .4, M.teal, .4);
+  g.tracer(from(u), V3(t.pos.x, yOf(t), t.pos.z), mat, w); g.damage(t, dmg, u); if (g.vol(u.pos, 120) > .05) sfx.zap(g.vol(u.pos, 120) * .7); g.puff(TMP.set(t.pos.x, yOf(t), t.pos.z), 1, .4, M.teal, .4);
 }
 /** Where a bot caster stands: a few metres behind the nearest friendly fighter, else its order. */
 /** The bodies that hang back behind the line (a hanger follows the nearest body that is not one; it used to follow only bodies with no
@@ -175,7 +175,7 @@ export function veylFx(g: Game, dt: number) {
     const St = S(g).stones[i]; if (St.arm > 0) { St.arm -= dt; continue; }
     const caught = near(g, St.x, St.z, T.omen.stoneR, o => !o.air && isEnemy(St.team, o.team)); if (!caught.length) continue;
     for (const o of near(g, St.x, St.z, T.omen.stoneR, o => !o.air)) { addStatus(o, 'stun', T.omen.stoneT); addStatus(o, 'shielded', T.omen.stoneT, 1e6); o.target = null; }
-    g.warn(St.x, St.z, T.omen.stoneR, 1.2); g.puff(TMP.set(St.x, 1, St.z), 10, T.omen.stoneR, M.indigoL, 1, 2); sfx.boom(g.vol(TMP) * .6); S(g).stones.splice(i, 1);
+    g.warn(St.x, St.z, T.omen.stoneR, 1.2); g.puff(TMP.set(St.x, 1, St.z), 10, T.omen.stoneR, M.indigoL, 1, 2); sfx.boom(g.vol(TMP, 220) * .6); S(g).stones.splice(i, 1);
   }
   for (const u of g.units) {
     if (!u.alive) continue;
@@ -194,7 +194,7 @@ export function veylFx(g: Game, dt: number) {
 /** Two Choirmasters become a Chord: the first keeps its id and pilot and becomes the Chord; the second is used up. */
 function fuse(g: Game, a: Unit, b: Unit) {
   clearStatus(a, 'root'); clearStatus(b, 'root'); b.alive = false; b.hp = 0; g.scene.remove(b.obj); if (b === g.me) g.possess(a, true);
-  switchKind(g, a, 'chord'); a.shield = a.maxShield; g.puff(TMP.set(a.pos.x, 2, a.pos.z), 12, 1.8, M.cyan, 1.4, 2); sfx.boom(g.vol(a.pos) * .5);
+  switchKind(g, a, 'chord'); a.shield = a.maxShield; g.puff(TMP.set(a.pos.x, 2, a.pos.z), 12, 1.8, M.cyan, 1.4, 2); sfx.boom(g.vol(a.pos, 220) * .5);
   g.feed('Conductor', 'Two Choirmasters joined into a Chord.', '', a.team);
 }
 
@@ -228,7 +228,7 @@ function sweep(g: Game, u: Unit, x: number, z: number) {
   g.tracer(head, V3(x - px * L / 2, .3, z - pz * L / 2), beamMat, .14); g.tracer(head, V3(x + px * L / 2, .3, z + pz * L / 2), beamMat, .14);
   for (const o of g.units) { if (!o.alive || !foe(u, o) || !canHit(u, o) || !seenBy(g, u.team, o)) continue; const dx = o.pos.x - x, dz = o.pos.z - z, along = dx * px + dz * pz, across = Math.abs(dx * pz - dz * px); if (Math.abs(along) < L / 2 + UNIT[o.kind].rad && across < 1 + UNIT[o.kind].rad) g.damage(o, T.reedwalker.dmg * 2 * k, u); }
   for (const b of g.buildings) if (b.alive && foe(u, b) && g.distToBox(b, x, z) < 1) g.damage(b, T.reedwalker.dmg * 2 * k, u);
-  if (g.vol(u.pos) > .05) sfx.zap(g.vol(u.pos)); g.puff(TMP.set(x, .4, z), 3, 1, M.cyan, .6, L / 2);
+  if (g.vol(u.pos, 120) > .05) sfx.zap(g.vol(u.pos, 120)); g.puff(TMP.set(x, .4, z), 3, 1, M.cyan, .6, L / 2);
 }
 /** The Swift fights fliers, and with Lift ready flies in over a costly ground body to hold it up (its Lift trigger then fires). */
 const liftable = (g: Game, u: Unit, r: number) => near(g, u.pos.x, u.pos.z, r, o => foe(u, o) && !o.air && !hasTag(o, 'huge') && !hasStatus(o, 'lifted') && isFighter(o) && seenBy(g, u.team, o)).sort((a, b) => UNIT[b.kind].cost - UNIT[a.kind].cost);

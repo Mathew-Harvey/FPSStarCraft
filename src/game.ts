@@ -22,7 +22,8 @@ import { Director } from './director';
 import { ENV, hourOf, matchHour, matchWeather, lampsBegin, lamp, flashLamp, lampsCommit, flicker, LAMP_ON } from './light';
 import type { Mission } from './campaign';
 import type { Net } from './net';
-import { HitFx, Surface } from './hitfx';
+import { HitFx, Surface, FREEZE } from './hitfx';
+import { logHit, onDeath, noteMine, tickFeel, ownStep, meleeKind } from './feel';
 import { unitRule, bldRule, factionRule, DEFAULTS, HIT_FILTERS, type Hit } from './core/registry';
 import './factions';
 import { plainBody } from './core/plain';
@@ -156,7 +157,7 @@ export class Game {
   fx!: HitFx; stance!: Stance;
   /** What each side has seen of the other (see scout.ts). */
   intel!: Intel; /** Pins the build plan a bot side picks on a hidden map (an index into DOCTRINES), for tests and pictures. */ docFix?: number;
-  introT = 0; menuPos = V3(); menuQuat = new THREE.Quaternion(); hitStop = 0; streak = 0; streakT = 0; kick = 0; stepPhase = 0; dustT = 0; hopT = 0; hopCd = 0; hopX = 0; hopZ = 0; endT = 0; endWon = false;
+  introT = 0; menuPos = V3(); menuQuat = new THREE.Quaternion(); streak = 0; streakT = 0; kick = 0; stepPhase = 0; dustT = 0; hopT = 0; hopCd = 0; hopX = 0; hopZ = 0; endT = 0; endWon = false;
 
   constructor(public pipe: Pipeline | ViewPipe, public hud: Hud, public diff: Difficulty = DIFFS[1], public mapI = 0, public mission: Mission | null = null, public net: Net | null = null, /** The Veyl run a real economy (Tenders, building, training) instead of breeding raids for free. On whenever somebody plays the Veyl. */ public eco = false) {
     // Only the classic match (Ironhold at home, the Veyl at the outpost) can run the Veyl as a free raid factory. The Gloam, the mirrors and
@@ -406,7 +407,10 @@ export class Game {
     const o = u.order; if (o.waitT && o.waitT > 0) { o.waitT -= dt; return false; } if (o.path && o.path.length) { if (this.moveTo(u, o.path[0][0], o.path[0][1], dt, 6, mul)) o.path.shift(); return false; }
     return this.moveTo(u, o.x, o.z, dt, stop, mul);
   }
-  vol(p: THREE.Vector3) { heardAt(p.x, p.z); const d = this.me ? p.distanceTo(this.me.pos) : 50; return Math.max(0, 1 - d / 90) ** 2; }
+  /** How loud a sound from `p` is for the player, 0 to 1, and the mark on where the next world sound comes from (src/audio.ts heardAt).
+   *  `reach` is how far it carries (90 m unless the caller says, as gunshots and explosions do: stage 8b). With no player it is the same
+   *  number as ever, so a match nobody plays in runs exactly as before. */
+  vol(p: THREE.Vector3, reach = 90) { const d = this.me ? p.distanceTo(this.me.pos) : 50, v = Math.max(0, 1 - d / (this.me ? reach : 90)) ** 2; heardAt(p.x, p.z, p.y + .8, v); return v; }
   /** A line in the message feed. `team` keeps a side's own talk (its brain, its hints, its chatter) to the players on that side. */
   /** Fewer lines on the radio (fun audit: 68 lines in a 12 minute skirmish, and the ones that mattered were hard to pick out). Outside the
    *  story, a plain line is dropped when the same speaker said the same words to the same side in the last five minutes or any plain line in the last 45 seconds, and idle squad
@@ -451,7 +455,7 @@ export class Game {
     for (const b of this.buildings) { if (!b.alive || !isEnemy(b.team, team)) continue; if (this.distToBox(b, p.x, p.z) < radius * .7) this.damage(b, dmg * 1.4, from); }
     this.blastProps(p, radius, dmg, from); this.shove(p, radius * 1.6, 9);
     const g = V3(p.x, .6, p.z); this.puff(g, 5, radius * .62, acid ? M.gS : veyl ? M.teal : M.fire, 2.2, 1.5); this.puff(g, 3, radius * .5, acid ? M.gGlow : veyl ? M.cyan : M.fireD, 1.6, 2); this.puff(TMP2.set(p.x, 1.1, p.z), 5, radius * .7, acid ? M.gGlow : veyl ? M.indigoL : M.soot, 1.5, 1.7, 2.3); this.debris(g, 8, .3, acid ? M.gH : veyl ? M.crys : M.rock, 7); this.pow(g, radius * 1.5, acid ? 2 : veyl ? 1 : 0); this.scorchAt(p, radius * 1.5); if (radius >= 3.5) this.crater(p, radius * .55);
-    const v = this.vol(p); this.shake = Math.max(this.shake, v * 1.1); if (!veyl) this.pipe.flash = Math.max(this.pipe.flash, v * .5); sfx.boom(v);
+    const v = this.vol(p); this.shake = Math.max(this.shake, v * 1.1); if (!veyl) this.pipe.flash = Math.max(this.pipe.flash, v * .5); sfx.boom(this.vol(p, 220));   // the sound carries further than the shake (src/audio.ts HEAR)
     flashLamp(p.x, 1.4, p.z, radius * 4 + 10, acid ? SICK : veyl ? TEAL : FIRE, .6);
     if (!this.cmd.on && (v > .3 || from === this.me)) this.hud.damage(V3(p.x, 2.2, p.z), acid ? 'SPLORCH!' : veyl ? 'WHUMM!' : 'BOOM!', team === this.myTeam || (team < 0 && !veyl) ? 'ko' : 'kobad');
   }
@@ -466,7 +470,7 @@ export class Game {
     if (this.loot && from && from === this.me && t.alive && amt > 0) { amt = lootShape(this, t, amt, crit); lootHit(this, t, amt); }
     if (this.net) {   // multiplayer client: only the server changes health. Report what this player hit and show the number now.
       if (from !== this.me || !this.me || !t.alive || amt <= 0) return;
-      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); }
+      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { noteMine(this, t); if (meleeKind(this)) this.fx.freeze(t, FREEZE.melee); t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); } logHit(this, true, t, amt, crit);   /* the death card's record (src/feel.ts) */
       if (!this.quiet) this.hud.damage(V3(t.pos.x, isUnit(t) ? UNIT[t.kind].headY + .4 : t.h * .7, t.pos.z), (crit ? 'CRIT ' : '') + Math.max(1, Math.round(amt)), crit ? 'crit' : isUnit(t) && t.shield > 0 ? 'shield' : '');
       return;
     }
@@ -489,14 +493,16 @@ export class Game {
     // value and was weaker than the same kind under a bot. Its hits go through vMul the same way (stream C).
     let lost = dealt; if (u && fac(u.team) === 1 && this.eco && !isWorker(u.kind)) { amt /= this.vBoost.hp; lost = dealt / this.vBoost.hp; }   // `lost` is what the number over its head says: what the hit really took off (fun audit: it read 6 while 4 came off)
     if (u && u.status) amt = soak(u, amt);
+    if (u && from === me && me) { noteMine(this, u); if (meleeKind(this)) this.fx.freeze(u, FREEZE.melee); }   // stage 8b: watched for its guard giving way, and a landed blade, slam, bite or tusk holds the frame
     let dealtSh = 0; if (u) { u.pop = 1; this.fx.hit(u, dealt, from, crit, shielded); if (u.shield > 0) { const a = Math.min(u.shield, amt); u.shield -= a; amt -= a; dealtSh = a; this.bubble(u); } }
     // A hit from a body somebody is driving lands with weight: the target is shoved back and loses a beat.
     if (u && !unitRule(u.kind).steady && !u.pilot && from && isUnit(from) && from.team !== u.team && (from === me || from.pilot) && dealt >= 5) { const sx = u.pos.x - from.pos.x, sz = u.pos.z - from.pos.z, sd = Math.hypot(sx, sz) || 1, k = unitRule(from.kind).shove ?? Math.min(10, dealt * .16); u.kx += sx / sd * k; u.kz += sz / sd * k; u.cd = Math.max(u.cd, Math.min(.5, dealt * .012)); }
     { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } }
     t.hp -= amt;
-    if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z)]);
+    if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z), r1(Math.min(amt, t.hp + amt) + dealtSh), from.id, crit ? 1 : 0, from.kind]);   // what the hit took, who and what did it (the death card, stage 8b)
     const head = V3(t.pos.x, u ? UNIT[u.kind].headY + .4 : (t as Building).h * .7, t.pos.z);
     if (from === me && me && !this.quiet) this.hud.damage(head, (crit ? 'CRIT ' : '') + Math.max(1, Math.round(lost)), crit ? 'crit' : shielded ? 'shield' : '');
+    if (from === me && me) logHit(this, true, t, lost, crit); else if (t === me && me) logHit(this, false, from, Math.min(amt, t.hp + amt) + dealtSh, crit);   // the death card's record (src/feel.ts)
     if (t === me && me) { this.shake = Math.min(1, this.shake + .45); let ang = 0; if (from) { const a = Math.atan2(from.pos.x - me.pos.x, from.pos.z - me.pos.z) - this.yaw; ang = Math.atan2(Math.sin(a), Math.cos(a)); } this.hud.hurt(from ? ang : null); sfx.hurt(); }
     if (u && from && isUnit(from) && u !== me && !u.target && !isWorker(u.kind) && canHit(u, from)) u.target = from;   // only at what it can hit (K): a Bloater shot from the ground hung over its shooter
     if (!u && from && isUnit(from) && t.team === SIDE.out && !this.eco) this.dir.alarm(from);
@@ -546,12 +552,12 @@ export class Game {
     u.ring.visible = false; if (u.rig.flash) u.rig.flash.visible = false; this.bodyLayer(u, false);
     R(-1, 1); R(-1, 1);   // two draws the old fall used: kept so the match's seeded random numbers run exactly as before
     this.fx.kill(u, from);
-    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); sfx.kill(weak); this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
+    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; sfx.confirm(this.streak, weak, fac(this.me.team)); /* the kill ladder: a step up for each kill within 4 s (stage 8b) */ this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.fx.freeze(u, unitRule(u.kind).koStop || unitRule(this.me.kind).killStop ? FREEZE.big : weak ? FREEZE.weak : FREEZE.kill); this.tally.kills++; if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); } }
     if (away) { const kk = from ? from.kind : 'other'; this.stats.lostToV[kk] = (this.stats.lostToV[kk] || 0) + 1; }
     if (away) { this.stats.kills++; if (unitRule(u.kind).downed?.(this, u, v)) { /* the kind said its own line */ } else if (from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); if (this.eco && u !== this.me && isFighter(u) && Math.random() < .3) this.dir.bark(u, 'down'); }
     else { this.stats.lost++; { const kk = from ? from.kind : 'other'; this.stats.lostTo[kk] = (this.stats.lostTo[kk] || 0) + 1; } if (u !== this.me && isFighter(u) && Math.random() < .35) this.dir.bark(u, 'down'); if (this.eco && from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); }
     if (u.site) u.site.builder = null;
-    if (u === this.me) { this.tally.deaths++; this.staticT = 1.9; this.feed('Signal', 'Body lost. Finding you a new one.', 'al'); sfx.deny(); drillSound(false, false); }
+    if (u === this.me) { onDeath(this, u, from); this.tally.deaths++; this.staticT = 1.9; this.feed('Signal', 'Body lost. Finding you a new one.', 'al'); sfx.deny(); drillSound(false, false); }
   }
   bldMat(b: Building, i: number) { const f = fac(b.team); return f === 2 ? (i % 3 ? M.gH : i % 2 ? M.gB : M.gS) : f === 1 ? (i % 3 ? M.indigo : i % 2 ? M.crys : M.indigoL) : (i % 3 === 0 ? M.rust : i % 3 === 1 ? M.steel : M.steelD); }
   /** A building passes a damage state: it sheds pieces, sags and leans a little more. */
@@ -710,9 +716,9 @@ export class Game {
       if (!tabNow && this.tab) { const e = this.tabList[this.tabSel]; if (e && e.unit.alive) this.possess(e.unit); }
       this.tab = tabNow;
       if (this.tab) { for (let i = 0; i < this.tabList.length; i++) if (P.has('Digit' + (i + 1))) { this.tabSel = i; sfx.tick(); } if (this.wheel) { this.tabSel = (this.tabSel + (this.wheel > 0 ? 1 : this.tabList.length - 1)) % Math.max(1, this.tabList.length); sfx.tick(); } }
-      this.hitStop = Math.max(0, this.hitStop - dtReal); this.introT = Math.max(0, this.introT - dtReal);
+      this.introT = Math.max(0, this.introT - dtReal);
       if (this.endT > 0) { this.endT -= dtReal; this.shake = Math.max(this.shake, .5 * this.endT / 2.4); if (this.endT <= 0) { this.end(this.endWon); P.clear(); return; } }
-      const dt = this.net ? dtReal * this.net.speed /* lobby rules (K) */ : dtReal * (this.endT > 0 ? .22 : this.tab ? .25 : this.hitStop > 0 ? .12 : 1);
+      const dt = this.net ? dtReal * this.net.speed /* lobby rules (K) */ : dtReal * (this.endT > 0 ? .22 : this.tab ? .25 : 1);   // a kill no longer slows the match: the kill freeze is for show only (src/hitfx.ts FREEZE)
       this.time += dt; if (this.me) { if (this.cmd.on) this.tally.aboveT += dt; else this.tally.bodyT += dt; } this.safeT = Math.max(0, this.safeT - dt); this.jumpCd = Math.max(0, this.jumpCd - dtReal);
       if (!this.net && this.fair && OVERTIME.limit > 0 && this.time >= OVERTIME.limit && this.endT <= 0 && this.phase === 'play') this.pointsWin();
       if (!this.net && !this.otSaid && this.overtime() > 0) { this.otSaid = true; this.feed('Signal', `Overtime. From here every building takes ${Math.round(OVERTIME.perMin * 100)}% more damage for each minute that passes, and every tower does that much less.`, 'al'); }
@@ -791,7 +797,7 @@ export class Game {
     if (!me.air) moveBody(this, me, fx, fz, sprint, aiming, P, K, dt); else if (fx || fz) { const l = Math.hypot(fx, fz), sp = me.speed * this.pace(me) * (sprint ? 1.5 : aiming ? .55 : 1) * dt / l, s = Math.sin(this.yaw), c = Math.cos(this.yaw); me.pos.x += (s * fz - c * fx) * sp; me.pos.z += (c * fz + s * fx) * sp; me.moving = true; this.bob += dt * (sprint ? 13 : 9.5); this.collide(me, me.pos.x, me.pos.z); }
     if (me.hp < me.maxHp && this.time - me.lastHit > 6) me.hp = Math.min(me.maxHp, me.hp + me.maxHp * .05 * dt);
     if (this.kick > 0) { const r = Math.min(this.kick, dt * (.05 + this.kick * 4)); this.kick -= r; this.pitch -= r; }
-    if (me.moving) { const ph = Math.floor(this.bob / Math.PI); if (ph !== this.stepPhase) { this.stepPhase = ph; const stepK = unitRule(me.kind).step ?? 1; sfx.step(stepK > 0, stepK > 1); if (stepK > 1) this.shake = Math.max(this.shake, .22); if (sprint) this.puff(TMP.set(me.pos.x, .1, me.pos.z), 1, .35, M.dust, .3, .6); } }
+    if (me.moving) { const ph = Math.floor(this.bob / Math.PI); if (ph !== this.stepPhase) { this.stepPhase = ph; const stepK = unitRule(me.kind).step ?? 1; if (!me.air) ownStep(this, me, this.crouchK > .5 ? 2 : sprint ? 1 : 0);   /* the side's own steps (src/feel.ts) */ if (stepK > 1) this.shake = Math.max(this.shake, .22); if (sprint) this.puff(TMP.set(me.pos.x, .1, me.pos.z), 1, .35, M.dust, .3, .6); } }
     this.hopCd = Math.max(0, this.hopCd - dt);
     if (me.air) flyKeys(this, me, K, dt);
     else if (P.has('AltLeft') && this.hopCd <= 0 && !this.brace) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(fx, fz); let dx = s, dz = c; if (l) { dx = (s * fz - c * fx) / l; dz = (c * fz + s * fx) / l; } this.hopX = dx; this.hopZ = dz; this.hopT = .17; this.hopCd = 1.4; sfx.dash(.8); this.puff(TMP.set(me.pos.x, .15, me.pos.z), 3, .5, M.dust, .3, 1); }
@@ -1251,7 +1257,7 @@ export class Game {
     const me = this.me, cam = this.cam, pipe = this.pipe, vm = this.vm; this.drawT = Math.max(0, this.drawT - dt);
     cam.aspect = pipe.w / pipe.h; this.lampDt = dt;
     { const fix = this.duskFix ?? this.story?.dusk, hour = this.hourFix ?? (fix !== undefined ? hourOf(fix) : matchHour(MAP.dusk, this.time)), wx: [string, number] = this.wxFix ? [this.wxFix, 1] : fix !== undefined || this.hourFix !== undefined ? ['clear', 0] : matchWeather(this.wxSalt, this.time, hour); pipe.setSky(hour, wx[0], wx[1]); }
-    tickSound(this, this.phase === 'play' || this.phase === 'cut');
+    tickSound(this, this.phase === 'play' || this.phase === 'cut'); tickFeel(this);   // the ear, steps, state cues and low health (src/feel.ts)
     const build = this.phase !== 'menu' && this.tool === 2 && !!me && isWorker(me.kind) && me.alive && !this.tab && this.staticT <= 0, blist = FACTION[me?.team || 0].builds;
     for (const k in this.ghost) { const on = build && blist[this.buildSel] === k; this.ghost[k].visible = on && this.placeOK; this.ghostBad[k].visible = on && !this.placeOK; if (on) { const g = this.placeOK ? this.ghost[k] : this.ghostBad[k]; g.position.copy(this.placePos); g.rotation.y = this.buildRot ? Math.PI / 2 : 0; } }
     holoOK.opacity = .2 + Math.sin(pipe.time * 3) * .05; warnMat.opacity = .6 + Math.sin(pipe.time * 30) * .3;
@@ -1295,8 +1301,9 @@ export class Game {
     const C = this.cmd, up = (!!me || C.caster) && (C.z > 0 || C.zt > 0), above = up && C.z >= ZOOM.lift * .5; let span = 110;
     if (up) { span = C.view(cam); SHARED.uFogD.value *= C.fogK; if (C.z > .015 && me && me.alive) this.bodyLayer(me, false); } else cam.near = .06;
     C.veil(above, dt);
+    const held = !up && me ? this.fx.holdApply(cam) : null;   // the kill freeze: the held pose is drawn, then this frame's put back (src/hitfx.ts)
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(above ? C.focus : cam.position);
-    LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span);
+    LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span); held?.();
     this.hud.update(this, cam);
     // music follows how hot things are around the player
     if (me) { let hot = this.time - me.lastHit < 6 ? 1 : 0; if (!hot) for (const u of this.units) if (u.team !== this.myTeam && u.alive && Math.abs(u.pos.x - me.pos.x) < 45 && Math.abs(u.pos.z - me.pos.z) < 45) { hot = 1; break; } this.mood += (hot - this.mood) * Math.min(1, dt * (hot ? 2 : .4)); setTheme(fac(this.myTeam)); setMood(this.phase === 'play' ? .25 + this.mood * .75 : .15); }

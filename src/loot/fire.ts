@@ -2,6 +2,7 @@
 // rounds a pull for a burst rifle, pellets for a scattergun, and the Long Rifle's pass-through. The spread and recoil are the family's stock
 // body's (src/gunplay.ts aimOf scales them by the gun's numbers). Only the player's own body runs this, so a match nobody plays in never does.
 // Every hit goes through Game.damage like the stock guns' do, so its tricks (play.ts lootShape and lootHit) and the online claim follow.
+import { upK } from '../cover';
 import * as THREE from 'three';
 import { V3, tracerMat } from '../gfx';
 import { sfx } from '../audio';
@@ -44,7 +45,7 @@ function round(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, it: GunItem, fla
     const d = spreadDir(dir, c0, V3());
     let hit = g.ray(eye, d, far, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 3))) hit = g.ray(eye, d, far, foeOf(me.team), me);
     let dist = hit ? hit.dist : far; if (!hit && d.y < 0) dist = Math.min(dist, -eye.y / d.y);
-    const end = V3().copy(eye).addScaledVector(d, dist), rk = reachK(it.reach, dist), body = it.dmg * mul * rk;
+    const end = V3().copy(eye).addScaledVector(d, dist), rk = reachK(it.reach, dist, upK(g, me, end.x, end.z, hit?.unit ? hit.unit.pos.y : hit?.b ? hit.b.pos.y : undefined)), body = it.dmg * mul * rk;
     if (!heavy || i % 2 === 0) g.tracer(muzzle, end, tracerMat, long ? .14 : heavy ? .06 : .07);
     const tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
     if (tgt && rk > 0) {

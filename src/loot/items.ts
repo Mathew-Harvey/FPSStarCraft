@@ -126,7 +126,8 @@ export const STOCK: Record<Family, Item> = {
 export const BURST_BASE = { burst: 3, cd: .3, mag: 24 };
 
 /** Damage fraction at a distance: full to reach[0], none past reach[1], a straight line between. */
-export const reachK = (reach: [number, number], d: number) => d <= reach[0] ? 1 : d >= reach[1] ? 0 : 1 - (d - reach[0]) / (reach[1] - reach[0]);
+/** `up` stretches where the shot is spent: a body standing high over its target reaches further (src/cover.ts upK). */
+export const reachK = (reach: [number, number], d: number, up = 1) => { const e = reach[1] * up; return d <= reach[0] ? 1 : d >= e ? 0 : 1 - (d - reach[0]) / (e - reach[0]); };
 /** Sustained damage per second against a body (no weak point) at the family's home range, reloads included: one whole magazine and its
  *  reload, divided by the time they take. A Tuning or Graft: TUNE_DPS x dmgMul x rateMul. */
 export function dps(s: Item): number {

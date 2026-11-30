@@ -1,5 +1,6 @@
 // What Ironhold bodies and buildings do: the gunners' first-person controls, the Gantry's cannon and stomp, the Patch's rivets, and the
 // soldier brain the bots use for every Ironhold fighter. Shared code reaches these through the registry (src/core/registry.ts).
+import { upK } from '../../cover';
 import * as THREE from 'three';
 import { V3, R, M, ringMat, tracerMat } from '../../gfx';
 import { sfx } from '../../audio';
@@ -26,7 +27,8 @@ export const GUNS: Record<string, Weapon> = { linesman: { name: 'Rifle', mag: 24
  *  Autocannon 140 m while bot guns reach 10 to 44 m, so a player could stand off and shoot a base to pieces from where nothing could
  *  answer: a driven Linesman won 18 of 18 against bots by doing just that. Full damage out to the first number, none past the second. */
 export const REACH: Record<string, [number, number]> = { linesman: [28, 45], patch: [22, 40], longshot: [50, 80], gantry: [30, 50] };
-export const reachK = (kind: string, dist: number) => { const r = REACH[kind]; return !r || dist <= r[0] ? 1 : dist >= r[1] ? 0 : 1 - (dist - r[0]) / (r[1] - r[0]); };
+/** `up` stretches where the shot is spent (the second number): a body standing high over its target reaches further (src/cover.ts upK). */
+export const reachK = (kind: string, dist: number, up = 1) => { const r = REACH[kind]; if (!r) return 1; const e = r[1] * up; return dist <= r[0] ? 1 : dist >= e ? 0 : 1 - (dist - r[0]) / (e - r[0]); };
 /** Tuning for the aimed, single-bullet guns. `crit` multiplies the body damage on a weak-point hit (src/weak.ts), and `head` is that
  *  product. The spread, recoil pattern and aim-down-sights time are in src/gunplay.ts (AIM); `sp`, `adsK` and `kick` are the old cone and
  *  climb, kept for anything that still reads them. */
@@ -82,9 +84,9 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
       if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 3))) hit = g.ray(eye, d, 150, foeOf(me.team), me);
       const dist = hit ? hit.dist : 150, end = V3().copy(eye).addScaledVector(d, dist);
       // The Long Rifle goes through: up to two more bodies behind the first, each for a little less.
-      if (long && hit?.unit && isFoe(hit.unit.team, me.team)) { let from = hit.unit, at = dist, n = 1, fall = .7; for (let i = 0; i < 2; i++) { const h2 = g.ray(V3().copy(eye).addScaledVector(d, at + .4), d, 60, foeOf(me.team), from); if (!h2?.unit || !isFoe(h2.unit.team, me.team)) break; g.damage(h2.unit, S.body * mul * fall * reachK(me.kind, at + h2.dist), me); at += .4 + h2.dist; from = h2.unit; fall *= .7; n++; } if (n > 1) { end.copy(eye).addScaledVector(d, at); g.hud.streak(n > 2 ? 'TRIPLE THREAD!' : 'THREADED!'); sfx.crit(); } }
+      if (long && hit?.unit && isFoe(hit.unit.team, me.team)) { let from = hit.unit, at = dist, n = 1, fall = .7; for (let i = 0; i < 2; i++) { const h2 = g.ray(V3().copy(eye).addScaledVector(d, at + .4), d, 60, foeOf(me.team), from); if (!h2?.unit || !isFoe(h2.unit.team, me.team)) break; g.damage(h2.unit, S.body * mul * fall * reachK(me.kind, at + h2.dist, upK(g, me, h2.unit.pos.x, h2.unit.pos.z, h2.unit.pos.y)), me); at += .4 + h2.dist; from = h2.unit; fall *= .7; n++; } if (n > 1) { end.copy(eye).addScaledVector(d, at); g.hud.streak(n > 2 ? 'TRIPLE THREAD!' : 'THREADED!'); sfx.crit(); } }
       g.tracer(muzzle, end, tracerMat, long ? .14 : .07);
-      const rk = reachK(me.kind, dist);
+      const rk = reachK(me.kind, dist, upK(g, me, end.x, end.z, hit?.unit ? hit.unit.pos.y : hit?.b ? hit.b.pos.y : undefined));
       if (hit?.unit && isFoe(hit.unit.team, me.team) && rk > 0) { g.fx.aim(end, d); g.damage(hit.unit, (hit.head ? S.head : S.body) * mul * rk, me, !!hit.head); hit.head ? sfx.crit() : sfx.hit(); g.hud.hitmark(!!hit.head); }
       else if (hit?.b && isFoe(hit.b.team, me.team) && rk > 0) { g.damage(hit.b, S.bld * mul * rk, me); g.hud.hitmark(false); g.fx.surface(end, d, g.surfOf(hit.b)); }
       else g.impact(eye, d, hit, end, S.bld * mul);
@@ -111,7 +113,7 @@ export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vec
     let dist = hit ? hit.dist : 140; if (!hit && d.y < 0) dist = Math.min(dist, -eye.y / d.y);
     const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, .16);
     const tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
-    const rk = reachK(me.kind, dist);
+    const rk = reachK(me.kind, dist, upK(g, me, end.x, end.z, tgt ? tgt.pos.y : undefined));
     if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, 22 * (hit!.head ? gun.crit ?? 1.5 : 1) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }
     if (hit?.prop) g.damageProp(hit.prop, 22 * mul, me, end);
     if (dist < 139) g.burst(end, 14 * mul, 3.2, me, tgt);

@@ -6,6 +6,7 @@
 // The numbers here are the first-person attacks in src/game.ts (updateRigger, updateGun, updateCannon, updateVeyl) and src/gloam-play.ts
 // (playerGloam), before damage research. If one of those attacks changes, change its row here, or honest hits start being dropped
 // (test/online/claims.mjs fires every attack in this table at its limit).
+import { COVER } from './cover';
 import type { Game } from './game';
 import { UNIT, Unit, Building, fac } from './data';
 import { clear } from './net-fog';
@@ -95,7 +96,7 @@ export function gunMoves(kind: string, code: number): Move[] {
   let top = 0, every = 1, range = 0;
   if (it.kind === 'gun') {
     const pull = it.cd + (it.burst - 1) * BURST_GAP, long = it.family === 'long', n = it.pellets * it.burst * (long ? 1 + LOOT.longThrough : 1), hit = it.dmg * it.crit * cut;
-    top = it.dmg * it.crit; every = pull; range = it.reach[1] + 2;
+    top = it.dmg * it.crit; every = pull; range = it.reach[1] * COVER.upK + 2;   // a body standing high reaches a quarter further (src/cover.ts)
     out.push(M('found ' + it.family, range, hit, n, pull, true, it.dmg * (LOOT.bldK[it.family] ?? .5) * cut, it.pellets * it.burst));
   } else {
     const base = ARMS[kind] || fromDef(kind) || [], k = it.dmgMul * Math.max(1, it.crit / DRIVE_WEAK) * cut;

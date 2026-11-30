@@ -67,6 +67,7 @@ export const beamMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, depthWrite
 import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/lamps';
 import { hitBody } from './weak';
 import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
+import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
 import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
 import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
 import { driveFound } from './loot/fire';
@@ -123,6 +124,7 @@ export class Game {
   me: Unit | null = null; lastBody: Unit | null = null; yaw = 0; pitch = 0; jumpCd = 0; seenKinds = new Set<string>(); cardT = 0; staticT = 0;
   tool = 1; buildSel = 0; buildRot = false; placeOK = false; placePos = V3(); ghost: Record<string, THREE.Group> = {}; ghostBad: Record<string, THREE.Group> = {};
   /** The driven body's feet above the ground (a jump or a climb) and how far it is crouched, 0 to 1 (src/moveplay.ts). */ footY = 0; crouchK = 0;
+  /** The cover kit laid on this match (src/cover.ts), or null: only a match a person plays in has any. */ cover: CoverState | null = null;
   /** Options: the field of view across a 16:9 screen (degrees) and what the mouse speed is multiplied by when fully aimed (src/gunplay.ts). */ fovH = 100; adsSens = 1;
   ammo = 24; reloadT = 0; fireCd = 0; recoil = 0; ads = 0; brace = false; nadeCd = 0; bashCd = 0; bashT = 0; mineT = 0; bob = 0; prompt = ''; swayX = 0; swayY = 0; sens = 1;
   tab = false; tabSel = 0; tabList: { label: string; task: string; unit: Unit; hp: number; alert: boolean }[] = [];
@@ -375,13 +377,15 @@ export class Game {
       }
     }
     for (const s of this.spires) { if (!ai && p.y + this.footY >= s.h) continue; /* the driven body jumping over it (src/moveplay.ts) */ const dx = p.x - s.x, dz = p.z - s.z, m = s.r + r; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = Math.hypot(dx, dz); if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); if (ai) { const tx = -dz / d, tz = dx / d, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } } }
+    if (this.cover) coverCollide(this, u, gx, gz, ai);   // the cover kit (src/cover.ts): walls, blocks, perches and screens
     for (const o of this.ores) { if (o.amount <= 0) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz), m = 1.7; if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); } }
     // The edge of the world: a circle around the middle of the map, inside the ring of mesas. It moves with the map, so the far end of Glass Flats stays reachable.
     const [ox, oz] = MAP.mid!, cx = p.x - ox, cz = p.z - oz, cd = Math.hypot(cx, cz), lim = MAP.rad!; if (cd > lim) { p.x = ox + cx / cd * lim; p.z = oz + cz / cd * lim; }
-    T.block(p, gx, gz, ai);   // terrain (J): no walking up or off a cliff, only up and down ramps
+    if (this.cover) coverBlock(this, u, gx, gz, ai); else T.block(p, gx, gz, ai);   // terrain (J): no walking up or off a cliff, only up and down ramps (and with cover, up onto a perch)
   }
   moveTo(u: Unit, x: number, z: number, dt: number, stop = .4, mul = 1) {
     const w = T.via(u, x, z); if (w) { x = w[0]; z = w[1]; stop = 0; }   // terrain (J): to another level by way of a ramp; never 'arrived' on the way
+    if (this.cover && !w && u !== this.me && !u.pilot) { const c = coverGoal(this, u, x, z); if (c) { x = c[0]; z = c[1]; if (c[2]) stop = 0; } }   // the cover kit: off a piece, and round one in the way
     const dx = x - u.pos.x, dz = z - u.pos.z, d = Math.hypot(dx, dz); if (d < stop) return true;
     // Standing exactly on a ramp waypoint (stop is 0 then) used to divide by zero: the body's position went NaN, and every body that steered by it
     // (a Listener follows its army's middle) followed it into NaN. A winning army lost most of its bodies that way and matches ran to the time limit.
@@ -434,7 +438,7 @@ export class Game {
   explode(p: THREE.Vector3, team: number, dmg: number, radius: number, from: Unit | null, mode: boolean | number = false) {
     const veyl = !!mode, acid = mode === 2; this.fx.blastAt(p, radius);
     if (this.evq) this.evq.push(['ex', r1(p.x), r1(p.y), r1(p.z), radius, +mode]);
-    for (const u of this.units) { if (!u.alive || !isEnemy(u.team, team)) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad) continue; const k = 1 - .6 * Math.min(1, d / radius); this.damage(u, dmg * k, from); if (d > .1) { u.kx += (u.pos.x - p.x) / d * 9 * k; u.kz += (u.pos.z - p.z) / d * 9 * k; } }
+    for (const u of this.units) { if (!u.alive || !isEnemy(u.team, team)) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad) continue; const k = (1 - .6 * Math.min(1, d / radius)) * (this.cover ? blastK(this, p, u) : 1); this.blastD++; this.damage(u, dmg * k, from); this.blastD--; if (d > .1) { u.kx += (u.pos.x - p.x) / d * 9 * k; u.kz += (u.pos.z - p.z) / d * 9 * k; } }
     for (const b of this.buildings) { if (!b.alive || !isEnemy(b.team, team)) continue; if (this.distToBox(b, p.x, p.z) < radius * .7) this.damage(b, dmg * 1.4, from); }
     this.blastProps(p, radius, dmg, from); this.shove(p, radius * 1.6, 9);
     const g = V3(p.x, .6, p.z); this.puff(g, 5, radius * .62, acid ? M.gS : veyl ? M.teal : M.fire, 2.2, 1.5); this.puff(g, 3, radius * .5, acid ? M.gGlow : veyl ? M.cyan : M.fireD, 1.6, 2); this.puff(TMP2.set(p.x, 1.1, p.z), 5, radius * .7, acid ? M.gGlow : veyl ? M.indigoL : M.soot, 1.5, 1.7, 2.3); this.debris(g, 8, .3, acid ? M.gH : veyl ? M.crys : M.rock, 7); this.pow(g, radius * 1.5, acid ? 2 : veyl ? 1 : 0); this.scorchAt(p, radius * 1.5); if (radius >= 3.5) this.crater(p, radius * .55);
@@ -444,6 +448,9 @@ export class Game {
   }
 
   damage(t: Unit | Building, amt: number, from: Unit | Building | null, crit = false) {
+    // The cover kit (src/cover.ts): a bot's shot at a body with every part of it behind a piece hits the piece instead. Blasts and bolts that
+    // reached their target (blastD), swings and the shots of driven bodies (they cast their own ray) are left alone.
+    if (this.cover && !this.net && !this.blastD && from && isUnit(t) && from.alive && (isUnit(from) ? from.target === t && !this.driven(from) : true)) { const c = coverStops(this, from, t); if (c) { this.damageProp(c, amt, isUnit(from) ? from : null); return; } }
     // With more than two sides, a shot or a blast never hurts a friend's bodies or buildings (its own side's, as ever, it can).
     if (from && from.team !== t.team && multi() && !isEnemy(from.team, t.team)) return;
     // The found gun in the player's hands shapes the hit and sets off its tricks (src/loot/play.ts). Nothing at all in a match without loot.
@@ -628,7 +635,7 @@ export class Game {
       if (u.status || UNIT[u.kind].cloak) { if (!seenBy(this, this.myTeam, u)) continue; }
       const ox = u.pos.x - o.x, oz = u.pos.z - o.z, along = ox * d.x + oz * d.z; if (along < -3 || along > best + 3) continue;
       // weak point, chest and legs (src/weak.ts); the driven body's own shapes rise with its jump and sink with its crouch
-      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : 0), squash: me ? 1 - CROUCH_K * this.crouchK : 1 });
+      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : 0), squash: me ? (this.cover ? squashOf(this, u) : 1 - CROUCH_K * this.crouchK) : 1 });
       if (hb && hb.t < best) { best = hb.t; hit = hb.part === 'weak' ? { unit: u, dist: hb.t, head: true, part: 'weak' } : { unit: u, dist: hb.t, part: hb.part }; }
     }
     for (const b of this.buildings) {
@@ -638,11 +645,12 @@ export class Game {
       if (ok && t0 > 0 && t0 < best) { best = t0; hit = { b, dist: t0 }; }
     }
     for (const p of this.props) {
-      if (!p.alive) continue; const ox = o.x - p.x, oz = o.z - p.z, a = d.x * d.x + d.z * d.z; if (a < 1e-6) continue;
+      if (!p.alive || p.cover) continue; const ox = o.x - p.x, oz = o.z - p.z, a = d.x * d.x + d.z * d.z; if (a < 1e-6) continue;
       const bb = ox * d.x + oz * d.z, c = ox * ox + oz * oz - p.r * p.r, disc = bb * bb - a * c; if (disc < 0) continue;
       const t = (-bb - Math.sqrt(disc)) / a; if (t <= 0 || t >= best) continue; const y = o.y + d.y * t; if (y < p.y0 || y > p.h) continue;
       best = t; hit = { prop: p, dist: t };
     }
+    if (this.cover) { const c = coverRay(this, o, d, best); if (c) { best = c.t; hit = { prop: c.p, dist: c.t }; } }   // the cover kit's own boxes
     if (team < 0) for (const n of this.ores) { if (n.amount <= 0) continue; const t = sphere(n.pos.x, 1, n.pos.z, 2.1); if (t > 0 && t < best) { best = t; hit = { ore: n, dist: t }; } }
     return hit;
   }
@@ -708,7 +716,7 @@ export class Game {
       if (this.loot) lootTick(this, dt);
       if (this.net) { netTick(this, dt); this.intel.update(dt); this.poseUnits(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.updateFx(dt); } else {
       if (this.mission && this.endT <= 0) { this.mission.tick?.(this, this.ms, dt); if (this.ms.lose) { this.endT = 2.4; this.endWon = false; this.pipe.flash = 1; } else if (this.mission.objectives.every(o => o.done(this))) { this.endT = 2.4; this.endWon = true; this.pipe.flash = 1; } }
-      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); tickContest(this, dt);
+      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); if (this.cover) tickCover(this); tickContest(this, dt);
       this.updateFx(dt); }
     } else if (this.phase === 'cut') { const dt = Math.min(dtReal, .05); this.time += dt; if (this.cutSim) { this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); } this.updateFx(dt); }
     else { const live = !!this.net && (this.phase === 'paused' || this.phase === 'card'); /* an online match does not stop for a pause screen or a title card */ if (live) { netTick(this, dtReal); this.poseUnits(dtReal); this.updateProjs(dtReal); this.updateChunks(dtReal); this.updateWrecks(dtReal); } this.updateFx(this.phase === 'menu' || live ? dtReal : 0); }
@@ -865,6 +873,7 @@ export class Game {
     for (const b of this.buildings) if (b.alive && Math.abs(x - b.pos.x) < hx + b.hx + 1.6 && Math.abs(z - b.pos.z) < hz + b.hz + 1.6) return false;
     for (const o of this.ores) if (o.amount > 0 && Math.abs(x - o.pos.x) < hx + 2.4 && Math.abs(z - o.pos.z) < hz + 2.4) return false;
     for (const s of this.spires) if (Math.abs(x - s.x) < hx + s.r && Math.abs(z - s.z) < hz + s.r) return false;
+    if (this.cover && coverOnSite(this, x, z, hx, hz)) return false;   // not on a piece of cover (src/cover.ts)
     if (!T.flat(x, z, hx + .6, hz + .6, true)) return false;   // terrain (J): on one level, off the ramps (the vents are checked below)
     // A tap goes square on a vent nobody has tapped; nothing else may cover a vent.
     if (bldRule(k).tap) { const v = ventAt(this, x, z, 1.01); if (!v || (v.tap && v.tap.alive)) return false; }
@@ -930,17 +939,19 @@ export class Game {
   private touch(r: Prop['ranges'][0]) { const a = r.attr as any; if (a.addUpdateRange) a.addUpdateRange(r.start * 3, r.count * 3); a.needsUpdate = true; }
   propMat(p: Prop) { return p.kind === 'metal' ? (p.id % 2 ? M.rust : M.steelD) : p.kind === 'barrel' ? M.rust : p.kind === 'crystal' ? M.crys : p.kind === 'veyl' ? M.indigo : p.kind === 'plant' ? M.cloth : M.rock; }
   blastProps(p: THREE.Vector3, radius: number, dmg: number, from: Unit | Building | null, skip: any = null) {
-    for (const q of this.props) { if (!q.alive || q.owner) continue; const d = Math.hypot(q.x - p.x, q.z - p.z) - q.r; if (d > radius || p.y > q.h + radius || p.y < q.y0 - radius) continue; this.damageProp(q, dmg * (1 - .6 * Math.max(0, Math.min(1, d / radius))) * (q.kind === 'barrel' ? 3 : 1), from); }
+    for (const q of this.props) { if (!q.alive || q.owner) continue; if (q.cover) { coverBlast(this, q, p, radius, dmg, from); continue; } const d = Math.hypot(q.x - p.x, q.z - p.z) - q.r; if (d > radius || p.y > q.h + radius || p.y < q.y0 - radius) continue; this.damageProp(q, dmg * (1 - .6 * Math.max(0, Math.min(1, d / radius))) * (q.kind === 'barrel' ? 3 : 1), from); }
   }
-  damageProp(q: Prop, amt: number, from: Unit | Building | null, at?: THREE.Vector3) {
+  damageProp(q: Prop, amt: number, from: Unit | Building | null, at?: THREE.Vector3, blast = false) {
     const p = q.owner || q; if (!p.alive || amt <= 0) return; const mat = this.propMat(p);
     if (this.net && !this.applying) {   // multiplayer client: show the hit, let the server decide what breaks
       if (from === this.me && this.me) { this.net.cmd('dp', p.id, Math.round(amt * 10) / 10); if (at) { this.puff(at, 1, .35, p.kind === 'crystal' || p.kind === 'veyl' ? M.teal : M.dust, .6); if (p.kind !== 'plant' && Math.random() < .5) this.debris(at, 1, .09, mat, 3); } }
       return;
     }
+    if (p.cover && !this.applying) amt = coverDmg(amt, blast);   // blasts and heavy guns break cover quickly, rifles slowly (src/cover.ts)
     p.hp -= amt; if (this.evq) this.evq.push(['pr', p.id, Math.max(0, Math.round(p.hp))]);
     if (at) { this.puff(at, 1, .35, p.kind === 'crystal' || p.kind === 'veyl' ? M.teal : M.dust, .6); if (p.kind !== 'plant' && Math.random() < .5) this.debris(at, 1, .09, mat, 3); if (p.kind === 'metal' || p.kind === 'barrel') this.debris(at, 1, .04, M.spark, 4); }
     if (p.hp <= 0) { this.killProp(p); return; }
+    if (p.cover) { coverHurt(this, p); return; }
     // big things come apart in stages: each one sheds rubble and leaves a shorter, narrower stump
     if (p.stages && p.hp / p.maxHp < 1 - (p.stage + 1) / (p.stages + 1)) {
       p.stage++; const topY = p.h;
@@ -955,6 +966,7 @@ export class Game {
     if (!p.alive) return; p.alive = false; const i = this.spires.indexOf(p); if (i >= 0) this.spires.splice(i, 1);
     for (const r of p.ranges) { const a = r.attr.array as Float32Array; for (let k = r.start * 3, e = (r.start + r.count) * 3; k < e; k += 3) { a[k] = p.x; a[k + 1] = -80; a[k + 2] = p.z; } this.touch(r); }
     if (p.obj) this.scene.remove(p.obj);
+    if (p.cover) { coverBreak(this, p); return; }   // the cover kit breaks into its own blocks; a body on it falls (src/cover.ts)
     if (!p.owner) {
       const mat = this.propMat(p), hh = Math.min(p.h - p.y0, 14), c = V3(p.x, p.y0, p.z), v = this.vol(c), big = p.maxHp >= 800;
       if (p.kind === 'plant') this.puff(TMP.set(p.x, .6, p.z), 3, .5, p.dress ? M.dust : M.violet, 1, .6);
@@ -1024,12 +1036,13 @@ export class Game {
   }
   /** A small shell burst: splash damage without the full explosion fanfare. */
   burst(p: THREE.Vector3, dmg: number, radius: number, from: Unit | null, skip: Unit | Building | null = null) {
-    const foe = from ? foeOf(from.team) : SIDE.out, many = multi() && !!from; for (const u of this.units) { if (!u.alive || (many ? !isEnemy(from!.team, u.team) : u.team !== foe) || u === skip) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad || Math.abs(p.y - UNIT[u.kind].bodyY) > radius + 1.5) continue; const k = 1 - .6 * Math.min(1, d / radius); this.damage(u, dmg * k, from); if (d > .1 && !unitRule(u.kind).heavy) { u.kx += (u.pos.x - p.x) / d * 4 * k; u.kz += (u.pos.z - p.z) / d * 4 * k; } }
+    const foe = from ? foeOf(from.team) : SIDE.out, many = multi() && !!from; for (const u of this.units) { if (!u.alive || (many ? !isEnemy(from!.team, u.team) : u.team !== foe) || u === skip) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad || Math.abs(p.y - UNIT[u.kind].bodyY) > radius + 1.5) continue; const k = (1 - .6 * Math.min(1, d / radius)) * (this.cover ? blastK(this, p, u) : 1); this.blastD++; this.damage(u, dmg * k, from); this.blastD--; if (d > .1 && !unitRule(u.kind).heavy) { u.kx += (u.pos.x - p.x) / d * 4 * k; u.kz += (u.pos.z - p.z) / d * 4 * k; } }
     this.blastProps(p, radius, dmg, from, skip); this.shove(p, radius * 1.5, 5);
     this.puff(p, 3, radius * .3, M.fire, 1.4, 1.2); this.puff(p, 2, radius * .32, M.smoke, 1, 1.6); this.debris(p, 3, .14, M.rock, 5); if (p.y < .6) this.scorchAt(p, radius * .7);
     const v = this.vol(p); this.shake = Math.max(this.shake, v * .35); sfx.boom(v * .45);
   }
   side = 1;
+  /** Above 0 while a blast or a bolt that has already reached its target hands out its damage (cover does not stop it again). */ blastD = 0;
   impact(eye: THREE.Vector3, d: THREE.Vector3, hit: Hit | null, end: THREE.Vector3, dmg = 7) {
     if (hit?.prop) { this.fx.surface(end, d, this.surfOf(hit.prop)); this.damageProp(hit.prop, dmg, this.me, end); return; }
     if (!hit && d.y < 0) { const t = -eye.y / d.y; if (t < 150) end.copy(eye).addScaledVector(d, t); else return; } else if (!hit) return;
@@ -1051,10 +1064,11 @@ export class Game {
       if (!hit) for (const u of this.units) { if (!u.alive || !isEnemy(u.team, p.team)) continue; const st = UNIT[u.kind]; if (Math.abs(u.pos.x - p.pos.x) > 3) continue; if (Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < st.rad + .3 && p.pos.y < st.headY + .5) { hit = true; tgt = u; break; } }
       if (!hit) for (const b of this.buildings) { if (!b.alive || (isOwn(b.team, p.team) && !p.nade)) continue; if (Math.abs(p.pos.x - b.pos.x) < b.hx && Math.abs(p.pos.z - b.pos.z) < b.hz && p.pos.y < b.h) { hit = true; if (isEnemy(b.team, p.team)) tgt = b; break; } }
       if (!hit) for (const s of this.spires) if (Math.abs(p.pos.x - s.x) < s.r && Math.abs(p.pos.z - s.z) < s.r && p.pos.y < s.h) { hit = true; if (!p.nade) this.damageProp(s, p.dmg, p.from); break; }
+      if (!hit && this.cover) { const c = coverAt(this, p.pos.x, p.pos.y, p.pos.z); if (c) { hit = true; if (!p.nade && p.ghost !== 1) this.damageProp(c, p.dmg, p.from); } }
       if (!hit) continue;
       if (p.ghost === 1) { /* the server's own shot: it sends the result */ if (!p.nade) this.puff(p.pos, 3, .5, M.cyan, .8); }
       else if (p.nade) this.explode(p.pos, p.team, p.ghost ? 0 : p.dmg, 5.5, p.from);
-      else { if (tgt) this.damage(tgt, p.dmg, p.from); this.puff(p.pos, 3, .5, M.cyan, .8); this.debris(p.pos, 2, .1, M.crys, 4); sfx.zap(this.vol(p.pos) * .6); }
+      else { if (tgt) { this.blastD++; this.damage(tgt, p.dmg, p.from); this.blastD--; } this.puff(p.pos, 3, .5, M.cyan, .8); this.debris(p.pos, 2, .1, M.crys, 4); sfx.zap(this.vol(p.pos) * .6); }
       this.scene.remove(p.obj); this.projs.splice(i, 1);
     }
   }
@@ -1115,7 +1129,7 @@ export class Game {
         if (big && r.armL && r.armR) { const k = u.wind > 0 ? Math.min(1, (1 - u.wind / .9) * 1.4) : 0; const a = u.wind > 0 ? -2.4 * k : u.swing * .9; r.armL.rotation.x += (a - r.armL.rotation.x) * Math.min(1, dt * 18); r.armR.rotation.x = r.armL.rotation.x; }
       }
     }
-    for (const u of us) if (u.alive) { if (this.net) u.pos.y = T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); }   // terrain (J): stand on the ground's height
+    for (const u of us) if (u.alive) { if (this.net) u.pos.y = this.cover ? standY(this, u.pos.x, u.pos.z) : T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); }   // terrain (J): stand on the ground's height
     drawShimmer(this);
     this.stance.post(dt); this.fx.post(dt);
   }
@@ -1163,6 +1177,7 @@ export class Game {
     for (const o of this.units) {
       if (!o.alive || !isEnemy(o.team, u.team) || o.inside) continue; const dx = o.pos.x - u.pos.x, dz = o.pos.z - u.pos.z; if (dx > range || dx < -range || dz > range || dz < -range) continue; const d = Math.hypot(dx, dz); if (d >= range) continue;
       if (!T.sees(u.team, u.pos.y, o.pos.x, o.pos.z, o.pos.y)) continue;   // terrain (J): nobody shoots at what is up a cliff out of sight
+      if (this.cover && coverStops(this, u, o)) continue;   // nor at a body wholly behind cover (src/cover.ts)
       if ((o.air || o.status || UNIT[o.kind].cloak || UNIT[u.kind].hits === 'air') && (!canHit(u, o) || !seenBy(this, u.team, o))) continue;
       const w = (unitRule(o.kind).threat ?? 1) * (o.hp < o.maxHp * .4 ? .75 : 1) * (o === u.target ? .85 : 1);
       const sc = (d + 4) * w; if (sc < bs) { bs = sc; bd = d; best = o; }

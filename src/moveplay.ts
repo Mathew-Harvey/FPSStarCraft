@@ -41,6 +41,9 @@ const STATE = new WeakMap<Game, State>();
 const st = (g: Game) => { let s = STATE.get(g); if (!s) STATE.set(g, s = { vx: 0, vz: 0, vy: 0, air: false, slideT: 0, slideCd: 0, sdx: 0, sdz: 0, sv: 0, climbT: -1, x0: 0, z0: 0, x1: 0, z1: 0, ch: 0, k: 0 }); return s; };
 /** A new body: standing, still, on the ground. */
 export function resetMove(g: Game) { STATE.delete(g); g.footY = 0; g.crouchK = 0; }
+/** The ground under the body dropped away (it walked off a perch or a wall top, or the piece broke, src/cover.ts): its feet are now `f` m
+ *  over the ground and it falls from there under gravity, landing as from a jump. */
+export function fallFrom(g: Game, f: number) { const s = st(g); g.footY = f; if (!s.air) { s.air = true; s.vy = 0; } }
 /** The driven body's speed over the ground as a share of its walking speed (0 standing still). */
 export const moveK = (g: Game) => STATE.get(g)?.k ?? 0;
 /** Is the body sliding, climbing or in the air (for tests and the HUD). */

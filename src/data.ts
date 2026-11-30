@@ -126,6 +126,8 @@ export interface Prop {
   ranges: { attr: THREE.BufferAttribute; start: number; count: number }[]; obj?: THREE.Object3D; owner?: Prop; link: Prop[];
   /** Litter on the ground: scrub, stones, scrap. A new building flattens whatever of it is underfoot. */
   dress?: boolean;
+  /** A piece of the cover kit (src/cover.ts): its real shape, which shots, sight and walking use instead of the circle. */
+  cover?: import('./cover').CoverPiece;
 }
 export interface OreNode { pos: THREE.Vector3; amount: number; max: number; obj: THREE.Group; /** Seconds the seam has been empty. */ dryT?: number; /** A bright seam: each load from it holds this much more (terrain.ts). */ rich?: number }
 export interface Callout { who: string; text: string; t: number; dur: number; keys: [string, string][] }

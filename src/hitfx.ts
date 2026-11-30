@@ -5,6 +5,7 @@
 //
 // Bodies are animated through the named parts of a rig (body, head, arms, armL, armR, legL, legR, halo, and the Gloam's lg0L.. legs), so any
 // model that keeps those names gets the same flinches and deaths.
+import { coverAt, coverNormal } from './cover';
 import * as THREE from 'three';
 import { V3, M, G, L_FX, toonMaterial } from './gfx';
 import { UNIT, Unit, Building, fac } from './data';
@@ -339,6 +340,7 @@ export class HitFx {
       if (fy < fx && fy < fz) return out.set(0, 1, 0); return fx < fz ? out.set(Math.sign(p.x - b.pos.x) || 1, 0, 0) : out.set(0, 0, Math.sign(p.z - b.pos.z) || 1);
     }
     for (const q of g.props) {
+      if (q.alive && q.cover) { if (coverAt(g, p.x + d.x * .08, p.y + d.y * .08, p.z + d.z * .08) === q) return coverNormal(q, p.x, p.y, p.z, out); continue; }   // a piece of cover: the face of its box (src/cover.ts)
       if (!q.alive) continue; const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz); if (l > q.r + .5 || p.y > q.y0 + q.h + .3) continue;
       if (q.y0 + q.h - p.y < .2 || l < .01) return out.set(0, 1, 0); return out.set(dx / l, 0, dz / l);
     }

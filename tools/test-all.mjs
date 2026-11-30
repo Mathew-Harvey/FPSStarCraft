@@ -8,6 +8,7 @@ import { writeFileSync, mkdirSync, existsSync, readdirSync, readFileSync } from 
 /** Every test, in the order they run. The slow bot-match tests come after the quick ones. */
 export const TESTS = [
   'tools/artsize.mjs', 'tools/run-ts.mjs test/core/registry.ts', 'tools/run-ts.mjs test/core/systems.ts', 'tools/run-ts.mjs test/core/sides.ts',
+  'tools/run-ts.mjs test/loot.ts',   // the gun maker, the rack and the save layer (src/loot): pure and quick
   'test/server.mjs', 'test/teamserver.mjs', 'tools/run-ts.mjs test/online/claims.ts', 'test/online/fog.mjs', 'test/online/fog-page.mjs',
   'tools/run-ts.mjs test/online/same-dice.ts', 'tools/run-ts.mjs test/online/abilities.ts', 'test/online/replay.mjs', 'test/online/watch-page.mjs', 'test/online/watch-above.mjs', 'test/online/cast-page.mjs', 'tools/run-ts.mjs test/online/cast-looks.ts', 'tools/run-ts.mjs test/online/ranked.ts', 'test/online/ranked.mjs', 'test/online/ranked-page.mjs', 'test/lobbyteams.mjs',
   'test/coop.mjs', 'test/versus.mjs', 'test/split.mjs', 'test/touch.mjs', 'test/veyl.mjs', 'test/gloam.mjs', 'test/artfiles.mjs', 'test/fx.mjs',

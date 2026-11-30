@@ -23,6 +23,7 @@ export function applyLook(T: Theme) {
     const f = T.ground.feats; setDefs(g, { G_LINE: f.includes('line'), G_SALT: f.includes('salt'), G_WET: f.includes('wet'), G_CHAN: f.includes('chan'), G_DRY: f.includes('dry') }); }
   const cu = M.mesa?.uniforms; if (cu?.uCB) { (T.cliff.pal.length ? T.cliff.pal : CLIFF_PAL).forEach((c, i) => cu.uCB.value[i].set(c[0], c[1], c[2])); setDefs(M.mesa, { C_WET: T.cliff.feats.includes('wet') }); if (cu.uFogK) cu.uFogK.value = .0032 * (T.cliff.fog ?? 1); }
   const ru = M.rockB?.uniforms; if (ru) { if (!plainRock) plainRock = ru.uMap.value; ru.uMap.value = art?.rockTx && TX[art.rockTx] ? TX[art.rockTx] : plainRock; ru.uColor.value.setRGB(...T.cliff.rock); }
+  { const sd = T.shade; SHARED.uShd.value.set(...(sd ? sd.tint : [1, 1, 1] as [number, number, number])); SHARED.uRimS.value.set(...(sd ? sd.rim : [.45, .6, .95] as [number, number, number])); }
   PLACE.on = T.id === 'frontier' ? null : T.light; SHARED.uGlwN.value = 0; SHARED.uHeatN.value = 0;   // a place's glow pools and lava heat are its art's to set (themeWorld)
   const a = T.air; LOOK.specks = a.specks; LOOK.speckN = a.n; LOOK.speckCol = a.col || null; LOOK.fall = a.fall || 0; LOOK.size = a.size || 1; LOOK.rain = a.rain || 0; LOOK.shimmer = a.shimmer || 0; LOOK.sat = a.sat || 1;
 }

@@ -122,7 +122,7 @@ void main(){ vUv=uv*uRep;
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
-uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn; uniform vec4 uGlw[24]; uniform vec3 uGlc[24]; uniform int uGlwN; uniform vec4 uHeat[8]; uniform int uHeatN; uniform vec3 uHeatC;
+uniform vec3 uSunT,uAmbT,uFogS,uShd,uRimS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn; uniform vec4 uGlw[24]; uniform vec3 uGlc[24]; uniform int uGlwN; uniform vec4 uHeat[8]; uniform int uHeatN; uniform vec3 uHeatC;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -246,14 +246,21 @@ vec3 groundAt(vec2 p){
 #endif
 #ifdef G_CHAN
   { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<16;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
-    float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2,cd))*(1.-cm);
-    c=mix(c,uChanB,bank*.6); ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
+    float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2+uChanE*6.,cd))*(1.-cm);
+    c=mix(c,uChanB,bank*(.6+uChanE*.9));
+    // a molten channel has a crusted bank: a dark rim of cooled slag, its lip lit from the flow below, broken into lumps by the pen
+    if(uChanE>0.){ float lip=(1.-smoothstep(0.,1.3+fw,cd-we))*(1.-cm); c=mix(c,mix(uChanB,uChanC*.5,smoothstep(.5,1.,1.-(cd-we)/1.3)*.6),lip); ink=max(ink,(1.-smoothstep(.05,.05+fw,abs(cd-we-1.3-(vnoise(p*.6)-.5)*.6)))*clamp(.1/fw,0.,1.)*.8*(1.-cm)); } ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
     float fl=vnoise(vec2(ca*.18-uTime*uChanV,dot(p,vec2(-cdir.y,cdir.x))*2.2)), st=smoothstep(.7,.76,fl)*cm;
-    vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2)); c=mix(c,wc,cm);
+    vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2));
+    // and dark plates of crust ride on it, drifting down the flow, the bright lava showing in the cracks between them and at the edges
+    float crust=0.; if(uChanE>0.){ vec2 fq=vec2(ca-uTime*uChanV*1.6,dot(p,vec2(-cdir.y,cdir.x))*1.3)*.2; vec2 cv=crackle(fq+(vec2(vnoise(fq*.7),vnoise(fq*.7+3.))-.5)*.6);
+      crust=smoothstep(.07,.2,cv.x)*step(.2,cv.y)*(.75+.25*vnoise(p*1.7))*(1.-smoothstep(we-1.6,we-.3,cd)*.6)*cm; wc=mix(wc,uChanB*1.6+uChanC*.05,crust); wc=mix(wc,uChanC*1.25+vec3(.06,.05,0.),(1.-smoothstep(.02,.08,cv.x))*cm*.7);
+      ink=max(ink,(1.-smoothstep(.1,.1+fw*.8,abs(cv.x-.16)*2.))*crust*.5*clamp(.06/fw,0.,1.)); }
+    c=mix(c,wc,cm);
     ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(fl-.7)))*cm*.35*clamp(.04/fw,0.,1.));
     // foam where the water breaks at the banks
     { float bf=(1.-smoothstep(0.,.7+fw,abs(cd-we+.35)))*smoothstep(.35,.6,vnoise(vec2(ca*.5-uTime*uChanV*1.6,cd*3.)))*(1.-uChanE); c=mix(c,vec3(.86,.9,.9),bf*.85); gPud=max(gPud,cm*.6); }
-    vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)); }
+    vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)*(1.-crust)); }
 #endif
   c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
   return mix(c,inkc,ink*.78);
@@ -371,7 +378,7 @@ void main(){
 #endif
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
-  vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)*uShd+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit)*uShd;
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
@@ -403,7 +410,7 @@ void main(){
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
-  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
+  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*uRimS;
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
@@ -462,7 +469,7 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N, uGlw: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uGlc: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) }, uGlwN: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uHeatN: { value: 0 }, uHeatC: { value: V3(1, .45, .15) },
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, /** A place's own shade: the shadow tint (1 is the plain violet) and the cool light on the edges in shade (theme.ts shade). */ uShd: { value: V3(1, 1, 1) }, uRimS: { value: V3(.45, .6, .95) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N, uGlw: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uGlc: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) }, uGlwN: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uHeatN: { value: 0 }, uHeatC: { value: V3(1, .45, .15) },
   /** The clock, for water that runs and rain that rings the puddles; and the sky overhead and part way down, for ground that shows it. */ uTime: { value: 0 }, uSkyT: { value: V3() }, uSkyM: { value: V3() } };
 /** The plain map's ground and rock colours (sand, earth, deep, pale, ink, road, rut, road paint; four rock beds, cap, ink). A theme hands its own to the same uniforms. */
 export const GROUND_PAL: [number, number, number][] = [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]];

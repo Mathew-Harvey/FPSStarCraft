@@ -3,10 +3,10 @@
 // bridges where the gaps are narrow and by slag causeways where they are wide, the lava going under the causeway through iron culverts. The plain
 // map's spires are chimney stacks, its buttes slag heaps with the last heat still in their cracks, its boulders lumps of slag; crane gantries
 // straddle the channels, pipe runs follow the banks, ladle cars stand on rails in the yards by the ore, and the Charter's grey boards still say
-// what nobody does here now. Landmark: the cold blast furnace in the middle, its tap hole door cracked and glowing, and its hot blast stoves
+// what nobody does here now. Landmark: the cold blast furnace in the middle, blue grey plate run with rust, its tap hole a dead black mouth, and its hot blast stoves
 // across the road from it (both solid, models.ts). None of the dressing is solid or a target.
 import * as THREE from 'three';
-import { M, mk, beam, SHARED, L_FX, setLayer } from './gfx';
+import { M, G, mk, beam, SHARED, L_FX, setLayer } from './gfx';
 import { MAP, ROAD, roadPt } from './data';
 import { lathe, hard, rbox, slab, crag, boulder, plate, rrect, blob, tube, ring, nub, shard } from './sculpt';
 import { defineArt, paintLater, paper, board, scrawl, pen, tone, nicks, hatch, INK, R, paint, type Kit, type Dice } from './theme-kit';
@@ -17,22 +17,29 @@ const H2 = Math.PI / 2, LAMP: P3 = [1, .7, .38], HOT: P3 = [1, .45, .14];
 
 paintLater(S => {
   const grey = '#7c8288', cream = '#e4e0d4', red = '#b8382a', yel = '#d9a93a';
-  S('slShell', skin('#2c2826', { kind: 'band', wear: 1.6, metal: '#8a7464', rivets: 6, hatch: 4, post: (g, s) => { for (let i = 0; i < 6; i++) { const x = R(0, s); const gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, 'rgba(120,60,30,.0)'); gr.addColorStop(1, 'rgba(120,60,30,.45)'); g.fillStyle = gr; g.fillRect(x, 0, R(10, 40), s); } } }));
-  S('slIron', skin('#3a3634', { kind: 'band', wear: 1.4, metal: '#8a7a6a' }));
+  // the furnace's plate: cold blue grey iron in riveted courses, rust bleeding down from every seam in long streaks
+  S('slShell', skin('#56606a', { kind: 'band', wear: 1.5, metal: '#9aa4ae', rivets: 8, hatch: 4, post: (g, s) => { for (let i = 0; i < 14; i++) { const x = R(0, s), y0 = R(0, s * .6), gr = g.createLinearGradient(0, y0, 0, y0 + R(s * .2, s * .5)); gr.addColorStop(0, 'rgba(126,60,28,.55)'); gr.addColorStop(1, 'rgba(126,60,28,0)'); g.fillStyle = gr; g.fillRect(x, y0, R(3, 12), s * .5); }
+    for (let r = 0; r < 4; r++) { const y = (r + .5) * s / 4; pen(g, [[0, y], [s, y]], 5, '#1e2226', .3); for (let c = 0; c < 16; c++) { g.fillStyle = '#2a3036'; g.beginPath(); g.arc((c + .5) * s / 16, y - 7, 3.2, 0, 7); g.fill(); g.fillStyle = '#a8b0b8'; g.beginPath(); g.arc((c + .5) * s / 16 - 1, y - 8, 1.3, 0, 7); g.fill(); } } } }));
+  S('slIron', skin('#3c4248', { kind: 'band', wear: 1.4, metal: '#8a929a' }));
   S('slRust', skin('#6a3a24', { kind: 'box', wear: 1.6, metal: '#a07050', hatch: 4 }));
   S('slGrey', skin(grey, { kind: 'band', wear: 1.5, metal: '#5a5a58' }));
   S('slYel', skin(yel, { kind: 'band', wear: 1.8, metal: '#5a5048' }));
-  S('slPipe', skin('#5a4a40', { kind: 'band', wear: 1.3, metal: '#9a8270', hatch: 2 }));
+  S('slPipe', skin('#4e555c', { kind: 'band', wear: 1.3, metal: '#9098a0', hatch: 2, post: (g, s) => { for (let i = 0; i < 6; i++) { const x = R(0, s), gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, 'rgba(120,58,28,.4)'); gr.addColorStop(1, 'rgba(120,58,28,0)'); g.fillStyle = gr; g.fillRect(x, 0, R(4, 14), s); } } }));
   // firebrick: courses of dark red brick, soot over the top, white salts in the joints
-  S('slBrick', paint('#6a3428', (g, s) => { for (let r = 0; r < 12; r++) { const y = r * s / 12; pen(g, [[0, y], [s, y + R(-2, 2)]], 4, '#2a1612', .1); for (let c = 0; c < 6; c++) { const x = (c + (r % 2) * .5) * s / 6; pen(g, [[x, y], [x, y + s / 12]], 3.5, '#2a1612', .1); g.fillStyle = `rgba(${R(0, 1) < .5 ? '140,70,50' : '40,20,16'},${R(.1, .3)})`; g.fillRect(x + 3, y + 3, s / 6 - 6, s / 12 - 6); } }
+  S('slBrick', paint('#4a3632', (g, s) => { for (let r = 0; r < 12; r++) { const y = r * s / 12; pen(g, [[0, y], [s, y + R(-2, 2)]], 4, '#2a1612', .1); for (let c = 0; c < 6; c++) { const x = (c + (r % 2) * .5) * s / 6; pen(g, [[x, y], [x, y + s / 12]], 3.5, '#2a1612', .1); g.fillStyle = `rgba(${R(0, 1) < .5 ? '110,76,64' : '30,24,24'},${R(.1, .3)})`; g.fillRect(x + 3, y + 3, s / 6 - 6, s / 12 - 6); } }
     const gr = g.createLinearGradient(0, 0, 0, s * .6); gr.addColorStop(0, 'rgba(16,12,12,.85)'); gr.addColorStop(1, 'rgba(16,12,12,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s * .6); nicks(g, s, 18, '#c8b8a8', 30, 3); }, { blot: 20 }));
-  // the tap hole door: black iron, cracked, the cracks glowing with the heat still behind it
-  S('slDoor', paint('#1a1210', (g, s) => {
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.strokeStyle = '#3a2a24'; g.lineWidth = 6; g.strokeRect(i * s / 4 + 6, j * s / 4 + 6, s / 4 - 12, s / 4 - 12); }
-    const crack = (x: number, y: number, a: number, l: number, w: number) => { const pts: number[][] = [[x, y]]; for (let i = 0; i < 6; i++) { a += R(-.6, .6); x += Math.cos(a) * l / 6; y += Math.sin(a) * l / 6; pts.push([x, y]); } g.globalAlpha = .5; pen(g, pts, w * 3.5, '#ff5a10', .4); g.globalAlpha = 1; pen(g, pts, w * 1.6, '#ff9a30', .5); pen(g, pts, w * .6, '#fff0a0', .6); if (l > 60) crack(x, y, a + R(-1, 1), l * .5, w * .7); };
-    for (let i = 0; i < 7; i++) crack(s * R(.3, .7), s * R(.3, .7), R(0, 6.28), R(90, 200), R(3, 6));
-    for (let i = 0; i < 12; i++) { g.fillStyle = '#5a4034'; g.beginPath(); g.arc(R(0, s), R(0, s), 8, 0, 7); g.fill(); }
-  }, { blot: 0 }), { emis: 1, hatch: .3, fog: .0016 });
+  // the tap hole: a dead black mouth, its door cold iron, cracked grey, a crust of old slag down the front
+  S('slDoor', paint('#16181a', (g, s) => {
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.strokeStyle = '#30363c'; g.lineWidth = 6; g.strokeRect(i * s / 4 + 6, j * s / 4 + 6, s / 4 - 12, s / 4 - 12); }
+    const crack = (x: number, y: number, a: number, l: number, w: number) => { const pts: number[][] = [[x, y]]; for (let i = 0; i < 6; i++) { a += R(-.6, .6); x += Math.cos(a) * l / 6; y += Math.sin(a) * l / 6; pts.push([x, y]); } pen(g, pts, w * 1.4, '#050607', .5); pen(g, pts, w * .5, '#5a6268', .4); if (l > 60) crack(x, y, a + R(-1, 1), l * .5, w * .7); };
+    for (let i = 0; i < 6; i++) crack(s * R(.3, .7), s * R(.3, .7), R(0, 6.28), R(90, 200), R(3, 6));
+    for (let i = 0; i < 12; i++) { g.fillStyle = '#4a4440'; g.beginPath(); g.arc(R(0, s), R(0, s), 8, 0, 7); g.fill(); }
+    for (let i = 0; i < 5; i++) { const x = R(.2, .8) * s, gr = g.createLinearGradient(0, s * .5, 0, s); gr.addColorStop(0, 'rgba(110,54,26,0)'); gr.addColorStop(1, 'rgba(110,54,26,.6)'); g.fillStyle = gr; g.fillRect(x, s * .5, R(6, 16), s * .5); }
+  }, { blot: 0 }), { hatch: .6 });
+  // the Charter's stencil on the furnace's plate, faded nearly to nothing and run with rust
+  S('slStencil', paint('#56606a', (g, s) => { g.globalAlpha = .3; scrawl(g, 'CHARTER', s * .5, s * .36, s * .22, '#c8ccc8', .16, 1, s * .9); scrawl(g, 'FURNACE No 4', s * .5, s * .7, s * .14, '#c8ccc8', .16, 1, s * .8); g.globalAlpha = 1;
+    for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(86,96,106,.8)'; g.fillRect(R(0, s), R(0, s), R(6, 40), R(3, 10)); }
+    for (let i = 0; i < 8; i++) { const x = R(0, s), gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, 'rgba(126,60,28,.5)'); gr.addColorStop(1, 'rgba(126,60,28,0)'); g.fillStyle = gr; g.fillRect(x, R(0, s * .4), R(3, 10), s); } }, { blot: 10 }), { hatch: .6 });
   S('slMolten', paint('#ff8a2a', (g, s) => { for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(255,${R(200, 250)},${R(90, 160)},${R(.3, .6)})`; g.beginPath(); g.arc(R(0, s), R(0, s), R(6, 30), 0, 7); g.fill(); } for (let i = 0; i < 16; i++) { pen(g, [[R(0, s), R(0, s)], [R(0, s), R(0, s)]], R(4, 10), '#8a2a10', .5); } }, { blot: 0 }), { emis: 1, hatch: .1, fog: .0016 });
   // slag: black glass, dull and pitted, a few veins still orange inside
   S('slSlag', paint('#2a2426', (g, s) => {
@@ -45,7 +52,7 @@ paintLater(S => {
     for (let i = 0; i < 50; i++) { g.fillStyle = `rgba(${R(0, 1) < .5 ? '8,6,8' : '90,78,76'},${R(.2, .5)})`; g.beginPath(); g.arc(R(0, s), R(0, s), R(4, 22), 0, 7); g.fill(); }
     for (let i = 0; i < 9; i++) { let x = R(0, s), y = R(0, s), a = R(0, 6.28); const pts: number[][] = [[x, y]]; for (let j = 0; j < 8; j++) { a += R(-.6, .6); x += Math.cos(a) * 22; y += Math.sin(a) * 22; pts.push([x, y]); } g.globalAlpha = .6; pen(g, pts, 9, '#b0360c', .4); g.globalAlpha = 1; pen(g, pts, 3, '#ffb050', .5); }
     for (let i = 0; i < 4; i++) { const y = R(.1, .9) * s; pen(g, [[0, y], [s, y + R(-20, 20)]], 4, '#4a4040', .3); }
-  }, { blot: 30 }), { emis: .12, hatch: .8 });
+  }, { blot: 30 }), { emis: .05, hatch: .8 });
   // the Charter's boards and posters: grey, stencilled, lettered over by hand
   S('slSign1', board(2.6, (g, w, h) => { g.fillStyle = grey; g.fillRect(w * .04, h * .08, w * .92, h * .84); scrawl(g, 'CHARTER SMELTER', w * .5, h * .34, h * .26, cream, .17, 1, w * .84); scrawl(g, 'WORKS No 4', w * .5, h * .7, h * .22, yel, .17, 1, w * .6); }, '#3a3634'));
   S('slSign2', board(2.2, (g, w, h) => { g.fillStyle = red; g.fillRect(w * .04, h * .08, w * .92, h * .84); scrawl(g, 'MOLTEN METAL', w * .5, h * .36, h * .27, cream, .18, 1, w * .84); scrawl(g, 'KEEP BACK', w * .5, h * .72, h * .22, cream, .18, 1.2, w * .6); }, '#3a3634'));
@@ -123,25 +130,38 @@ function pipeRun(g: THREE.Object3D, D: Dice, len: number) {
   for (const [sz, r] of [[-.5, .5], [.55, .32]]) { mk(tube([[-len / 2, y + r, sz], [0, y + r - .12, sz], [len / 2, y + r, sz]], r, 12, 1, false, 6), M.slPipe, 0, 0, 0, g);
     for (let i = 0; i < n; i++) mk(can(r * 1.25, .16, 10), M.slIron, [-len / 2 + (i + .5) * len / n, y + r - .08, sz], 0, [0, 0, H2], g); }
 }
-/** A bridge over the lava, built across local x from bank to bank (`span`), `w` wide along local z: a plate deck on two girders, a truss each
- *  side, lamps at the corners. */
+/** A bridge over the lava, built across local x from bank to bank (`span`), `w` wide along local z: an open grate deck you can see the lava
+ *  through, on cross girders and two deep side girders, a hand rail each side on posts, stone abutments on the banks, lamps at two corners. */
 function bridge(g: THREE.Object3D, D: Dice, span: number, w: number, k: Kit) {
-  mk(slab(span, .3, w, 2.6, .05), M.slIron, [0, .2, 0], 0, 0, g);
-  for (let x = -span / 2 + .6; x < span / 2; x += 1.4) beam([x, .37, -w / 2 + .2], [x, .37, w / 2 - .2], .04, M.slRust, g);
-  const th = w > 15 ? 1.2 : 2.4;
-  for (const sz of [-1, 1]) { const z = sz * (w / 2 + .1); mk(rbox(span + 1.2, .9, .5, .06), M.slRust, [0, .1, z], 0, 0, g); beam([-span / 2, th, z], [span / 2, th, z], .14, M.slRust, g);
-    const n = Math.round(span / 2.2); for (let i = 0; i <= n; i++) { const x = -span / 2 + i * span / n; beam([x, .5, z], [x, th, z], .08, M.slRust, g); if (i < n && th > 2) beam([x, i % 2 ? .5 : th, z], [x + span / n, i % 2 ? th : .5, z], .06, M.slRust, g); } }
-  for (const sx of [-1, 1]) { mk(slab(2.4, 1.2, w + 2.4, 2, .1), M.slGrey, [sx * (span / 2 + .8), .1, 0], 0, 0, g); }
-  for (const [sx, sz] of [[-1, -1], [1, 1]]) { const l = new THREE.Group(); l.position.set(sx * (span / 2 + 1), 0, sz * (w / 2 + .9)); l.rotation.y = sz > 0 ? Math.PI : 0; g.add(l); floodLamp(l, k, 6); }
-  { const s = new THREE.Group(); s.position.set(-span / 2 - 1.6, 0, -w / 2 - 1.8); s.rotation.y = -H2; g.add(s); sign(s, M.slBridge, D, 1.3, 2); }
+  const y = .62, gx = span + 1.6;
+  // the grate: flat bars along the walk every half metre, cross bars every metre and a half, so the glow comes up through the squares
+  for (let z = -w / 2 + .25; z <= w / 2 - .2; z += .5) mk(G.box, M.slIron, [0, y, z], [gx, .07, .06], 0, g);
+  for (let x = -gx / 2 + .2; x <= gx / 2; x += 1.5) mk(G.box, M.slIron, [x, y - .06, 0], [.08, .1, w], 0, g);
+  // the girders under it: two deep ones down the sides, and cross girders on the abutments and every few metres between
+  for (const sz of [-1, 1]) { const z = sz * (w / 2 + .15); mk(G.box, M.slRust, [0, y - .55, z], [gx + .8, 1.1, .32], 0, g); mk(G.box, M.slIron, [0, y - .02, z], [gx + .8, .12, .6], 0, g); mk(G.box, M.slIron, [0, y - 1.08, z], [gx + .8, .12, .6], 0, g); }
+  for (let x = -span / 2; x <= span / 2 + .1; x += span / 4) mk(G.box, M.slRust, [x, y - .42, 0], [.3, .7, w + .3], 0, g);
+  // the hand rails: posts every two metres, a top rail and a mid rail, yellow paint mostly gone
+  for (const sz of [-1, 1]) { const z = sz * (w / 2 + .05), n = Math.round(gx / 2);
+    for (let i = 0; i <= n; i++) { const x = -gx / 2 + i * gx / n; beam([x, y, z], [x, y + 1.15, z], .05, M.slYel, g); }
+    beam([-gx / 2, y + 1.15, z], [gx / 2, y + 1.15, z], .06, M.slYel, g); beam([-gx / 2, y + .6, z], [gx / 2, y + .6, z], .04, M.slYel, g); }
+  for (const sx of [-1, 1]) mk(slab(2.4, 1.2, w + 2.4, 2, .1), M.slGrey, [sx * (span / 2 + 1.3), .1, 0], 0, 0, g);
+  for (const [sx, sz] of [[-1, -1], [1, 1]]) { const l = new THREE.Group(); l.position.set(sx * (span / 2 + 1.4), 0, sz * (w / 2 + .9)); l.rotation.y = sz > 0 ? Math.PI : 0; g.add(l); floodLamp(l, k, 6); }
+  { const s = new THREE.Group(); s.position.set(-span / 2 - 1.8, 0, -w / 2 - 1.8); s.rotation.y = -H2; g.add(s); sign(s, M.slBridge, D, 1.3, 2); }
 }
-/** A culvert: where a channel runs under a causeway, a great iron pipe mouth half sunk in slag, the lava running into it. Faces local -z. */
-function culvert(g: THREE.Object3D, D: Dice) {
-  mk(ring(4.4, .7, 1, 20), M.slShell, [0, .2, 0], 0, 0, g); mk(lathe([[4.4, 0], [4.4, 5]], 18, Math.PI, 1), M.slShell, [0, .2, 0], 0, [H2, 0, 0], g);
-  mk(blob(10, 3.4, 6), M.slHeap, [0, .4, 4.6], 0, 0, g);
-  for (let i = 0; i < 8; i++) mk(boulder(() => D()), M.slSlag, [D(-6, 6), .3, D(1, 6)], [D(1, 2.4), D(.7, 1.6), D(1, 2.4)], [0, D(0, 3), 0], g);
-  for (const sx of [-5.4, 5.4]) mk(rbox(.5, 2.4, .5, .05), M.slYel, [sx, 1.2, -.4], 0, 0, g);
+/** Where a channel stops: it runs in under an iron hood on a slab, the mouth dark, the lava lit at its lip. Built along local z, the open mouth
+ *  facing +z (back up the channel), `w` wide. */
+function hood(g: THREE.Object3D, D: Dice, w: number) {
+  mk(slab(w + 3, .9, 8, 2.4, .1), M.slGrey, [0, .3, -1.2], 0, 0, g);
+  mk(lathe([[w / 2 + .3, 0], [w / 2 + .3, 6]], 14, Math.PI, 1), M.slShell, [0, .6, 2.8], [1, .55, 1], [H2, 0, 0], g);
+  mk(ring(w / 2 + .3, .35, .8, 16), M.slIron, [0, .6, 2.8], [1, .55, 1], 0, g);
+  mk(G.box, M.nD, [0, 1, 2.6], [w + .2, 2, .2], 0, g);
+  for (const sx of [-1, 1]) mk(rbox(.5, 2.2, .5, .05), M.slYel, [sx * (w / 2 + 1.1), 1.1, 3], 0, 0, g);
+  for (let i = 0; i < 5; i++) mk(boulder(() => D()), M.slSlag, [D(-w / 2 - 1, w / 2 + 1), .3, D(-4, -1)], [D(1, 2.2), D(.5, 1.1), D(1, 2.2)], [0, D(0, 3), 0], g);
 }
+/** Low lumps of slag for the banks: a few made once and used again, light enough to line every channel. */
+const LUMPS = [0, 1, 2].map(i => { let sd = 11 + i * 37; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); const g = new THREE.SphereGeometry(.5, 7, 4), p = g.attributes.position as THREE.BufferAttribute, by = new Map<string, number>();
+  for (let q = 0; q < p.count; q++) { const x = p.getX(q), y = p.getY(q), z = p.getZ(q), key = Math.round(x * 90) + ',' + Math.round(y * 90) + ',' + Math.round(z * 90); let j = by.get(key); if (j === undefined) by.set(key, j = .75 + rnd() * .5); p.setXYZ(q, x * j, Math.max(-.2, y * j), z * j); }
+  g.computeVertexNormals(); return g; });
 /** Embers rising off the lava: points that drift up and fade, drawn without ink in the effects layer. */
 const EMB = { uT: { value: 0 } };
 function embers(segs: number[][], n: number, D: Dice) {
@@ -201,8 +221,9 @@ defineArt('slag', {
       for (const sx of [-1, 1]) for (const z of [r + 1.5, r + 9]) beam([sx * 6, 0, z], [sx * 6, 9, z], .28, M.slIron, f);
       mk(slab(14, .5, 10.5, 2.6, .05), M.slRust, [0, 9.2, r + 5], 0, [-.12, 0, 0], f); for (let i = 0; i < 7; i++) beam([-6 + i * 2, 9.4, r], [-6 + i * 2, 9.9 - 1.25, r + 10.4], .07, M.slIron, f);
       mk(plate(rrect(4.2, 5, .8), .5, .08), M.slDoor, [0, 2.8, r * 1.02 + .1], 0, 0, f); mk(ring(2.9, .35, .6, 20), M.slIron, [0, 2.9, r * 1.02 + .3], [1, 1.15, 1], 0, f);
-      mk(slab(2, .6, 10, 2, .05), M.slBrick, [0, .25, r + 6], 0, 0, f); mk(slab(1.1, .12, 9.6, 1, .02), M.slMolten, [0, .58, r + 6], 0, 0, f);
-      for (let i = 0; i < 6; i++) { const b = D(-.5, .5), y = D(3, 14); mk(tube([[Math.sin(b) * r * 1.05, y, Math.cos(b) * r * 1.05], [Math.sin(b + D(-.1, .1)) * r * 1.06, y + D(1.5, 4), Math.cos(b) * r * 1.06]], .08, 5), M.slMolten, 0, 0, 0, f); }
+      mk(slab(2, .6, 10, 2, .05), M.slBrick, [0, .25, r + 6], 0, 0, f); mk(slab(1.1, .12, 9.6, 1, .02), M.slSlag, [0, .58, r + 6], 0, 0, f);
+      // the Charter's stencil, faded, on a plate on the bosh over the cast house roof
+      mk(plate(rrect(8, 2.6, .2), .12, .02), M.slStencil, [0, 13.4, r * 1.09 + .15], 0, [-.03, 0, 0], f);
       { const s = new THREE.Group(); s.position.set(7.4, 0, r + 9.6); f.add(s); sign(s, M.slSign2, D, 1.6, 2.4); } },
     // the hot blast stoves: three tall domed towers in a row, the hot blast main off them toward the furnace, their own stack behind
     stoves: (g, a, D) => { const f = new THREE.Group(); f.position.set(a.x, 0, a.z); f.rotation.y = a.ry; g.add(f); const r = a.r, sr = r * .36;
@@ -231,8 +252,8 @@ defineArt('slag', {
   mark: k => {
     // the furnace is drawn as the shape above; here, the light from its tap hole on the ground in front of it, and the lamp of its glow
     const Z = keepZones(); if (Z.length < 2) return; const [[fx, fz, q], [sx, sz]] = Z, r = q * .62, l = Math.hypot(sx - fx, sz - fz) || 1, ux = (sx - fx) / l, uz = (sz - fz) / l;
-    const n = SHARED.uGlwN.value; SHARED.uGlw.value[n].set(fx + ux * (r + 7), fz + uz * (r + 7), 24, 8); SHARED.uGlc.value[n].set(.34, .13, .03); SHARED.uGlwN.value = n + 1;
-    const g = new THREE.Group(); g.position.set(fx + ux * (r + 3), 3, fz + uz * (r + 3)); k.lamp(g, [0, 0, 0], 24, HOT, 1.5); k.keep(fx + ux * (r + 6), fz + uz * (r + 6), 8);
+    // the furnace is cold: no glow at its mouth, only a work lamp left burning under the cast house roof
+    const g = new THREE.Group(); g.position.set(fx + ux * (r + 6), 8, fz + uz * (r + 6)); k.lamp(g, [0, 0, 0], 16, [.7, .74, .8], .7); k.keep(fx + ux * (r + 6), fz + uz * (r + 6), 8);
   },
   dress: k => { k.chunk = 48;   // merged in squares, each left out when out of sight
     const D = k.D, K = MAP.k || 1, L = ROAD.len, ang = Math.atan2(ROAD.dz, ROAD.dx), glw = SHARED.uGlw.value, glc = SHARED.uGlc.value;
@@ -245,7 +266,13 @@ defineArt('slag', {
     hs.slice(0, 8).forEach((s, i) => SHARED.uHeat.value[i].set(s[0], s[1], s[2], s[3])); SHARED.uHeatN.value = Math.min(8, hs.length);
     // the bridges over the narrow gaps, and culverts where the lava goes under the wide ones and where a channel ends
     for (const b of plan.bridges) { const span = 2 * 5.2 + 4.6, w = b.len + 1.2; k.keep(b.x, b.z, Math.max(span, w) / 2); k.put(b.x, b.z, Math.atan2(b.ux, b.uz), 0, g => bridge(g, D, span, w, k)); glow(b.x, b.z, 16, [.36, .24, .12], 5); }
-    for (const e of plan.ends) { const x = e.x - e.ux * 4, z = e.z - e.uz * 4; if (groundH(x, z) > .3 || !k.open(x, z, 4, { road: true, high: true })) continue; k.put(e.x, e.z, Math.atan2(-e.ux, -e.uz), 7, g => culvert(g, D)); }
+    { const [mx, mz] = MAP.mid || [MAP.out[0] / 2, MAP.out[1] / 2], far = MAP.hid ? (MAP.rad || 200) * .95 : 1e9, cw = gu.uChanW.value * 2 + 1.5;
+      for (const e of plan.ends) { const x = e.x + e.ux * 2, z = e.z + e.uz * 2; if (Math.hypot(x - mx, z - mz) > far || Math.abs(x - mx) > 180 * K || Math.abs(z - mz) > 150 * K) continue; k.keep(x, z, 5); k.put(x, z, Math.atan2(e.ux, e.uz), 0, g => hood(g, D, cw)); } }
+    // the banks: low lumps of cooled slag along both sides of every channel, wherever there is lava beside them and no bridge
+    { const lava = TER.bars.filter(b => b.kind === 'lava'), near = (x: number, z: number) => { let best = 1e9, rr = 0; for (const B of lava) { const dx = B.bx - B.ax, dz = B.bz - B.az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - B.ax) * dx + (z - B.az) * dz) / l2)), d = Math.hypot(x - B.ax - dx * t, z - B.az - dz * t); if (d < best) { best = d; rr = B.r; } } return best - rr; };
+      for (const B of lava) { const l = Math.hypot(B.bx - B.ax, B.bz - B.az) || 1, ux = (B.bx - B.ax) / l, uz = (B.bz - B.az) / l;
+        for (let t = 2; t < l - 1; t += D(5, 7.5)) for (const sd of [-1, 1]) { const off = gu.uChanW.value + 2.2 + D(-.4, .6), x = B.ax + ux * t - uz * sd * off, z = B.az + uz * t + ux * sd * off; { const dn = near(x, z); if (dn < .3 || dn > 4) continue; } if (!k.open(x, z, .8, { road: true, high: true })) continue;
+          k.put(x, z, Math.atan2(ux, uz), 0, g => mk(LUMPS[Math.floor(D(0, 3))], M.slSlag, [0, .05, 0], [D(1.6, 2.6), D(.45, .9), D(3, 4.6)], [0, D(-.2, .2), 0], g)); } } }
     // embers over the channels
     if (segs.length) { const sw = embers(segs, Math.round(260 * Math.min(1.6, K)), D); k.moving(0, 0, 0, 0, g => { g.add(sw); return t => { EMB.uT.value = t; }; }); }
     // crane gantries over the channels, and pipe runs along their banks

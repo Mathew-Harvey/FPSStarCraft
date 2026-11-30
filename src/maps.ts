@@ -60,7 +60,7 @@ export const MAPS: MapDef[] = [
   { name: 'Capwood', blurb: 'Three lanes under the giant caps', out: CAP_OUT, flank: [lanePt(CAP_OUT, .78, -44), lanePt(CAP_OUT, .1, -50), lanePt(CAP_OUT, -.6, -40)], road: 'middle lane', flankName: 'north lane', exp: lanePt(CAP_OUT, -.42, 42), arch: 66, wreck: null,
     rocks: 230, spireEvery: 3, buttes: 12, crystals: 18, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .9, theme: 'capwood',
     bars: { kind: 'wood', r: 3.6, lines: [[[-.66, -18], [-.3, -24], [0, -18], [.2, -23]], [[.36, -22], [.66, -17]], [[-.9, -74], [-.45, -82], [0, -78], [.45, -84], [.95, -72]]] },
-    shelves: [{ at: [-.32, -60, -.02, -62], r: 6.5, ramps: [[.2, 1], [.85, 1]] }], world: 170 },
+    shelves: [{ at: [0, -68, .22, -70], r: 6.5, ramps: [[.2, 1], [.85, 1]] }], world: 170 },
   { name: 'The Slagworks', blurb: 'Lava channels, and a bridge to fight over', out: SLAG_OUT, flank: [lanePt(SLAG_OUT, .78, -46), lanePt(SLAG_OUT, .05, -54), lanePt(SLAG_OUT, -.62, -42)], road: 'furnace road', flankName: 'rail yard', exp: lanePt(SLAG_OUT, -.62, 48), arch: 0, wreck: null,
     rocks: 200, spireEvery: 5, buttes: 10, crystals: 14, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .75, theme: 'slag',
     bars: { kind: 'lava', r: 5.2, lines: [[[.35, -260], [.33, -60], [.28, 0], [.33, 60], [.35, 260]]] }, keep: [[0, 34, 14]],

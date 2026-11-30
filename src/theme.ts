@@ -28,6 +28,8 @@ export interface Theme {
   bed: string;
   /** The shade, where a place wants its own: the shadow tint over the plain violet one, and the colour of the cool light on edges in shade (plain: .45 .6 .95). */
   shade?: { tint: C3; rim: C3 };
+  /** The shade by night, where a place wants it to differ from its day shade: the same two colours, eased into as the stars come out. */
+  shadeNight?: { tint: C3; rim: C3 };
   /** The light at eye level where it differs from the view from above (EYE in gfx.ts): the shade tint, the cool edge light in shade, and the lava
    *  heat's reach, its fade with height and the extra light it throws on dark stone. The map view keeps the shade above and the plain heat. */
   eye?: { tint: C3; rim: C3; heat: C3 };
@@ -38,7 +40,7 @@ export interface Theme {
 }
 const roadMid = (m: ThemeMap) => m.roadPt(m.roadLen * .5);
 export const THEMES: Record<string, Theme> = {
-  // The plain frontier: the look of every map before themes, kept for the team maps and anything that names no theme.
+  // The plain frontier: the look of every map before themes, kept for anything that names no theme.
   frontier: {
     id: 'frontier', name: 'Frontier',
     ground: { pal: [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]], feats: [] },
@@ -80,6 +82,8 @@ export const THEMES: Record<string, Theme> = {
       night: { one: { fogK: .75, stars: 1.2, pool: 1.5 }, tri: { amb: [1.3, 1, .56], sun: [1.3, 1, .52], top: [.35, .35, .45], mid: [.4, .4, .5], fog: [1.1, .85, .5], fogS: [1, .8, .5] } },
       clock: { start: 11.4, fast: [[14.2, 20.4, 4.5], [4.7, 10.2, 4.5]] }, weather: { pool: [['glare', .65, 'clear'], ['clear', .35]] } },
     air: { specks: 'dust', n: .45, col: [1, 1, 1], size: .8, shimmer: 1 }, bed: 'glass',
+    // by night the violet shade on pale salt went a strong saturated blue; it eases to a deep blue grey, so figures and ground still read in it
+    shadeNight: { tint: [1.05, 1.06, .48], rim: [.38, .44, .56] },
     mark: roadMid,
   },
   // Capwood: Gloam country, a wood of giant mushrooms at night. Caps the size of buildings with glowing gills that light the ground in teal,
@@ -116,6 +120,21 @@ export const THEMES: Record<string, Theme> = {
     band: { col: [1, .5, .16], k: .9 },
     mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,
   },
+};
+// The team maps borrow the two looks above, each at its own hour and with its own landmark, so neither reads as a copy of the map it borrows from.
+// Crossing: Ironhold mining country in the morning, the sun low in the east and haze lying in the low ground; the landmark is an old mine head
+// frame standing over the crossroads, its wheels turning. Wheel: the salt and glass at dusk going into a long clear night; the landmark is a crown
+// of eight glass blades leaning in over the hub, their tips held in a gold ring, a bead of light hung under it.
+THEMES.crossing = { ...THEMES.canyon, id: 'crossing', name: 'Ironhold mining country, morning',
+  cliff: { ...THEMES.canyon.cliff, pal: [[.7, .28, .17], [.84, .42, .22], [.92, .6, .34], [.54, .22, .15], [.9, .7, .46], [.19, .06, .05]] },
+  light: { ...THEMES.canyon.light, tri: { top: [.96, 1.04, 1.12], mid: [1.04, 1.04, 1.06], fog: [1.08, 1, .94], fogS: [1.1, .98, .86], sun: [1.06, 1, .9] }, one: { shaft: 1.5, motes: 1.4, rim: 1.1, mist: 1.4 },
+    clock: { start: 8.1, fast: [[10.4, 15.6, 4], [21, 4.7, 1.4]] }, weather: { pool: [['clear', .45], ['haze', .4, 'mist'], ['dust', .15, 'mist']] } },
+  mark: m => m.mid || null,
+};
+THEMES.wheel = { ...THEMES.glass, id: 'wheel', name: 'Salt and glass at dusk',
+  ground: { ...THEMES.glass.ground, pal: [[.7, .71, .79], [.58, .66, .8], [.47, .43, .66], [.8, .8, .87], [.17, .14, .32], [.64, .62, .72], [.5, .47, .62], [.9, .74, .36]] },
+  light: { ...THEMES.glass.light, clock: { start: 19.4, fast: [[9.6, 16.4, 4.5]] }, weather: { pool: [['clear', .6], ['haze', .4, 'mist']] } },
+  mark: m => m.mid || null,
 };
 /** The theme a map uses: its own, else the one of the map it borrows its layout from, else the plain frontier. */
 export function themeOf(def: { theme?: string; like?: number }, maps: { theme?: string }[]) { const id = def.theme ?? (def.like !== undefined ? maps[def.like]?.theme : undefined); return THEMES[id || ''] || THEMES.frontier; }

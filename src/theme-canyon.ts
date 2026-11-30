@@ -55,6 +55,9 @@ paintLater(S => {
   S('cnClaim3', board(2.2, (g, w, h) => { scrawl(g, 'NO DIGGING', w * .5, h * .34, h * .3, cream, .17, 1, w * .9); scrawl(g, 'ASK AT ASSAY', w * .5, h * .78, h * .18, '#e8b83a', .16, 1.5, w * .86); }, '#8a6440'));
   S('cnArchSign', board(3.4, (g, w, h) => { scrawl(g, 'NEEDLES EYE', w * .5, h * .38, h * .42, '#e8b83a', .17, 1, w * .9); scrawl(g, 'HEADROOM 10 M', w * .5, h * .82, h * .17, cream, .16, 1.4, w * .7); }, '#5a4030'));
   S('cnOil', paint('#2b2420', (g, s) => { for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(${R(0, 1) < .5 ? '10,8,6' : '90,80,110'},${R(.2, .5)})`; g.beginPath(); g.ellipse(R(.2, .8) * s, R(.2, .8) * s, R(30, 120), R(20, 70), R(0, 3), 0, 7); g.fill(); } }), { shine: .6 });
+  // the head frame's boards over the crossroads, one facing each road in
+  S('cnCross', board(3.4, (g, w, h) => { scrawl(g, 'SHAFT 4', w * .5, h * .38, h * .42, '#e8b83a', .17, 1, w * .9); scrawl(g, 'CROSSING', w * .5, h * .82, h * .2, cream, .16, 1.4, w * .7); }, '#5a4030'));
+  S('cnCross2', board(3.4, (g, w, h) => { scrawl(g, 'ALL ROADS', w * .5, h * .36, h * .34, cream, .17, 1, w * .9); scrawl(g, 'PAY THE CHARTER', w * .5, h * .8, h * .2, '#e8b83a', .16, 1.4, w * .86); }, '#6a4a30'));
   S('cnPump', board(1.6, (g, w, h) => { scrawl(g, 'PUMP', w * .5, h * .34, h * .36, INK, .17); scrawl(g, 'NO 3', w * .5, h * .76, h * .3, '#a8301e', .17, 1.3); }, '#d9b23e'));
 });
 
@@ -190,6 +193,92 @@ defineArt('canyon', {
     { let n = 0; for (let i = 0; i < 40 && n < 3; i++) { const a = D(0, 6.28), d = D(37, 46), x = Math.cos(a) * d, z = Math.sin(a) * d; if (!k.open(x, z, 2.4, { base: true })) continue; n++;
       k.put(x, z, D(0, 6.28), 2.4, g => { if (n % 2) { for (let j = 0; j < 6; j++) { const row = j < 3 ? 0 : 1, c = j < 3 ? j : j - 3; mk(can(.3, 4.6), M.cnRustB, [0, .3 + row * .52, (c - (row ? .5 : 1)) * .62], 0, [0, 0, H2], g); } beam([-1.6, 0, -1], [-1.6, .5, -1], .05, M.wood, g); }
         else { mk(can(1.1, 4.2), M.cnYelB, [0, 1.5, 0], 0, [0, 0, H2], g); for (const x of [-1.4, 1.4]) mk(slab(.3, .9, 2.2, 1, .04), M.wood, [x, .45, 0], 0, 0, g); mk(ring(1.12, .06, 1, 16), M.cnIron, [.8, 1.5, 0], 0, [0, H2, 0], g); } }); } }
+  },
+});
+/** The head frame over the crossroads, its legs in the corners between the roads; `roadA` is the bearing from the middle out along the first road. Returns the wheels' motion. */
+function headFrame(g: THREE.Group, D: Dice, k: Kit, roadA: number) {
+  // Four legs stand in the corners between the roads, eleven metres out, and lean in to a deck 22 m up. Nothing crosses a road below 7 m,
+  // so whoever walks the crossing walks under it. The wheels on the deck turn all match; the cage hangs high over the Survey Beacon's mast.
+  const TOP = 22, LO = 11, HI = 3.4, legs: P3[][] = [];
+  for (let i = 0; i < 4; i++) { const a = roadA + Math.PI / 4 + i * H2, c = Math.cos(a), s = Math.sin(a); legs.push([[c * LO, 0, s * LO], [c * HI, TOP, s * HI]]); }
+  const at = (i: number, y: number): P3 => { const [a, b] = legs[i], t = y / TOP; return [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t]; };
+  for (let i = 0; i < 4; i++) { const [a, b] = legs[i];
+    mk(rbox(2.2, 1.1, 2.2, .08), M.rockB, [a[0], .3, a[2]], 0, [0, -roadA, 0], g); mk(rbox(1.4, .3, 1.4, .04), M.cnIron, [a[0], .95, a[2]], 0, [0, -roadA, 0], g);
+    beam([a[0], .9, a[2]], b, .26, M.cnRustB, g);
+    for (let j = 0; j < 3; j++) { const p = at(i, 2 + j * 1.2); mk(rock(D), M.rockB, [p[0] + D(-1.4, 1.4), .15, p[2] + D(-1.4, 1.4)], [D(.3, .6), D(.2, .4), D(.3, .6)], [0, D(0, 3), 0], g); }
+    // a ladder up the outside of one leg, and a lamp on a bracket half way up each
+    if (i === 1) { const out = [a[0] * .08, 0, a[2] * .08]; for (const sd of [-.32, .32]) { const n = [-a[2] / LO * sd, 0, a[0] / LO * sd]; beam([a[0] + out[0] + n[0], 1, a[2] + out[2] + n[2]], [b[0] + out[0] * .4 + n[0], TOP, b[2] + out[2] * .4 + n[2]], .04, M.nD, g); } }
+    const lp = at(i, 8.2); beam(lp, [lp[0] * 1.18, 8.6, lp[2] * 1.18], .05, M.cnIron, g); mk(blob(.34, .4, .34), M.visG, [lp[0] * 1.18, 8.25, lp[2] * 1.18], 0, 0, g); k.lamp(g, [lp[0] * 1.18, 8, lp[2] * 1.18], 17, LAMP, 1.4); }
+  // girders round the frame at three heights, crossed with braces above the lowest, and the boards on the lowest, one over each road
+  for (const y of [7.4, 13.2, 18.6]) for (let i = 0; i < 4; i++) beam(at(i, y), at((i + 1) % 4, y), .17, M.cnYelB, g);
+  for (const [y0, y1] of [[7.4, 13.2], [13.2, 18.6]]) for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; beam(at(i, y0), at(j, y1), .08, M.cnIron, g); beam(at(j, y0), at(i, y1), .08, M.cnIron, g); }
+  for (let i = 0; i < 4; i++) { const p = at(i, 7.4), q = at((i + 1) % 4, 7.4), m: P3 = [(p[0] + q[0]) / 2, 6.6, (p[2] + q[2]) / 2], f = Math.atan2(m[0], m[2]), tl = D(-.04, .04);
+    for (const s of [-1.4, 1.4]) beam([m[0] + Math.cos(f) * s, 7.3, m[2] - Math.sin(f) * s], [m[0] + Math.cos(f) * s, 6.9, m[2] - Math.sin(f) * s], .025, M.nD, g);
+    mk(plate(rrect(4.2, 1.25, .05), .1, .02), i % 2 ? M.cnCross2 : M.cnCross, [m[0] * 1.02, m[1], m[2] * 1.02], 0, [0, f, tl], g); }
+  // the deck: plank floor on iron, a rail round it, and the two wheels on their bearings with the cables running down to the cage
+  mk(rbox(HI * 2 + 1.6, .35, HI * 2 + 1.6, .05), M.cnIron, [0, TOP, 0], 0, [0, -roadA, 0], g); mk(rbox(HI * 2 + 1.2, .14, HI * 2 + 1.2, .02), M.wood, [0, TOP + .24, 0], 0, [0, -roadA, 0], g);
+  for (let i = 0; i < 4; i++) { const a = roadA + Math.PI / 4 + i * H2, b = a + H2, r = (HI + .7) * Math.SQRT2; beam([Math.cos(a) * r, TOP + 1.1, Math.sin(a) * r], [Math.cos(b) * r, TOP + 1.1, Math.sin(b) * r], .05, M.cnYelB, g); beam([Math.cos(a) * r, TOP, Math.sin(a) * r], [Math.cos(a) * r, TOP + 1.1, Math.sin(a) * r], .05, M.cnYelB, g); }
+  const ax = Math.cos(roadA), az = Math.sin(roadA), wheels: THREE.Group[] = [];
+  // the wheels face the first road in, so the walk in from the yard sees them turn
+  for (const sd of [-1.3, 1.3]) { const wx = ax * sd, wz = az * sd;
+    for (const e of [-.7, .7]) { beam([wx - az * e * 2.6, TOP + .3, wz + ax * e * 2.6], [wx, TOP + 4.2, wz], .14, M.cnYelB, g); }
+    const w = new THREE.Group(); w.position.set(wx, TOP + 4.2, wz); w.rotation.y = -roadA + H2; g.add(w); wheels.push(w);
+    const hub = new THREE.Group(); w.add(hub);
+    mk(ring(3.3, .2, 1, 32), M.cnRust, [0, 0, 0], 0, 0, hub); mk(ring(2.9, .08, 1, 32), M.nD, [0, 0, 0], 0, 0, hub);
+    for (let j = 0; j < 10; j++) { const a = j / 10 * Math.PI * 2; beam([0, 0, 0], [Math.cos(a) * 3.2, Math.sin(a) * 3.2, 0], .08, M.cnIron, hub); }
+    mk(can(.34, .5), M.cnHub, [0, 0, 0], 0, [H2, 0, 0], hub);
+    // the cable off each wheel's rim, straight down to the cage over the middle
+    beam([wx, TOP + .9, wz], [wx * .25, 17.3, wz * .25], .035, M.nD, g); }
+  // the cage: an iron box with a mesh face, hung under the deck well above the beacon's lamp
+  { const c = new THREE.Group(); c.position.set(0, 14.2, 0); c.rotation.y = roadA + .2; g.add(c);
+    mk(rbox(1.8, .14, 1.8, .03), M.cnIron, [0, 0, 0], 0, 0, c); mk(rbox(1.8, .14, 1.8, .03), M.cnIron, [0, 2.2, 0], 0, 0, c);
+    for (const [x, z] of [[-.85, -.85], [.85, -.85], [.85, .85], [-.85, .85]]) beam([x, 0, z], [x, 2.2, z], .05, M.cnYelB, c);
+    for (let j = 0; j < 5; j++) beam([-.85, .4 + j * .38, .86], [.85, .4 + j * .38, .86], .02, M.nD, c);
+    for (const s of [-1, 1]) beam([s * .85, 2.2, 0], [0, 3.1, 0], .03, M.nD, c); beam([0, 3.1, 0], [0, 2.2, 0], .03, M.nD, c);
+    k.lamp(g, [0, 13.6, 0], 22, LAMP, 1.6); mk(blob(.3, .34, .3), M.visG, [0, 13.9, 0], 0, 0, g); }
+  const sp = D(.25, .35);
+  return (t: number) => { for (let i = 0; i < wheels.length; i++) (wheels[i].children[0] as THREE.Object3D).rotation.z = (i ? -1 : 1) * t * sp; };
+}
+/** A winding house: a small corrugated shed on a timber sill with a stack, its door and a lamp facing the frame. */
+function windingHouse(g: THREE.Object3D, D: Dice, k: Kit) {
+  mk(slab(6.4, .4, 4.6, 2, .05), M.wood, [0, .2, 0], 0, 0, g);
+  mk(rbox(6, 3.4, 4.2, .06), M.cnRust, [0, 2.1, 0], 0, 0, g);
+  mk(lathe(hard([[0, 0], [3.3, 0], [0, 1.3]]), 4), M.cnIron, [0, 3.8, 0], [1, 1, .72], [0, Math.PI / 4, 0], g);
+  mk(plate(rrect(1.4, 2.2, .04), .06, .02), M.nD, [0, 1.4, 2.12], 0, 0, g); mk(plate(rrect(1.5, 1.6, .02, 1), .03, 0), M.cnPost3, [1.9, 2.1, 2.13], 0, [0, 0, D(-.06, .06)], g);
+  mk(can(.36, 3.4), M.cnIron, [-2, 5, -1.2], 0, 0, g); mk(ring(.4, .06, 1, 12), M.cnRust, [-2, 6.7, -1.2], 0, [H2, 0, 0], g);
+  beam([0, 3.3, 2.1], [.9, 3.5, 2.5], .04, M.cnIron, g); mk(blob(.24, .2, .24), M.visG, [.9, 3.3, 2.5], 0, 0, g); k.lamp(g, [.9, 3.2, 2.6], 12, LAMP, 1.2);
+  for (let i = 0; i < 3; i++) mk(can(.42, 1.1), i % 2 ? M.cnYelB : M.cnRustB, [3.6 + D(0, .6), .55, D(-1.5, 1.5)], 0, [0, D(0, 3), 0], g);
+}
+
+// Crossing: the same mining country in the morning, dressed along all four roads, with the head frame over the crossroads.
+defineArt('crossing', {
+  ring: true,
+  mark: (k, at) => {
+    const rs = k.roads(), q = rs[0], roadA = Math.atan2(q[1] - q[3], q[0] - q[2]);
+    k.moving(at[0], at[1], 0, 12, g => headFrame(g, k.D, k, roadA));
+    // the winding house out in one corner, facing the frame
+    for (const d of [30, 34, 38, 26]) { const a = roadA + Math.PI / 4 + H2 * 2, x = at[0] + Math.cos(a) * d, z = at[1] + Math.sin(a) * d; if (!k.open(x, z, 4.4, { road: true })) continue; k.put(x, z, face(x, z, at[0], at[1]), 4.6, g => windingHouse(g, k.D, k)); break; }
+  },
+  dress: k => {
+    const D = k.D, K = MAP.k || 1, rs = k.roads(), n = rs.length;
+    // the pipeline beside every road, on its left going in, broken where something stands in its way and short of the middle
+    for (const q of rs) { const L = Math.hypot(q[2] - q[0], q[3] - q[1]), ang = Math.atan2(q[3] - q[1], q[2] - q[0]); let prev = false;
+      for (let s = 16; s < L - 24; s += 6.5) { const [x, z] = k.along(q, s, -7.4); if (!k.open(x, z, .8, { road: true })) { prev = false; continue; } const pr = prev;
+        k.put(x, z, -ang, .9, g => { for (const sz of [-.55, .55]) beam([0, 0, sz], [0, 1.05, sz * .85], .07, M.wood, g); beam([0, .82, -.62], [0, .82, .62], .06, M.wood, g); mk(ring(.36, .07, 1, 12), M.cnIron, [0, 1.12, 0], 0, [0, H2, 0], g);
+          if (pr) mk(tube([[0, 1.12, 0], [-3.25, 1.06, 0], [-6.5, 1.12, 0]], .32, 10), M.cnRustB, 0, 0, 0, g); });
+        prev = true; } }
+    // a hoarding beside each road facing the walk in, and claim boards along them and out on the flats
+    rs.forEach((q, i) => { for (let t = 0; t < 12; t++) { const s = D(30, 70), off = (i % 2 ? 1 : -1) * D(10, 12), [x, z] = k.along(q, s, off), [tx, tz] = k.along(q, s + 12, 0); if (!k.open(x, z, 2)) continue; k.put(x, z, face(x, z, tx, tz) + D(-.2, .2), 2, g => hoarding(g, [M.cnPost1, M.cnPost2, M.cnPost3][i % 3], D)); break; } });
+    { const mats = [M.cnClaim1, M.cnClaim2, M.cnClaim3], [cx, cz] = MAP.mid || [0, 0], R = MAP.rad || 200; let c = 0;
+      for (let i = 0; i < 160 && c < Math.round(5 * n * K); i++) { const a = D(0, 6.28), d = D(.2, .85) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (!k.open(x, z, 1.1)) continue; c++; k.put(x, z, D(0, 6.28), 1.1, g => claim(g, mats[c % 3], D)); } }
+    // pump jacks out in the open, round the ring between the starts
+    { const [cx, cz] = MAP.mid || [0, 0], R = MAP.rad || 200; let c = 0; for (let i = 0; i < 90 && c < 2 * n; i++) { const a = D(0, 6.28), d = D(.35, .85) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (!k.open(x, z, 5)) continue; c++; k.moving(x, z, D(0, 6.28), 5, g => pumpJack(g, D, k)); } }
+    // where players spend their time: survey stakes and claim boards by every road, drums and lamps by every yard, ore carts by the fields
+    k.alongRoads(Math.round(7 * n * K), .5, (g, i) => { beam([0, 0, 0], [D(-.05, .05), 1.2, 0], .035, M.wood, g); mk(plate([[0, 0], [.42, .1], [0, .22]], .01, 0), i % 2 ? M.cnYelB : M.red, [0, 1.05, 0], 0, [0, D(0, 3), 0], g); mk(rock(D), M.rockB, [.1, .05, .1], [.25, .18, .25], 0, g); });
+    k.alongRoads(Math.round(2 * n * K), 1.1, (g, i) => claim(g, [M.cnClaim1, M.cnClaim2, M.cnClaim3][i % 3], D));
+    k.around('yard', 3 * n, .6, g => { beam([0, 0, 0], [0, 4.6, 0], .07, M.cnIron, g); beam([0, 4.5, 0], [.9, 4.6, 0], .05, M.cnIron, g); mk(lathe(hard([[.32, 0], [.26, .14], [0, .3]]), 8), M.cnIron, [.9, 4.42, 0], 0, [Math.PI, 0, 0], g); mk(blob(.24, .2, .24), M.visG, [.9, 4.3, 0], 0, 0, g); k.lamp(g, [.9, 4.2, 0], 13, LAMP, 1.3); });
+    k.around('yard', Math.round(4 * n * K), 1.6, (g, i) => { const c = 2 + (i % 3); for (let j = 0; j < c; j++) mk(can(.42, 1.1), j % 2 ? M.cnYelB : M.cnRustB, [D(-1, 1), .55, D(-1, 1)], 0, [0, D(0, 3), j === c - 1 && i % 2 ? H2 : 0], g); if (i % 2) mk(rbox(1.2, .9, 1, .06), M.cnRust, [D(-1.2, 1.2), .45, D(-1.2, 1.2)], 0, [0, D(0, 3), 0], g); });
+    k.around('site', Math.round(3 * n * K), 1.4, (g, i) => { cart(g, D, i % 2 === 0, [0, .2, 0], [0, D(0, 3), 0]); beam([1.2, 0, .6], [1.6, 1.1, .9], .04, M.wood, g); mk(rbox(.5, .1, .14, .02), M.cnIron, [1.62, 1.12, .92], 0, [0, 0, .6], g); });
   },
 });
 void slab; void rod; void tone; void brush; void sky; void nicks; void frame; void paint;

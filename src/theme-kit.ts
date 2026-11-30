@@ -25,6 +25,8 @@ export interface Art {
   mark?: (k: Kit, at: [number, number]) => void;
   /** Kinds of shape that only ever stand far from where anyone goes (the skyline): drawn in the colour picture alone, so they cast no shadow and take no ink. */
   far?: Pending['kind'][];
+  /** Builds its landmark on a map with more than two starts too (teammaps.ts), where the landmark stands at the middle. */
+  ring?: boolean;
 }
 export const ART: Record<string, Art> = {};
 export const defineArt = (id: string, a: Art) => { ART[id] = a; };
@@ -42,7 +44,7 @@ export class Kit {
    *  the high ground or against a cliff (for a landmark that has to be where it is). */
   open(x: number, z: number, r: number, o: { road?: boolean; base?: boolean; high?: boolean } = {}) {
     const k = MAP.k || 1, [cx, cz] = MAP.mid || [MAP.out[0] / 2, MAP.out[1] / 2];
-    if (MAP.hid ? Math.hypot(x - cx, z - cz) > (MAP.rad || 200) * .95 : Math.abs(x - cx) > 178 * k || Math.abs(z - cz) > 148 * k) return false;
+    if (MAP.hid || MAP.ring ? Math.hypot(x - cx, z - cz) > (MAP.rad || 200) * (MAP.ring ? .9 : .95) : Math.abs(x - cx) > 178 * k || Math.abs(z - cz) > 148 * k) return false;
     if (!o.high && nearGround(x, z, r + 2)) return false;
     const yard = o.base ? 36 : 46; if (Math.hypot(x, z) < yard + r || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < yard - 6 + r) return false;
     for (const [sx, sz] of MAP.starts || []) if (Math.hypot(x - sx, z - sz) < yard + r) return false;
@@ -67,6 +69,17 @@ export class Kit {
       if (where === 'road') { const s = D(8, ROAD.len - 6), off = (D() < .5 ? -1 : 1) * D(5.8 + r, 8.5 + r); x = ROAD.x + ROAD.dx * s - ROAD.dz * off; z = ROAD.z + ROAD.dz * s + ROAD.dx * off; ry = Math.atan2(ROAD.dz * off, -ROAD.dx * off) + D(-.3, .3); }
       else { const c = cs[Math.floor(D(0, cs.length))], a = D(0, 6.28), d = where === 'yard' ? D(38, 56) : D(25 + r, 33 + r); x = c[0] + Math.cos(a) * d; z = c[1] + Math.sin(a) * d; ry = Math.atan2(c[0] - x, c[1] - z) + D(-.4, .4); }
       if (!this.open(x, z, r, { road: where === 'road', base: where === 'yard' })) continue; const kk = k++; this.put(x, z, ry, r, g => build(g, kk)); }
+    return k;
+  }
+  /** The roads players walk, as [ax, az, bx, bz]: on a map with more than two starts, the road from every start to the middle; else the road between the bases. */
+  roads(): number[][] { if (MAP.starts && MAP.roads) return MAP.roads; const L = ROAD.len; return [[ROAD.x, ROAD.z, ROAD.x + ROAD.dx * L, ROAD.z + ROAD.dz * L]]; }
+  /** A point `s` metres along road `q` (from its first end) and `off` metres to its right, and the road's heading there. */
+  along(q: number[], s: number, off = 0): [number, number] { const l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, dx = (q[2] - q[0]) / l, dz = (q[3] - q[1]) / l; return [q[0] + dx * s - dz * off, q[1] + dz * s + dx * off]; }
+  /** Puts down up to `n` props along the edges of every road (`around('road')` for a map with more than two starts). */
+  alongRoads(n: number, r: number, build: (g: THREE.Group, i: number) => void, tries = n * 14) {
+    const D = this.D, rs = this.roads(); let k = 0;
+    for (let i = 0; i < tries && k < n; i++) { const q = rs[i % rs.length], l = Math.hypot(q[2] - q[0], q[3] - q[1]), s = D(8, l - 14), off = (D() < .5 ? -1 : 1) * D(5.8 + r, 8.5 + r), [x, z] = this.along(q, s, off), [tx, tz] = this.along(q, s, 0);
+      if (!this.open(x, z, r, { road: true })) continue; const kk = k++; this.put(x, z, Math.atan2(tx - x, tz - z) + D(-.3, .3), r, g => build(g, kk)); }
     return k;
   }
   /** Keeps a spot so nothing else is put there (for a landmark's footprint). */ keep(x: number, z: number, r: number) { this.taken.push([x, z, r]); }

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { M, mk, beam, SHARED } from './gfx';
 import { MAP, ROAD, roadPt } from './data';
 import { lathe, hard, slab, ring, shard, crag, plate, rrect, blob } from './sculpt';
-import { defineArt, paintLater, pen, tone, INK, R, paint, nicks, scrawl, type Kit, type Dice } from './theme-kit';
+import { ART, defineArt, paintLater, pen, tone, INK, R, paint, nicks, scrawl, type Kit, type Dice } from './theme-kit';
 type P3 = [number, number, number];
 const H2 = Math.PI / 2, CYAN: P3 = [.55, .95, 1], GOLD = '#e0b24a';
 
@@ -22,6 +22,9 @@ paintLater(S => {
   }, { blot: 0 });
   S('glGlass', glass('#d2f6fa'), { shine: .8, hatch: .12, emis: .08, glass: true });
   S('glGlassV', glass('#dcd8f8'), { shine: .8, hatch: .12, emis: .08, glass: true });
+  // the Wheel's crown: the same glass a shade deeper and with no light of its own, so eight great blades do not drown the hub in glare
+  S('glBlade', glass('#9fc4de'), { shine: .8, hatch: .3, emis: 0, glass: true });
+  S('glBladeV', glass('#aaa4dc'), { shine: .8, hatch: .3, emis: 0, glass: true });
   // salt: white crust, a cyan crackle, grey grit in the cracks
   S('glSalt', paint('#eef0f2', (g, s) => {
     for (let i = 0; i < 26; i++) { let x = R(0, s), y = R(0, s); const pts: number[][] = [[x, y]]; for (let j = 0; j < 4; j++) { x += R(-60, 60); y += R(-60, 60); pts.push([x, y]); } pen(g, pts, R(2, 5), i % 4 ? '#8fb6c4' : INK, .3); }
@@ -149,5 +152,52 @@ defineArt('glass', {
     k.around('road', Math.round(8 * K), 2, g => saltPlates(g, D));
     k.around('yard', Math.round(8 * K), 1.8, (g, i) => i % 2 ? saltPlates(g, D) : glassClump(g, D, D(2, 3.5), 3, .6));
     k.around('site', Math.round(8 * K), 1.8, (g, i) => i % 2 ? fins(g, D) : glassClump(g, D, D(1.8, 3.2), 3, .6));
+  },
+});
+
+/** The crown over the Wheel's hub: eight glass blades standing in the gaps between the spokes, 24 m out, leaning in so their tips meet a gold
+ *  ring 19 m up; a bead of light hangs in the ring over the Survey Beacon's mast. Nothing comes lower than 15 m over a spoke, so the eight roads
+ *  run in under it. `a0` is the bearing from the middle out along the first spoke. */
+function crown(k: Kit, at: [number, number], a0: number, n: number) {
+  const D = k.D, R0 = 24, TOP = 19, RT = 6.5, lean = Math.atan2(R0 - RT, TOP);
+  for (let i = 0; i < n; i++) { const a = a0 + (i + .5) / n * Math.PI * 2, x = at[0] + Math.cos(a) * R0, z = at[1] + Math.sin(a) * R0;
+    k.put(x, z, face(x, z, at[0], at[1]), 3.4, g => {
+      mk(crag(2.4, 3.2, 1.3, 8, () => D(), 2), M.glSalt, [0, .35, 0], 0, [0, D(0, 3), 0], g);
+      mk(lathe(hard([[0, 0], [2.1, 0], [2.1, .5], [1.7, .7], [0, .7]]), 6), M.glStone, [0, .8, 0], 0, 0, g);
+      const b = new THREE.Group(); b.position.y = 1.3; b.rotation.x = lean; g.add(b);
+      const L = Math.hypot(R0 - RT, TOP) - .4;
+      mk(prism(.95, L, .4), i % 2 ? M.glBladeV : M.glBlade, [0, 0, 0], 0, [0, D(0, 1), 0], b);
+      for (const y of [1.2, L * .38, L * .62]) mk(ring(.97 - y * .015, .13, 1.5, 6), M.glGold, [0, y, 0], 0, [H2, 0, 0], b);
+      mk(plate(rrect(1, 1.4, .1), .08, .02), M.glGlyph, [0, 2.2, -.95], 0, [0, Math.PI, 0], b);
+      for (let j = 0; j < 3; j++) { const c = D(0, 6.28); mk(shard(.28, D(1.2, 2.2), 5, .3), M.glGlassV, [Math.cos(c) * 2.1, .4, Math.sin(c) * 2.1], 0, [Math.cos(c) * .5, 0, Math.sin(c) * .5], g); }
+      caustic(g, D, 5, 0, 4);
+      k.lamp(g, [0, 3, 0], 12, [.8, .95, 1], 1.2);
+    }); }
+  // the ring the blades hold up, and the bead hung in it on four gold rods
+  k.put(at[0], at[1], 0, 2, g => {
+    mk(ring(RT + .2, .32, 1.6, 32), M.glGold, [0, TOP + 1.3, 0], 0, [H2, 0, 0], g); mk(ring(RT - .5, .14, 1, 32), M.glGlassV, [0, TOP + 1.6, 0], 0, [H2, 0, 0], g);
+    for (let j = 0; j < 4; j++) { const c = a0 + j * H2 + Math.PI / 4; beam([Math.cos(c) * RT, TOP + 1.3, Math.sin(c) * RT], [0, TOP - 1.6, 0], .07, M.glGold, g); }
+    mk(blob(1.7, 2.2, 1.7), M.glCore, [0, TOP - 3.6, 0], 0, 0, g); mk(ring(1.75, .12, 1.2, 16), M.glGold, [0, TOP - 3.6, 0], 0, [H2, 0, 0], g);
+    for (let j = 0; j < 5; j++) mk(prism(.24, D(1, 1.8), .3), M.glGlass, [D(-.6, .6), TOP - 5.2, D(-.6, .6)], 0, [Math.PI + D(-.3, .3), 0, D(-.3, .3)], g);
+    k.lamp(g, [0, TOP - 3.6, 0], 34, CYAN, 1.6);
+  });
+}
+
+// Wheel: the salt and glass at dusk and through the night, dressed along all eight spokes, with the crown over the hub.
+defineArt('wheel', {
+  ...ART.glass, ring: true,
+  mark: (k, at) => { const q = k.roads()[0]; crown(k, at, Math.atan2(q[1] - q[3], q[0] - q[2]), Math.max(4, k.roads().length)); },
+  dress: k => {
+    const D = k.D, K = MAP.k || 1, rs = k.roads(), n = rs.length, [cx, cz] = MAP.mid || [0, 0], R = MAP.rad || 200;
+    const open = (r: number, cnt: number, fn: (x: number, z: number) => void, base = false) => { let c = 0; for (let i = 0; i < cnt * 12 && c < cnt; i++) { const a = D(0, 6.28), d = Math.sqrt(D(.02, 1)) * R * .88, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (!k.open(x, z, r, { base })) continue; c++; fn(x, z); } };
+    // way stones down every spoke, either side by turns, stopping short of the hub
+    for (const q of rs) { const L = Math.hypot(q[2] - q[0], q[3] - q[1]); let c = 0; for (let s = 14; s < L - 34; s += D(22, 30)) { const [x, z] = k.along(q, s, (c % 2 ? 1 : -1) * D(6, 7.5)), [tx, tz] = k.along(q, s, 0); if (!k.open(x, z, 1, { road: true })) continue; c++; k.put(x, z, face(x, z, tx, tz), 1.2, g => wayStone(g, D)); } }
+    open(2, Math.round(2.5 * n * K), (x, z) => { const h = D(3, 8); k.put(x, z, D(0, 6.28), 2, g => glassClump(g, D, h, 2 + Math.floor(D(0, 3)), .8)); });
+    open(2.2, Math.round(4 * n * K), (x, z) => k.put(x, z, D(0, 6.28), 2.2, g => saltPlates(g, D)), true);
+    open(2, Math.round(2 * n * K), (x, z) => k.put(x, z, .7 + D(-.15, .15), 2, g => fins(g, D)));
+    k.alongRoads(Math.round(2 * n * K), 1.6, g => glassClump(g, D, D(1.4, 2.6), 2 + Math.floor(D(0, 2)), .5));
+    k.alongRoads(Math.round(2 * n * K), 2, g => saltPlates(g, D));
+    k.around('yard', Math.round(2 * n * K), 1.8, (g, i) => i % 2 ? saltPlates(g, D) : glassClump(g, D, D(2, 3.5), 3, .6));
+    k.around('site', Math.round(2 * n * K), 1.8, (g, i) => i % 2 ? fins(g, D) : glassClump(g, D, D(1.8, 3.2), 3, .6));
   },
 });

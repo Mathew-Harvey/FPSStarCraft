@@ -61,7 +61,7 @@ export const WEATHER: Record<string, Wx> = {
   // a storm down a canyon: a black lid of cloud, rain driven sideways, the sky jumping white with lightning
   storm: { fogK: 2.5, mist: .012, key: .16, shaft: .05, pull: .7, hue: [.56, .68, .74], dim: .5, blot: .92, sun: [.7, .8, .92], amb: [.78, .88, .98], cover: 1, motes: .15, wind: 2.8, rain: 1, bolt: 1 },
   // the white glare of a salt flat at noon: thin hot air, a hard sun, every pale thing burning a little
-  glare: { fogK: .78, mist: 0, key: 1, shaft: .7, pull: .18, hue: [.92, 1, 1.06], dim: 1, blot: 0, sun: [1.06, 1.05, 1.03], amb: [1.04, 1.04, 1.12], cover: -.35, motes: .3, wind: .7, hot: .3 },
+  glare: { fogK: .78, mist: 0, key: 1, shaft: .7, pull: .18, hue: [.92, 1, 1.06], dim: 1, blot: 0, sun: [1.06, 1.05, 1.03], amb: [1.04, 1.04, 1.12], cover: -.35, motes: .3, wind: .7, hot: .15 },
 };
 /** What the weather is doing this frame beyond the row: rain and lightning. Read by the renderer and the sound. */
 export const SKYX = { rain: 0, bolt: 0, /** The last lightning flash: its number and the bearing it struck at (gfx.ts sets them). */ flashN: -1, flashA: 0 };

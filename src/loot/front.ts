@@ -57,7 +57,7 @@ export function drawRack(host: HTMLElement, sources: RackSource[]) {
   host.innerHTML = `<div class="lootrack rackscr">`
     + `<div class="rh"><b class="d">The Rack</b><span class="c">${esc(SD.name)} ${esc(SD.what)}: ${items.length} / ${RACK.cap} racked · ${bring.length} of ${RACK.bring} marked to bring</span>${sides}${tabs}</div>`
     + `<div class="rbody"><div class="rl">${bringStrip(r, '', S.side)}<div class="rs c">On the rack</div><div class="rgrid">${grid}</div>`
-    + `<div class="rk-c">${c ? `<span>Kills by hand <b>${c.kills}</b></span><span>Weak point kills <b>${c.weakKills}</b></span><span>Guns racked <b>${c.racked}</b></span><span>Matches <b>${c.matches}</b></span><span class="rk-f">Found by grade ${found}</span>` : ''}</div>`
+    + `<div class="rk-c">${c ? `<span>Kills by hand <b>${c.kills}</b></span><span>Weak point kills <b>${c.weakKills}</b></span><span>Racked, all sides <b>${c.racked}</b></span><span>Matches <b>${c.matches}</b></span><span class="rk-f">Found by grade ${found}</span>` : ''}</div>`
     + (got.length ? `<div class="rk-a">${got.map(a => `<span title="${esc(a.text)}">${esc(a.name)}</span>`).join('')}</div>` : '')
     + `</div>${rackDetail(sel?.code || 0, btns)}</div>`
     + `<div class="rf"><span class="hint2" style="margin-left:0">Each side has its own ${RACK.cap} places and its own two marks: the two marked for the side you play come into skirmish, story jobs and co-op when your first barracks stands. They stay on the rack whatever happens. Ranked brings none.</span></div>`

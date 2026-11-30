@@ -814,7 +814,7 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .hurt i.s1{--c:var(--cyan)} .hurt i.s2{--c:#b8f04a}
 .hud.slim .hurt{opacity:1!important;background:none}
 .hud.slim .hurt::before,.hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
-.hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 52%,rgba(8,5,12,.55) 80%,rgba(6,4,10,.9) 100%);opacity:var(--low,0);transition:opacity .35s}
+.hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 44%,rgba(8,5,12,.62) 72%,rgba(6,4,10,.94) 100%);opacity:var(--low,0);transition:opacity .35s}
 .hud.slim .hurt::after{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,30,.6) 100%);opacity:var(--hurt,0)}
 /* the shooter's mark when its hit broke a guard: a broken ring round the crosshair in the target's side's colour, for 0.4 s */
 .brkm{left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;--c:var(--yel)}

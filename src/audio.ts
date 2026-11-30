@@ -493,8 +493,8 @@ const sampled: typeof synth = {
   stepAt: (v = 1, side = 0, w = 1, gait = 0) => {
     const k = v * STEPK[gait], r = (w === 2 ? .72 : w === 0 ? 1.12 : .94) * (gait === 1 ? 1.06 : 1), big = w === 2, thud = big || gait === 3;
     if (gait === 4) { swell(.6, side === 1 ? 5200 : side === 2 ? 1000 : 2600, side === 2 ? 380 : 900, .14 * v, 0, side === 1 ? 2.2 : .9, .12); S(side === 2 ? 'squelch' : side === 1 ? 'glass' : 'dirt', .12 * v, { rate: .7, lp: 5000 }); return; }
-    if (side === 1) { S('tink', .15 * k, { rate: 1.6 * r, jit: .12, lp: 9000 }); S('glass', .06 * k, { rate: 1.9 * r, jit: .12, lp: 7000, at: .004 }); if (thud) { bell(big ? 330 : 520, .3, .025 * k); sub(150, 60, .1, .14 * k); } }
-    else if (side === 2) { S('knock', .09 * k, { rate: 1.9 * r, jit: .15, lp: 5000 }); S('squelch', .15 * k, { rate: 1.25 * r, jit: .15, lp: 3000, at: .012 }); if (thud) sub(90, 40, .14, .22 * k); }
+    if (side === 1) { S('tink', .38 * k, { rate: 1.6 * r, jit: .12, lp: 9000 }); S('glass', .15 * k, { rate: 1.9 * r, jit: .12, lp: 7000, at: .004 }); if (thud) { bell(big ? 330 : 520, .3, .025 * k); sub(150, 60, .1, .14 * k); } }
+    else if (side === 2) { S('knock', .057 * k, { rate: 1.9 * r, jit: .15, lp: 5000 }); S('squelch', .095 * k, { rate: 1.25 * r, jit: .15, lp: 3000, at: .012 }); if (thud) sub(90, 40, .14, .22 * k); }
     else { S('step', .21 * k, { rate: r, jit: .1, lp: 6000 }); S('pebble', .06 * k, { rate: 1.2 * r, jit: .2, lp: 5000, at: .01 }); if (big) { S('stomp', .4 * k, { rate: .9 }); S('plate', .08 * k, { rate: .6 }); sub(70, 32, .18, .26 * k); } else if (gait === 3) S('thud_soft', .28 * k, { rate: 1.1 }); }
   },
   // The kill confirm, one step up LADDER for each kill within 4 s (`n` 1 to 5), in the killer's side's own timbre: Ironhold a ringing piece
@@ -502,7 +502,7 @@ const sampled: typeof synth = {
   confirm: (n = 1, weak = false, side = 0) => {
     const up = LADDER_UP(n);
     if (side === 1) { bell(784 * up, .5, .09); S('glass', .14, { rate: 1.3 * up, jit: .02 }); S('space', .2); }
-    else if (side === 2) { S('crunch', .3, { rate: .9 * up, jit: .02 }); S('squelch', .2, { rate: 1.1 * up, jit: .02 }); sub(140, 60, .1, .2); chime(392 * up, .2, .035, .02); }
+    else if (side === 2) { S('crunch', .1, { rate: .9 * up, jit: .02 }); S('squelch', .2, { rate: 1.1 * up, jit: .02 }); sub(140, 60, .1, .05); chime(392 * up, .2, .035, .02); }
     else { S('metal', .28, { rate: 1.15 * up, jit: .02 }); S('knock', .3, { rate: .9 * up, jit: .02 }); chime(587 * up, .22, .05, .01); }
     if (weak) { bell(1568 * up, .45, .045, .05); S('tink', .18, { rate: 1.6 * up, at: .03, jit: .02 }); }
   },
@@ -510,9 +510,9 @@ const sampled: typeof synth = {
   // 1: it has started to grow back (a soft rising tone); 2: the shooter's own quieter mark of somebody else's break.
   guard: (side = 0, what = 0) => {
     const m = what === 2 ? .7 : 1;
-    if (what === 1) { if (side === 1) { swell(.7, 600, 2400, .06, 0, 3, .85); pure(440, 880, .6, .04); } else if (side === 2) { sub(60, 120, .5, .2); S('squelch', .12, { rate: .7, at: .05 }); S('goo', .09, { rate: .8, at: .2 }); } else { S('ratchet', .2, { rate: 1.2 }); chime(330, .4, .03, .08); chime(495, .4, .025, .2); } return; }
-    if (side === 1) { S('glass', .48 * m, { rate: .8 }); S('shimmer', .28 * m, { rate: 1.2 }); S('crunch', .18 * m, { rate: 1.4 }); bell(1175, .5, .05 * m, .02); sub(160, 60, .2, .2 * m); }
-    else if (side === 2) { S('crunch', .42 * m, { rate: .8 }); S('squelch', .32 * m, { rate: .9 }); S('slice', .18 * m, { rate: .6 }); sub(110, 45, .2, .26 * m); }
+    if (what === 1) { if (side === 1) { swell(.7, 600, 2400, .2, 0, 3, .85); pure(440, 880, .6, .12); } else if (side === 2) { sub(60, 120, .5, .06); S('squelch', .12, { rate: .7, at: .05 }); S('goo', .09, { rate: .8, at: .2 }); } else { S('ratchet', .2, { rate: 1.2 }); chime(330, .4, .03, .08); chime(495, .4, .025, .2); } return; }
+    if (side === 1) { S('glass', .48 * m, { rate: .8 }); S('shimmer', .28 * m, { rate: 1.2 }); S('crunch', .08 * m, { rate: 1.4 }); bell(1175, .5, .05 * m, .02); sub(160, 60, .2, .2 * m); }
+    else if (side === 2) { S('crunch', .14 * m, { rate: .8 }); S('squelch', .18 * m, { rate: .9 }); S('slice', .18 * m, { rate: .6 }); sub(110, 45, .2, .07 * m); }
     else { S('plate', .48 * m, { rate: 1.25 }); S('metal', .32 * m, { rate: 1.5 }); S('tink', .18 * m, { rate: 1.1, at: .02 }); chime(1046, .35, .045 * m, .01); }
   },
 };

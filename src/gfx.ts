@@ -438,9 +438,9 @@ export const READ = {
   ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
   rim: { near: .15, far: .5, d0: 6, d1: 30 },
-  ground: { from: 15, full: 25, to: 80, amt: 0 },
+  ground: { from: 15, full: 25, to: 80, amt: .5 },
   shape: { far: 0, head: 1, kinds: [] as string[] },
-  fog: { fig: 1 },
+  fog: { fig: .55 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;

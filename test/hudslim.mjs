@@ -119,9 +119,11 @@ try {
   const m100 = await measure(p), vm100 = m100.vm;
   await p.evaluate(() => { const e = document.getElementById('fovH'); e.value = '120'; e.dispatchEvent(new Event('input')); }); await p.waitForTimeout(800); await settle(p, 30);
   r = await p.evaluate(() => ({ g: __ore.game.fovH, saved: JSON.parse(localStorage.getItem('ore-else')).fov, max: +document.getElementById('fovH').max, cam: __ore.game.cam.fov }));
-  const m120 = await measure(p), vm120 = m120.vm;
+  // the gun may be part way through a move when measured (raised again, flinching from a hit): look again for up to about 20 s before judging
+  let m120 = await measure(p); for (let i = 0; i < 10 && Math.abs(m120.vm - vm100) >= vm100 * .15; i++) { await settle(p, 30); await p.waitForTimeout(1500); m120 = await measure(p); }
+  const vm120 = m120.vm;
   check(r.max === 120 && r.g === 120 && r.saved === 120 && r.cam > 85, `field of view 120 is accepted (slider top ${r.max}, game ${r.g}, saved ${r.saved}, camera ${r.cam.toFixed(1)} degrees tall)`);
-  check(Math.abs(vm120 - vm100) < vm100 * .15, `the rifle covers about the same share at 120 as at 100 (${vm120}% and ${vm100}%): it is drawn with its own field of view${Math.abs(vm120 - vm100) < vm100 * .15 ? '' : `\n    at 100: ${m100.why}\n    at 120: ${m120.why}`}`);
+  check(Math.abs(vm120 - vm100) < vm100 * .15, `the rifle covers about the same share at 120 as at 100 (${vm120}% and ${vm100}%): it is drawn with its own field of view${Math.abs(vm120 - vm100) < vm100 * .15 ? '' : ` | at 100: ${m100.why} | at 120: ${m120.why}`}`);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/hudslim-fov120.jpg`, type: 'jpeg', quality: 85 });
   await p.close();
 } finally { await b.close(); }

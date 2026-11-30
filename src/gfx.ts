@@ -365,11 +365,11 @@ void main(){
   float l2=(1.-smoothstep(.13,.13+aw,abs(q2-i2)))*br2*mix(1.,1.-fr,mod(i2,2.));
   float term=smoothstep(-.42,-.3,t)*(1.-smoothstep(-.05,.03,t))*dk;
   float cst=smoothstep(-.03,.03,t)*(1.-smoothstep(.3,.7,sh))*ky;
-  float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2, hk=uHatch;
+  float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2, hkF=uHatch;
 #ifdef FIG
-  hk*=1.-figF*uFigFar.w;   // and the shading strokes ease off with the picture, so far bodies are not covered in screen-sized hatching
+  hkF*=1.-figF*uFigFar.w;   // and the shading strokes ease off with the picture, so far bodies are not covered in screen-sized hatching
 #endif
-  col=mix(col,col*.4,clamp(hatch,0.,1.)*hk);
+  col=mix(col,col*.4,clamp(hatch,0.,1.)*hkF);
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uFill));
   float fres=1.-max(dot(n,normalize(-vP)),0.);
@@ -434,7 +434,7 @@ void main(){
  *    read once, when a far model is first unpacked).
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
 export const READ = {
-  far: { start: 18, end: 45, amt: 0, bias: 2, hatch: .85 },
+  far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
   ink: { on: 0, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }],
   rim: { near: 0, far: 0, d0: 6, d1: 30 },

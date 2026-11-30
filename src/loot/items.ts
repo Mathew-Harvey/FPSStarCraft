@@ -5,11 +5,19 @@
 //
 // Bit layout of a code (bit 0 is the lowest):
 //   bits 28-31  format version (4 bits). Version 1 is the only one now. 0 is never valid, so code 0 means "no drop".
-//   bits 24-27  family (4 bits): index into FAMILIES (0 rifle, 1 burst, 2 scatter, 3 long, 4 pistol, 5 edge, 6 reed, 7 fang, 8 quill).
+//   bits 24-27  family (4 bits): index into FAMILIES (0 rifle, 1 burst, 2 scatter, 3 long, 4 pistol, 5 edge, 6 reed, 7 fang, 8 quill, 9 bow,
+//               10 chime, 11 pipe, 12 tusk, 13 gland, 14 sac). 15 is not valid.
 //   bits 21-23  grade (3 bits): 0 Issue, 1 Tuned, 2 Fitted, 3 Prize, 4 One-off. 5 to 7 are not valid.
 //   bits 18-20  spare (3 bits): must be 0 in version 1. Later additions use these, or a new version number, so old guns never re-roll.
 //   bits 0-17   roll seed (18 bits): 262,144 different guns for each family and grade.
 // A later format must keep making version 1 codes exactly as this file does; add new rules under a new version number instead.
+// Stage 5 kept the format at version 1 on purpose and changed what the four first Veyl and Gloam families make: an Edge, Reed, Fang or
+// Quill code is still valid and keeps its family, grade, maker and name word, but it now makes a real Tuning or Graft (its own hit, speed,
+// heat or gland, vent or refill, window, focus, weak point and reach, src/sides/table.ts) instead of four multipliers on the body's attack.
+// Every Ironhold gun comes out exactly as before (test/loot.ts pins their fingerprint). No save holds a Veyl or Gloam item yet that a
+// player could have weighed against these numbers, so no migration is needed; the rack's format (rack.ts RACK.v) is unchanged.
+
+import { KINDS, STYLE, RES, GLAND, CHAIN, BOLT, SLAM, hitOf, type SideFamily, type Style } from '../sides/table';
 
 // ---------------------------------------------------------------- integer dice and hashes
 
@@ -37,27 +45,29 @@ const fix = (x: number, dp: number) => +x.toFixed(dp);
 
 // ---------------------------------------------------------------- tables
 
-export type Family = 'rifle' | 'burst' | 'scatter' | 'long' | 'pistol' | 'edge' | 'reed' | 'fang' | 'quill';
+export type Family = 'rifle' | 'burst' | 'scatter' | 'long' | 'pistol' | SideFamily;
 /** Family order is part of the code (bits 24-27): only ever add to the end. */
-export const FAMILIES: Family[] = ['rifle', 'burst', 'scatter', 'long', 'pistol', 'edge', 'reed', 'fang', 'quill'];
+export const FAMILIES: Family[] = ['rifle', 'burst', 'scatter', 'long', 'pistol', 'edge', 'reed', 'fang', 'quill', 'bow', 'chime', 'pipe', 'tusk', 'gland', 'sac'];
 /** Which side's killers drop each family: 0 Ironhold, 1 Veyl, 2 Gloam. */
-export const FAMILY_SIDE: Record<Family, 0 | 1 | 2> = { rifle: 0, burst: 0, scatter: 0, long: 0, pistol: 0, edge: 1, reed: 1, fang: 2, quill: 2 };
-/** The families each side's kills drop. */
-export const SIDE_FAMILIES: Family[][] = [['rifle', 'burst', 'scatter', 'long', 'pistol'], ['edge', 'reed'], ['fang', 'quill']];
+export const FAMILY_SIDE: Record<Family, 0 | 1 | 2> = { rifle: 0, burst: 0, scatter: 0, long: 0, pistol: 0, edge: 1, reed: 1, bow: 1, chime: 1, pipe: 1, fang: 2, quill: 2, tusk: 2, gland: 2, sac: 2 };
+/** The families each side's kills drop: five a side. */
+export const SIDE_FAMILIES: Family[][] = [['rifle', 'burst', 'scatter', 'long', 'pistol'], ['edge', 'reed', 'bow', 'chime', 'pipe'], ['fang', 'quill', 'tusk', 'gland', 'sac']];
 /** The family's name as a word on a card. */
-export const FAMILY_NAME: Record<Family, string> = { rifle: 'Rifle', burst: 'Burst Rifle', scatter: 'Scattergun', long: 'Long Rifle', pistol: 'Rivet Pistol', edge: 'Edge', reed: 'Reed', fang: 'Fang', quill: 'Quill' };
+export const FAMILY_NAME: Record<Family, string> = { rifle: 'Rifle', burst: 'Burst Rifle', scatter: 'Scattergun', long: 'Long Rifle', pistol: 'Rivet Pistol', edge: 'Edge', reed: 'Reed', bow: 'Bow', chime: 'Chime', pipe: 'Pipe', fang: 'Fang', quill: 'Quill', tusk: 'Tusk', gland: 'Gland', sac: 'Sac' };
 /** What a drop is called on each side: an Ironhold gun, a Veyl Tuning, a Gloam Graft. */
 export const DROP_WORD = ['Gun', 'Tuning', 'Graft'];
-/** Which body kinds can hold which family, checked against each side's driven attacks. Ironhold: the five foot soldiers with a hand gun
- *  (Linesman, Breacher, Longshot, Patch and the Sapper) hold any Ironhold gun; workers, machines and fliers hold none. Veyl: the bodies that
- *  cut or slam up close (Cantor, Mute, Warden) take Edges, the ones that fire a beam or bolt (src/factions/veyl/units.ts GUNS and the Lancer)
- *  take Reeds. Gloam: the biters (Snapper, Mulcher, Husk, Pup, Gnatwing) take Fangs, the spitters (Quillback, Keeper, Shellback, Lobber,
- *  Needler, Bloater) take Quills. Workers (Rigger, Tender, Grazer), casters and the Blister, which bursts once, hold nothing. */
+/** Which body kinds can hold which family. Ironhold: the five foot soldiers with a hand gun (Linesman, Breacher, Longshot, Patch and the
+ *  Sapper) hold any Ironhold gun; workers, machines and fliers hold none. Veyl and Gloam: each driven fighter holds the one family its attack
+ *  style belongs to (src/sides/table.ts KINDS): Edges for blades (Cantor, Mute), Bows for charged bolts (Lancer, Tuner, Bell), Reeds for
+ *  held beams (Prism, Omen, Chord, Cantus), Chimes for slams (Warden, Reedwalker), Pipes for pulses (Swift, Shard); Fangs for biters
+ *  (Snapper, Pup, Husk, Gnatwing), Tusks for the Mulcher, Quills for the Quillback and Needler, Glands for spitters (Keeper, Shellback), Sacs
+ *  for lobbers (Lobber, Bloater). Workers, casters and the Blister, which bursts once, hold nothing. */
 const IRON_HOLDERS = ['linesman', 'breacher', 'longshot', 'patch', 'sapper'];
+const held = (f: SideFamily) => Object.keys(KINDS).filter(k => KINDS[k].family === f);
 export const HOLDERS: Record<Family, string[]> = {
   rifle: IRON_HOLDERS, burst: IRON_HOLDERS, scatter: IRON_HOLDERS, long: IRON_HOLDERS, pistol: IRON_HOLDERS,
-  edge: ['cantor', 'mute', 'warden'], reed: ['lancer', 'tuner', 'chord', 'bell', 'reedwalker', 'swift', 'prism', 'omen'],
-  fang: ['snapper', 'mulcher', 'husk', 'pup', 'gnatwing'], quill: ['quillback', 'keeper', 'shellback', 'lobber', 'needler', 'bloater'],
+  edge: held('edge'), reed: held('reed'), bow: held('bow'), chime: held('chime'), pipe: held('pipe'),
+  fang: held('fang'), quill: held('quill'), tusk: held('tusk'), gland: held('gland'), sac: held('sac'),
 };
 /** True when a body of this kind can use an item (or any item of this family). */
 export const canHold = (kind: string, it: Family | { family: Family }) => HOLDERS[typeof it === 'string' ? it : it.family].includes(kind);
@@ -84,9 +94,7 @@ export const gradeIndex = (g: Grade) => g === 'stock' ? -1 : GRADES.findIndex(x 
 /** Seconds between the rounds of one burst (burst guns only; cd is the pause after a burst before the next pull). */
 export const BURST_GAP = .07;
 /** The range (m) each family's dps is measured at: where that gun is meant to be used. */
-export const HOME: Record<Family, number> = { rifle: 20, burst: 20, scatter: 8, long: 40, pistol: 15, edge: 2, reed: 12, fang: 2, quill: 10 };
-/** A Tuning or Graft has no gun numbers of its own: it multiplies the body's attack. Its dps is this nominal figure times dmgMul x rateMul. */
-export const TUNE_DPS = 100;
+export const HOME: Record<Family, number> = { rifle: 20, burst: 20, scatter: 8, long: 40, pistol: 15, edge: 2, reed: 12, bow: 20, chime: 4, pipe: 12, fang: 2, quill: 20, tusk: 3, gland: 12, sac: 14 };
 
 // ---------------------------------------------------------------- items
 
@@ -101,14 +109,28 @@ export interface GunItem extends Base {
   dmg: number; pellets: number; cd: number; burst: number; mag: number; reload: number; crit: number; reach: [number, number];
   spread: Spread; kick: number; adsTime: number; zoom: number;
 }
-/** A Veyl Tuning or a Gloam Graft: multipliers on the body's own attack. rateMul above 1 swings or spits faster. */
-export interface TuneItem extends Base { kind: 'tuning' | 'graft'; dmgMul: number; rateMul: number; crit: number; reachMul: number; }
+/** A Veyl Tuning or a Gloam Graft: a real weapon for the bodies of its family (src/sides/table.ts). The body's own attack style plays it;
+ *  these are its numbers. dmgK: its hit, as a share of the body's stock hit (each body hits as hard as its size). rate: uses a second,
+ *  as a share of stock. pool: how much heat (Veyl) or gland (Gloam) it holds, as a share of stock: more uses before it overheats or runs dry;
+ *  for a biter, how soon its pounce is ready again. vent: seconds a vent takes (Veyl) or a gland takes to refill from empty (Gloam).
+ *  win: how wide its timing windows are (vent, full charge, chain), as a share of stock. focus: its spread when focused or braced, as a share
+ *  of stock. crit: its weak point multiplier. reach: metres added to the body's reach. */
+export interface TuneItem extends Base { kind: 'tuning' | 'graft'; dmgK: number; rate: number; pool: number; vent: number; win: number; focus: number; crit: number; reach: number; }
 export type Item = GunItem | TuneItem;
+/** The attack style each side family is built round (the style of the first body that holds it), and its stock vent or refill time. */
+export const FAMILY_STYLE: Record<SideFamily, Style> = { edge: 'blade', reed: 'beam', bow: 'bolt', chime: 'slam', pipe: 'pulse', fang: 'bite', tusk: 'tusk', quill: 'quill', gland: 'spit', sac: 'lob' };
+const ventOf = (f: SideFamily) => STYLE[FAMILY_STYLE[f]].side === 1 ? RES.t : Math.round(10 / GLAND.refill) / 10;
+/** Seconds of use at the fastest steady pace that one full bar of heat or one full gland lasts at stock (0: no pool, a biter or a tusk). */
+export const POOL_S: Record<SideFamily, number> = { edge: 5, reed: 3.2, bow: 5.4, chime: 4, pipe: 3.6, fang: 0, tusk: 0, quill: 5, gland: 5, sac: 5.4 };
+/** The share of time a side item can keep attacking, cycling its pool: use until full (or dry), then vent (or rest and refill). */
+export function uptime(t: TuneItem) { const f = t.family as SideFamily, s = POOL_S[f]; if (!s) return 1; const use = s * t.pool / t.rate; return use / (use + t.vent); }
+/** The nominal damage a second of a side item, for the grade bands: 100 for its family's stock. Hit x speed x the time it can keep it up. */
+export const TUNE_DPS = 100;
 
 const gun = (family: Family, o: Omit<GunItem, 'kind' | 'code' | 'family' | 'side' | 'grade' | 'maker' | 'tricks' | 'better'>): GunItem =>
   ({ kind: 'gun', code: 0, family, side: 0, grade: 'stock', maker: 'Stock', tricks: [], better: 0, ...o });
-const tune = (family: Family, name: string, crit: number): TuneItem =>
-  ({ kind: FAMILY_SIDE[family] === 1 ? 'tuning' : 'graft', code: 0, family, side: FAMILY_SIDE[family], grade: 'stock', maker: 'Stock', name, tricks: [], better: 0, dmgMul: 1, rateMul: 1, crit, reachMul: 1 });
+const tune = (family: SideFamily, name: string): TuneItem =>
+  ({ kind: FAMILY_SIDE[family] === 1 ? 'tuning' : 'graft', code: 0, family, side: FAMILY_SIDE[family], grade: 'stock', maker: 'Stock', name, tricks: [], better: 0, dmgK: 1, rate: 1, pool: 1, vent: ventOf(family), win: 1, focus: 1, crit: STYLE[FAMILY_STYLE[family]].weak, reach: 0 });
 /** The stock gun of each family, as an Item, so comparisons and dps share one code path. The Ironhold numbers are the driven guns' numbers in
  *  src/factions/ironhold/rules.ts (GUNS, SHOT, REACH). spread.ads is SHOT.sp x (1 - adsK); bloom is the per-shot bloom updateGun adds;
  *  recover (per second), adsTime and the Scattergun's spread are this file's figures. The burst family's stock is the Rifle. */
@@ -118,9 +140,9 @@ export const STOCK: Record<Family, Item> = {
   scatter: gun('scatter', { name: 'Scattergun', dmg: 6, pellets: 9, cd: .78, burst: 1, mag: 6, reload: 2.1, crit: 1.5, reach: [10, 34], spread: { hip: .06, ads: .045, bloom: 0, recover: 3 }, kick: .03, adsTime: .25, zoom: 10 }),
   long: gun('long', { name: 'Long Rifle', dmg: 58, pellets: 1, cd: 1.15, burst: 1, mag: 5, reload: 2.4, crit: 2.6, reach: [50, 80], spread: { hip: .05, ads: .00025, bloom: 1, recover: 1.2 }, kick: .03, adsTime: .35, zoom: 50 }),
   pistol: gun('pistol', { name: 'Rivet Pistol', dmg: 6, pellets: 1, cd: .2, burst: 1, mag: 14, reload: 1.3, crit: 2, reach: [22, 40], spread: { hip: .014, ads: .0056, bloom: .2, recover: 3 }, kick: .006, adsTime: .15, zoom: 10 }),
-  // A Tuning or Graft's weak point multiplier replaces the x2 the plain driven attacks use (src/weak.ts DRIVE_WEAK).
-  edge: tune('edge', 'Common Edge', 2), reed: tune('reed', 'Common Reed', 2),
-  fang: tune('fang', 'Common Fang', 2), quill: tune('quill', 'Common Quill', 2),
+  // The body's own song or body, as a Tuning or Graft: what a driven Veyl or Gloam fighter has with nothing drawn.
+  edge: tune('edge', 'Own Edge'), reed: tune('reed', 'Own Reed'), bow: tune('bow', 'Own Bow'), chime: tune('chime', 'Own Chime'), pipe: tune('pipe', 'Own Pipe'),
+  fang: tune('fang', 'Own Fang'), quill: tune('quill', 'Own Quill'), tusk: tune('tusk', 'Own Tusk'), gland: tune('gland', 'Own Gland'), sac: tune('sac', 'Own Sac'),
 };
 /** What a rolled burst rifle starts from before its maker and grade change it: three rounds a pull, a short pause between pulls. */
 export const BURST_BASE = { burst: 3, cd: .3, mag: 24 };
@@ -129,9 +151,9 @@ export const BURST_BASE = { burst: 3, cd: .3, mag: 24 };
 /** `up` stretches where the shot is spent: a body standing high over its target reaches further (src/cover.ts upK). */
 export const reachK = (reach: [number, number], d: number, up = 1) => { const e = reach[1] * up; return d <= reach[0] ? 1 : d >= e ? 0 : 1 - (d - reach[0]) / (e - reach[0]); };
 /** Sustained damage per second against a body (no weak point) at the family's home range, reloads included: one whole magazine and its
- *  reload, divided by the time they take. A Tuning or Graft: TUNE_DPS x dmgMul x rateMul. */
+ *  reload, divided by the time they take. A Tuning or Graft: TUNE_DPS x its hit x its speed x the time it can keep it up (uptime), against stock. */
 export function dps(s: Item): number {
-  if (s.kind !== 'gun') return TUNE_DPS * s.dmgMul * s.rateMul;
+  if (s.kind !== 'gun') return TUNE_DPS * s.dmgK * s.rate * uptime(s) / uptime(STOCK[s.family] as TuneItem);
   const pulls = s.mag / s.burst, magTime = pulls * (s.cd + (s.burst - 1) * BURST_GAP);
   return s.mag * s.pellets * s.dmg * reachK(s.reach, HOME[s.family]) / (magTime + s.reload);
 }
@@ -150,22 +172,33 @@ export const MAKER_HABIT = [
   { cd: [.72, .86], mag: [.6, .8], reload: [.8, .92], kick: [.75, .9], spread: [1, 1.15], crit: [0, .15], adsTime: [.8, .9], pellets: 10 },      // Tally
   { cd: [.95, 1.05], mag: [1.3, 1.7], reload: [1.05, 1.2], kick: [.6, .8], spread: [.8, .92], crit: [-.1, 0], adsTime: [.95, 1.05], pellets: 9 }, // Deepwell
 ];
-/** Veyl and Gloam makers: the range rateMul is drawn from (dmgMul is then solved so dmgMul x rateMul lands in the band); crit added; reachMul. */
-export const TUNE_HABIT = [
-  { rate: [.82, .94], crit: [.1, .3], reach: [1, 1.06] },     // hits hard, swings slow
-  { rate: [1.12, 1.3], crit: [0, .1], reach: [.96, 1.02] },   // swings fast, lighter hits
-  { rate: [.97, 1.05], crit: [-.05, .05], reach: [1.04, 1.14] }, // steady, plain damage, a little more reach
-];
+/** Veyl and Gloam makers, by side: the ranges each number is drawn from (multipliers on stock; crit and reach are added). The hit (dmgK) is
+ *  solved last, so the maker changes where the grade's gain is spent, never how much there is. The bias of each:
+ *  Veyl: Low Choir hits hard and slow with wide, forgiving windows and a big weak point; Quick Choir is fast with a small bar, short vents and
+ *  tight windows; Still Choir holds the most heat and focuses tightest, plain hits.
+ *  Gloam: Old Brood hits hard and slow with the biggest weak point; Young Brood is fast with a small gland that refills quickly; Deep Brood
+ *  has the biggest gland and the longest reach and refills slowly. */
+export const TUNE_HABIT: { rate: number[]; pool: number[]; vent: number[]; win: number[]; focus: number[]; crit: number[]; reach: number[] }[][] = [[], [
+  { rate: [.82, .94], pool: [.85, 1], vent: [1, 1.1], win: [1.12, 1.3], focus: [1, 1.1], crit: [.1, .25], reach: [0, .5] },      // Low Choir
+  { rate: [1.12, 1.3], pool: [.75, .9], vent: [.78, .9], win: [.8, .9], focus: [1, 1.15], crit: [0, .1], reach: [0, .5] },      // Quick Choir
+  { rate: [.97, 1.05], pool: [1.25, 1.5], vent: [1.05, 1.2], win: [.95, 1.05], focus: [.75, .88], crit: [-.1, 0], reach: [.5, 1.5] }, // Still Choir
+], [
+  { rate: [.82, .94], pool: [.85, 1], vent: [1, 1.1], win: [1, 1.12], focus: [.95, 1.05], crit: [.15, .3], reach: [0, .5] },     // Old Brood
+  { rate: [1.12, 1.3], pool: [.7, .85], vent: [.72, .86], win: [.9, 1], focus: [1, 1.15], crit: [0, .1], reach: [0, .5] },     // Young Brood
+  { rate: [.97, 1.05], pool: [1.3, 1.6], vent: [1.1, 1.25], win: [.95, 1.05], focus: [.85, .95], crit: [-.1, 0], reach: [1, 2.5] }, // Deep Brood
+]];
 /** Extra reach each grade step adds on top (multiplier per grade index), and the random reach spread for every gun. */
 export const REACH_ROLL = { perGrade: .03, lo: 1, hi: 1.1 };
 
 // ---------------------------------------------------------------- tricks
 
-export type TrickId = 'pierce' | 'blast' | 'arc' | 'leech' | 'quick' | 'skip' | 'burn' | 'shieldcut' | 'platecut' | 'paymaster';
+export type TrickId = 'pierce' | 'blast' | 'arc' | 'leech' | 'quick' | 'skip' | 'burn' | 'shieldcut' | 'platecut' | 'paymaster'
+  | 'overtone' | 'sustain' | 'echo' | 'ringout' | 'pitch' | 'through' | 'widewin' | 'coldglass' | 'mend' | 'brightedge'
+  | 'ripe' | 'pack' | 'frenzy' | 'longleap' | 'wideburst' | 'gorge' | 'secondmouth' | 'deeproot' | 'softspot' | 'eyebite';
 /** Every trick. s = [strength on a Fitted gun, strength on a Prize or One-off gun]; n = a fixed second number (metres for blast and arc);
  *  grades = which grades may roll it; notFor = families it never goes on; tag = the word it adds to a gun's name.
  *  Tricks do not count toward the grade's dps band: the band is about the gun's plain numbers, and the trick's strength is stated apart. */
-export const TRICKS: Record<TrickId, { id: TrickId; name: string; tag: string; s: [number, number]; n?: number; grades: GradeId[]; notFor: Family[]; line: (s: number, n: number) => string }> = {
+export const TRICKS: Record<TrickId, { id: TrickId; name: string; tag: string; s: [number, number]; n?: number; grades: GradeId[]; notFor: Family[]; side?: 0 | 1 | 2; line: (s: number, n: number) => string }> = {
   pierce: { id: 'pierce', name: 'Pierce', tag: 'Piercing', s: [.5, .75], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Goes through a body: the next one in line takes ${pct(s)} of the damage.` },
   blast: { id: 'blast', name: 'Blast', tag: 'Blasting', s: [.25, .4], n: 2.5, grades: ['prize', 'oneoff'], notFor: [], line: (s, n) => `Each hit bursts: ${pct(s)} of its damage to everything within ${n} m.` },
   arc: { id: 'arc', name: 'Arc', tag: 'Arcing', s: [.3, .45], n: 6, grades: ['prize', 'oneoff'], notFor: [], line: (s, n) => `Each hit jumps to a second enemy within ${n} m for ${pct(s)} of the damage.` },
@@ -176,6 +209,28 @@ export const TRICKS: Record<TrickId, { id: TrickId; name: string; tag: string; s
   shieldcut: { id: 'shieldcut', name: 'Shield Cut', tag: 'Shieldcut', s: [2, 2.6], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Deals ${s}x damage to Veyl shields.` },
   platecut: { id: 'platecut', name: 'Plate Cut', tag: 'Platecut', s: [.35, .6], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Deals ${pct(s)} more to armoured and plated bodies.` },
   paymaster: { id: 'paymaster', name: 'Paymaster', tag: 'Paying', s: [4, 8], grades: ['prize', 'oneoff'], notFor: [], line: s => `A kill banks ${s} ore.` },
+  // The Veyl's ten, for Tunings: written for heat, vents, true notes, the lock and the chain (src/sides/drive.ts plays them).
+  overtone: { id: 'overtone', name: 'Overtone', tag: 'Ringing', s: [.3, .5], n: 4, grades: ['prize', 'oneoff'], notFor: [], side: 1, line: (s, n) => `A clean vent rings out: everything within ${n} m takes ${pct(s)} of your best hit.` },
+  sustain: { id: 'sustain', name: 'Sustain', tag: 'Sustained', s: [.06, .1], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `A weak point hit takes ${pct(s)} of the heat off.` },
+  echo: { id: 'echo', name: 'Echo', tag: 'Echoing', s: [.25, .4], grades: ['prize', 'oneoff'], notFor: [], side: 1, line: s => `A true note, a struck-true slam, a chain's last swing or a fully locked beam sounds again a moment later for ${pct(s)}.` },
+  ringout: { id: 'ringout', name: 'Ring Out', tag: 'Ringing-out', s: [.4, .7], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `A kill vents ${pct(s)} of the heat.` },
+  pitch: { id: 'pitch', name: 'Perfect Pitch', tag: 'Pitched', s: [.25, .45], grades: ['fitted', 'prize', 'oneoff'], notFor: ['edge'], side: 1, line: s => `Focused, the charge and the lock build ${pct(s)} faster.` },
+  through: { id: 'through', name: 'Through-tone', tag: 'Through-toned', s: [.4, .6], grades: ['prize', 'oneoff'], notFor: [], side: 1, line: s => `A true note or a locked beam goes on through to the next body in line for ${pct(s)}.` },
+  widewin: { id: 'widewin', name: 'Wide Rest', tag: 'Patient', s: [.25, .45], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `Every timing window (vent, full charge, chain) is ${pct(s)} wider.` },
+  coldglass: { id: 'coldglass', name: 'Cold Glass', tag: 'Cold', s: [.3, .5], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `Overheating locks you out ${pct(s)} shorter, and the heat cools ${pct(s)} faster.` },
+  mend: { id: 'mend', name: 'Choir Mend', tag: 'Mending', s: [.06, .1], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `Each hit gives your shield back ${pct(s)} of its damage.` },
+  brightedge: { id: 'brightedge', name: 'Bright Edge', tag: 'Bright-edged', s: [.2, .35], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 1, line: s => `Your weak point multiplier is ${s} higher.` },
+  // The Gloam's ten, for Grafts: written for the gland, the pounce, the chain, the splash and the swarm.
+  ripe: { id: 'ripe', name: 'Ripe', tag: 'Ripe', s: [.25, .4], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `A spit from a full gland, or a pounce's landing bite, hits ${pct(s)} harder.` },
+  pack: { id: 'pack', name: 'Pack Hunger', tag: 'Pack', s: [.06, .1], n: 8, grades: ['prize', 'oneoff'], notFor: [], side: 2, line: (s, n) => `Every other Gloam fighter within ${n} m adds ${pct(s)}, up to three.` },
+  frenzy: { id: 'frenzy', name: 'Frenzy', tag: 'Frenzied', s: [.08, .14], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `Each bite in a chain, or spit in a quick run, cuts the next wait by ${pct(s)}.` },
+  longleap: { id: 'longleap', name: 'Long Throat', tag: 'Long', s: [.25, .4], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `Pounces leap ${pct(s)} further and spit flies ${pct(s)} faster.` },
+  wideburst: { id: 'wideburst', name: 'Wide Burst', tag: 'Bursting', s: [.25, .4], n: 2, grades: ['prize', 'oneoff'], notFor: [], side: 2, line: (s, n) => `Splash and a chain's last bite reach ${n} m further, and splash hits ${pct(s)} harder.` },
+  gorge: { id: 'gorge', name: 'Gorge', tag: 'Gorging', s: [.4, .7], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `A kill refills ${pct(s)} of the gland, or makes the pounce that much readier.` },
+  secondmouth: { id: 'secondmouth', name: 'Second Mouth', tag: 'Two-mouthed', s: [.3, .45], n: 5, grades: ['prize', 'oneoff'], notFor: [], side: 2, line: (s, n) => `A weak point hit or a chain's last bite spits again at the nearest other enemy within ${n} m for ${pct(s)}.` },
+  deeproot: { id: 'deeproot', name: 'Deep Root', tag: 'Rooted', s: [.08, .14], grades: ['fitted', 'prize', 'oneoff'], notFor: ['fang', 'tusk'], side: 2, line: s => `Braced and standing still, the gland refills ${pct(s)} a second even while spitting.` },
+  softspot: { id: 'softspot', name: 'Soft Spot', tag: 'Cruel', s: [.2, .35], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `Hits on a body under half health deal ${pct(s)} more.` },
+  eyebite: { id: 'eyebite', name: 'Eye Bite', tag: 'Eye-biting', s: [.2, .35], grades: ['fitted', 'prize', 'oneoff'], notFor: [], side: 2, line: s => `Your weak point multiplier is ${s} higher.` },
 };
 export const TRICK_IDS = Object.keys(TRICKS) as TrickId[];
 function pct(x: number) { return `${Math.round(x * 100)}%`; }
@@ -244,7 +299,7 @@ export function makeItem(code: number): Item {
   const d = dice(fmix32(code ^ 0x5bd1e995)), mk = d.int(3);
   const [lo, hi] = G.band, target = d.range(lo + BAND_MARGIN, hi - BAND_MARGIN);
   // tricks: from the ones this grade and family may roll, no repeats
-  const tricks: Trick[] = [], pool = TRICK_IDS.filter(t => TRICKS[t].grades.includes(G.id) && !TRICKS[t].notFor.includes(family));
+  const tricks: Trick[] = [], pool = TRICK_IDS.filter(t => (TRICKS[t].side ?? 0) === side && TRICKS[t].grades.includes(G.id) && !TRICKS[t].notFor.includes(family));
   for (let i = 0; i < G.tricks && pool.length; i++) tricks.push(trickOf(pool.splice(d.int(pool.length), 1)[0], G.strong));
   const name = G.id === 'oneoff' ? oneoffName(side, d) : '';
   const item = side === 0 ? makeGun(family, gi, mk, target, d) : makeTune(family, gi, mk, target, d);
@@ -279,12 +334,14 @@ function makeGun(family: Family, gi: number, mk: number, target: number, d: Dice
   return g;
 }
 function makeTune(family: Family, gi: number, mk: number, target: number, d: Dice): TuneItem {
-  const S = STOCK[family] as TuneItem, H = TUNE_HABIT[mk];
-  const t: TuneItem = { ...S, rateMul: fix(R(d, H.rate), 3), crit: fix(S.crit + R(d, H.crit), 2), reachMul: fix(R(d, H.reach) + gi * REACH_ROLL.perGrade / 2, 3), dmgMul: 1 };
-  t.dmgMul = fix((1 + target / 100) / t.rateMul, 3);
+  const S = STOCK[family] as TuneItem, H = TUNE_HABIT[S.side][mk];
+  const t: TuneItem = { ...S, dmgK: 1, rate: fix(R(d, H.rate), 3), pool: fix(R(d, H.pool), 3), vent: fix(S.vent * R(d, H.vent), 2), win: fix(R(d, H.win), 3), focus: fix(R(d, H.focus), 3),
+    crit: fix(Math.min(2.6, S.crit + R(d, H.crit) + gi * .02), 2), reach: fix(R(d, H.reach) + gi * .25, 1) };
+  // Solve the hit so dps lands on the target, then step it by .001 until it sits inside the band.
+  t.dmgK = fix(dps(S) * (1 + target / 100) / dps(t), 3);
   const [lo, hi] = GRADES[gi].band;
-  for (let i = 0; i < 400 && betterThan(t) < lo + .05; i++) t.dmgMul = fix(t.dmgMul + .001, 3);
-  for (let i = 0; i < 400 && betterThan(t) > hi - .05; i++) t.dmgMul = fix(t.dmgMul - .001, 3);
+  for (let i = 0; i < 400 && betterThan(t) < lo + .05; i++) t.dmgK = fix(t.dmgK + .001, 3);
+  for (let i = 0; i < 400 && betterThan(t) > hi - .05; i++) t.dmgK = fix(t.dmgK - .001, 3);
   return t;
 }
 
@@ -306,7 +363,7 @@ export const DROPS = {
   weak: .4,                              // a weak point kill adds .4
   streak: { per: .06, max: 10 },         // each kill in the killer's streak adds .06, counted up to 10
   shiftEvery: 3, maxShift: 2,
-  family: [[30, 20, 18, 14, 18], [50, 50], [50, 50]] as number[][],   // weights of each side's families, in SIDE_FAMILIES order
+  family: [[30, 20, 18, 14, 18], [20, 20, 20, 20, 20], [20, 20, 20, 20, 20]] as number[][],   // weights of each side's families, in SIDE_FAMILIES order
 };
 const clamp01 = (x: number) => x < 0 ? 0 : x > 1 ? 1 : x;
 /** How lucky a kill is (see DROPS). */
@@ -348,7 +405,7 @@ const f1 = (x: number) => fix(x, 1).toString(), f2 = (x: number) => fix(x, 2).to
 export const rpm = (g: GunItem) => 60 * g.burst / (g.cd + (g.burst - 1) * BURST_GAP);
 /** Lines for a pick-up card: each stat with its change against `other` (by default the family's stock gun). `good` says whether the change
  *  helps (lower is better for time between shots, reload, spread, kick and aim time). A stat that has not changed has delta 0 and good true. */
-export function describe(item: Item, other: Item = STOCK[item.family]): Card {
+export function describe(item: Item, other: Item = STOCK[item.family], kind = HOLDERS[item.family][0]): Card {
   const G = item.grade === 'stock' ? STOCK_GRADE : GRADES[gradeIndex(item.grade)];
   const stats: StatLine[] = [];
   const add = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean, signed = (x: number) => show(Math.abs(x))) => {
@@ -356,7 +413,8 @@ export function describe(item: Item, other: Item = STOCK[item.family]): Card {
     let delta = fix(a - b, 4); if (delta !== 0 && (show(a) === show(b) || !/[1-9]/.test(signed(delta)))) delta = 0;
     stats.push({ key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + signed(delta), good: delta === 0 || (delta > 0) === higherGood });
   };
-  add('dps', 'Damage per second', dps(item), dps(other), f1, true);
+  if (item.kind !== 'gun' && other.kind !== 'gun' && KINDS[kind]) add('dps', 'Damage per second', sideDps(item, kind), sideDps(other, kind), f1, true);
+  else add('dps', 'Damage per second', dps(item), dps(other), f1, true);
   if (item.kind === 'gun' && other.kind === 'gun') {
     add('dmg', item.pellets > 1 ? 'Damage per pellet' : 'Damage', item.dmg, other.dmg, f2, true);
     if (item.pellets > 1 || other.pellets > 1) add('pellets', 'Pellets', item.pellets, other.pellets, x => `${x}`, true);
@@ -370,14 +428,41 @@ export function describe(item: Item, other: Item = STOCK[item.family]): Card {
     add('spread', 'Hip spread', item.spread.hip, other.spread.hip, x => `${fix(x * 1000, 1)}`, false);
     add('kick', 'Kick', item.kick, other.kick, x => `${fix(x * 1000, 1)}`, false);
     add('adsTime', 'Time to aim', item.adsTime, other.adsTime, x => `${f2(x)} s`, false);
-  } else if (item.kind !== 'gun' && other.kind !== 'gun') {
-    add('dmgMul', 'Damage', item.dmgMul, other.dmgMul, x => `x${f2(x)}`, true, x => f2(x));
-    add('rateMul', item.family === 'edge' || item.family === 'fang' ? 'Swing speed' : 'Fire speed', item.rateMul, other.rateMul, x => `x${f2(x)}`, true, x => f2(x));
-    add('crit', 'Weak point', item.crit, other.crit, x => `x${f2(x)}`, true, x => f2(x));
-    add('reachMul', 'Reach', item.reachMul, other.reachMul, x => `x${f2(x)}`, true, x => f2(x));
-  }
+  } else if (item.kind !== 'gun' && other.kind !== 'gun') for (const r of sideRows(item, other, kind)) stats.push(r);
   return {
     title: item.name, grade: G.name, color: G.color, kind: DROP_WORD[item.side], maker: item.maker,
     better: item.grade === 'stock' ? '' : `${f1(item.better)}% better than stock`, stats, tricks: item.tricks.map(t => `${t.name}: ${t.text}`),
   };
+}
+
+// ---------------------------------------------------------------- Tunings and Grafts in a body's hands
+
+/** The numbers a Tuning or Graft gives one body kind, as the driven attack (src/sides/drive.ts), the server's check (src/net-arms.ts) and the
+ *  card all read them: hit, seconds between uses, uses before the bar or gland is spent, vent or refill seconds, window seconds, focus spread
+ *  (radians), weak point multiplier and reach in metres. */
+export function sideStats(it: TuneItem, kind: string) {
+  const r = KINDS[kind], st = FAMILY_STYLE[it.family as SideFamily], S = STYLE[r.style], stock = STOCK[it.family] as TuneItem;
+  const win = r.style === 'bolt' ? BOLT.win : r.style === 'slam' ? SLAM.win : r.style === 'blade' || r.style === 'bite' || r.style === 'tusk' ? CHAIN[r.style].open
+    : S.pool === 'gland' ? (GLAND.beat[1] - GLAND.beat[0]) * S.every / it.rate : (RES.win[1] - RES.win[0]) * RES.t;
+  const uses = S.pool === 'none' ? 0 : Math.round(1 / S.cost * it.pool);
+  return { hit: hitOf(kind) * it.dmgK, every: S.every / it.rate, uses, vent: it.vent, win: win * it.win, focus: S.aim * it.focus, crit: S.weak * it.crit / stock.crit, reach: r.range + it.reach, style: r.style, famStyle: st };
+}
+/** Damage a second this body does with the item, played well (its row's dps scaled the way the grade bands scale it). */
+export const sideDps = (it: TuneItem, kind: string) => KINDS[kind].dps * dps(it) / TUNE_DPS;
+/** The card lines of a Tuning or Graft for one body kind, against `other`. */
+function sideRows(a: TuneItem, b: TuneItem, kind: string): StatLine[] {
+  const out: StatLine[] = []; if (!KINDS[kind]) kind = HOLDERS[a.family][0];
+  const A = sideStats(a, kind), B = sideStats(b, kind), veyl = a.side === 1, S = STYLE[KINDS[kind].style];
+  const add = (key: string, label: string, x: number, y: number, show: (v: number) => string, higherGood: boolean) => { let delta = fix(x - y, 4); if (delta !== 0 && (show(x) === show(y) || !/[1-9]/.test(show(Math.abs(delta))))) delta = 0; out.push({ key, label, value: show(x), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }); };
+  add('dmg', S.n > 1 ? 'Hit, each body' : 'Hit', A.hit, B.hit, f1, true);
+  add('cd', 'Time between uses', A.every, B.every, x => `${fix(x, 2)} s`, false);
+  if (S.pool !== 'none') add('mag', veyl ? 'Resonance (uses before heat)' : 'Gland (spits when full)', A.uses, B.uses, x => `${Math.round(x)}`, true);
+  if (S.pool === 'heat') add('reload', 'Vent time', A.vent, B.vent, x => `${f2(x)} s`, false);
+  if (S.pool === 'gland') add('reload', 'Refill time', A.vent, B.vent, x => `${f2(x)} s`, false);
+  if (S.pool === 'none') add('reload', 'Pounce or charge wait', 2.4 / a.pool, 2.4 / b.pool, x => `${f2(x)} s`, false);
+  add('win', veyl || S.pool === 'none' ? 'Timing window' : 'Rhythm window', A.win, B.win, x => `${Math.round(x * 1000)} ms`, true);
+  if (S.aim > 0) add('spread', veyl ? 'Focus spread' : 'Brace spread', A.focus, B.focus, x => `${fix(x * 1000, 1)}`, false);
+  add('crit', 'Weak point', A.crit, B.crit, x => `x${f2(x)}`, true);
+  add('reach', 'Reach', A.reach, B.reach, x => `${fix(x, 1)} m`, true);
+  return out;
 }

@@ -12,7 +12,7 @@ import { UNIT, Unit, Building, fac } from './data';
 import { clear } from './net-fog';
 import { itemOf, LOOT } from './loot/play';
 import { BURST_GAP } from './loot/items';
-import { DRIVE_WEAK } from './weak';
+import { sideMoves } from './sides/arms';
 
 export interface Move {
   /** Attack name, for logs and tests. */ name: string;
@@ -22,6 +22,8 @@ export interface Move {
   /** Seconds between uses, at the fastest. */ every: number;
   /** A shot along a line, which needs a clear line of sight. Blasts and swings do not. */ aim?: boolean;
   /** Hits one use can land on the same target: the scattergun's pellets. Everything else hits each target once. */ one: number;
+  /** A Veyl heat bar or Gloam gland (src/sides/arms.ts): the most damage one full bar can deal before it must vent or rest, and what can be
+   *  kept up per second cycling it at the best pace. Left out, the attack has no pool. */ pool?: number; sus?: number;
 }
 const M = (name: string, range: number, hit: number, n: number, every: number, aim = false, bld?: number, one = 1): Move => ({ name, range, hit, n, every, aim, bld, one });
 const WORKER = [M('drill', 3.6, 10, 1, .25), M('drill kick', 3.6, 22, 6, 1.1, false, 40)];
@@ -99,8 +101,11 @@ export function gunMoves(kind: string, code: number): Move[] {
     top = it.dmg * it.crit; every = pull; range = it.reach[1] * COVER.upK + 2;   // a body standing high reaches a quarter further (src/cover.ts)
     out.push(M('found ' + it.family, range, hit, n, pull, true, it.dmg * (LOOT.bldK[it.family] ?? .5) * cut, it.pellets * it.burst));
   } else {
-    const base = ARMS[kind] || fromDef(kind) || [], k = it.dmgMul * Math.max(1, it.crit / DRIVE_WEAK) * cut;
-    for (const m of base) { out.push(M(m.name + ' tuned', m.range * Math.max(1, it.reachMul), m.hit * k, m.n, m.every / Math.max(1, it.rateMul), m.aim, m.bld !== undefined ? m.bld * k : undefined, m.one)); if (m.hit * k > top) { top = m.hit * k; every = m.every / Math.max(1, it.rateMul); range = m.range * Math.max(1, it.reachMul); } }
+    // a Tuning or Graft: the body's own attack rows with the item's numbers (src/sides/arms.ts), and the body's other rows (its abilities) as they are
+    const own = sideMoves(kind, it), names = new Set(sideMoves(kind).map(m => m.name));
+    for (const m of own) out.push({ ...m, name: m.name + ' tuned' });
+    for (const m of ARMS[kind] || []) if (!names.has(m.name)) out.push(m);
+    if (own.length) { top = own[0].hit; every = own[0].every; range = own[0].range; }
   }
   const s = (id: string) => tr(id) * top;
   if (tr('pierce')) out.push(M('trick pierce', range + LOOT.pierceReach, s('pierce'), 1, every));
@@ -127,7 +132,8 @@ export function checkClaim(g: Game, by: Unit, t: Unit | Building, amt: number, l
     // Two allowances: everything this attack can do in a use (all the bodies in a blast), and what it can do to this one target.
     const one = (isB && m.bld !== undefined ? m.bld : m.hit) * mul, k = burstOf(m) * TOL, now = g.time, tk = m.name + ':' + t.id;
     if (!take(all, m.name, one * m.n * k, one * m.n / m.every * TOL, now, amt) || !take(all, tk, one * m.one * k, one * m.one / m.every * TOL, now, amt)) { why = 'too fast'; continue; }
-    all.get(m.name)!.left -= amt; all.get(tk)!.left -= amt; return amt;
+    const pk = m.name + ':pool'; if (m.pool && !take(all, pk, m.pool * mul * TOL, (m.sus || 0) * mul * TOL, now, amt)) { why = 'over the heat or gland'; continue; }
+    all.get(m.name)!.left -= amt; all.get(tk)!.left -= amt; if (m.pool) all.get(pk)!.left -= amt; return amt;
   }
   return drop(why);
 }

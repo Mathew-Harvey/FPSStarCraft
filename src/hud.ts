@@ -11,7 +11,10 @@ import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
 import { cone, conePx } from './gunplay';
-import { viewKind } from './loot/play';
+import { KINDS, shownKey } from './sides/table';
+import { sideLine } from './sides/drive';
+import { sideCross } from './sides/show';
+import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -172,7 +175,7 @@ export class Hud {
     // The driven body's abilities: key, name, and what stops it now (energy or the wait).
     { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0);
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
-        return `<div class="${why ? 'off' : ''}"><span class="k">${keyName(a.hotkey)}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
+        return `<div class="${why ? 'off' : ''}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
     try { this.endCard(g); } catch (e) { console.warn('end card', e); }
     const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); { const ot = g.overtime(); this.set('clock', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` + (ot > 0 ? `<small>Overtime · buildings take +${Math.round(ot * 100)}%</small>` : ''), true); this.cls('clock', 'clock d out' + (ot > 0 ? ' ot' : '')); }
@@ -192,6 +195,7 @@ export class Hud {
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);
     if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${gt ? 'Chew' : vt ? 'Hum' : 'Drill'}${g.tool === 1 ? (gt ? ' · RMB snap' : vt ? ' · RMB sharp note' : ' · RMB kick') : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
+    else if (KINDS[me.kind] && !(heldItem(g)?.kind === 'gun')) { const L = sideLine(g); this.set('ammoN', L.n, true); this.cls('ammoN', 'n d out'); this.set('ammoL', L.l, true); }
     else if (gt) { this.set('ammoN', g.chargeT > 0 ? '<small>Charging</small>' : g.vWind > 0 ? '<small>...</small>' : g.fireCd > 0 && me.kind !== 'blister' ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'snapper' ? 'Bite · <span class="k">RMB</span> Pounce ' : me.kind === 'quillback' ? 'Quill · <span class="k">RMB</span> Quill fan ' : me.kind === 'mulcher' ? 'Tusk sweep · <span class="k">RMB</span> Charge ' : 'Click to burst. You will need a new body after') + (me.kind === 'blister' ? '' : g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else if (vt) { this.set('ammoN', g.vWind > 0 ? '<small>Winding</small>' : g.fireCd > 0 ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'cantor' ? `Chorus Blades${g.combo ? ' · <b style="color:var(--yel)">Crescendo ' + g.combo + '</b>' : ''} · <span class="k">RMB</span> Whirl ` : me.kind === 'lancer' ? 'Long Note · <span class="k">RMB</span> Held Note ' : 'Ground slam · <span class="k">RMB</span> Low Note ') + (g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else { const w = g.weapon()!; this.set('ammoN', g.reloadT > 0 ? '<small>Reloading</small>' : `${g.ammo}<small> / ${w.mag}</small>`, true); this.cls('ammoN', 'n d out' + (g.ammo <= w.mag / 4 && g.reloadT <= 0 ? ' low' : '')); this.set('ammoL', foundLabel(g) || (me.kind === 'longshot' ? `Long Rifle · <span class="k">RMB</span> Scope` : me.kind === 'patch' ? `Rivet Pistol · shoot friends to mend · <span class="k">C</span> Patch-up ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'gantry' ? `Autocannon · <span class="k">RMB</span> Salvo ${g.salvoCd > 0 ? Math.ceil(g.salvoCd) + 's' : 'ready'} · <span class="k">C</span> Stomp ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'breacher' ? `Scattergun · <span class="k">RMB</span> Shield${g.brace ? ' up · click to bash' : ''}${g.payback > .3 ? ' · <b style="color:var(--yel)">Payback ' + Math.round(g.payback * 80) + '%</b>' : ''}` : `Rifle · <span class="k">C</span> Grenade ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}`), true); }
@@ -199,8 +203,11 @@ export class Hud {
     // (src/gunplay.ts). Aimed through iron sights the sight is the mark: the lines only show once the spread opens wider than the sight's ring.
     { const c = cone(g), fov = (cam as THREE.PerspectiveCamera).fov || 68, want = c >= 0 ? conePx(c, fov, this.H) : 5.4 * (1 + g.bloom * .9 + (me.moving ? .12 : 0));
       this.crossG += (want - this.crossG) * .6; const px = this.crossG.toFixed(1), vk = viewKind(g), iron = (vk === 'linesman' || vk === 'patch') && g.ads > .6;
-      this.cls('cross', 'cross' + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : vk === 'longshot' && g.ads > .6 ? ' scope' : ''));
-      if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); } }
+      const sideOn = !!KINDS[me.kind] && !(heldItem(g)?.kind === 'gun') && !g.cmd.on;
+      this.cls('cross', 'cross' + (sideOn ? ' off' : '') + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : vk === 'longshot' && g.ads > .6 ? ' scope' : ''));
+      if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); }
+      // A driven Veyl or Gloam fighter has its own crosshair (src/sides/show.ts): its charge, heat or gland, chain and lock, drawn over the middle.
+      const sv = sideOn ? sideCross(g, fov, this.H) : ''; this.vis('scross', !!sv); if (sv && this.cache.get('scross') !== sv) { this.cache.set('scross', sv); this.$('scross').innerHTML = `<svg viewBox="-80 -80 160 160" width="160" height="160">${sv}</svg>`; } }
     const building = rig && g.tool === 2, blist = FACTION[me.team].builds; this.vis('build', building);
     if (building) this.set('buildRows', blist.map((k, i) => { const lock = !g.unlocked(k, me.team), miss = g.missing(k, me.team); return `<div class="${i === g.buildSel ? 'on' : ''}${lock ? ' lock' : cash < BLD[k].cost ? ' no' : ''}"><span>${BLD[k].name}<small>${lock ? (miss.length ? 'Needs ' + miss.map(n => BLD[n].name).join(' and ') : 'Not on this job') : BLD[k].blurb}</small></span><span>${lock ? 'locked' : BLD[k].cost + ' ore'}</span></div>`; }).join(''), true);
     this.vis('prompt', !!g.prompt && !building); if (g.prompt) this.set('prompt', g.prompt, true);

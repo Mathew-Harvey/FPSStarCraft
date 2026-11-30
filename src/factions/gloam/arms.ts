@@ -2,6 +2,8 @@
 // drive functions, before damage research, read from the same numbers so a change in numbers.ts moves both. Bodies with no attack of
 // their own (casters, Drifters, walking guards) have an empty row: their abilities are cast on the server and never report a hit.
 import { ARMS, type Move } from '../../net-arms';
+import { sideMoves } from '../../sides/arms';
+import { SIDE_KINDS } from '../../sides/table';
 import { G2 } from './numbers';
 import { DRIVE_WEAK as W } from '../../weak';
 // The spitters (roster.ts driveSpit) do DRIVE_WEAK times their spit on a weak point, so their rows are that many times the spit.
@@ -22,3 +24,7 @@ Object.assign(ARMS, {
   pup: [M('bite', 3.2, G2.pup.bite * 1.2, 6, G2.pup.cd)],
   smother: [], seeder: [], hooksail: [], drifter: [], lookoutsac: [], stingerwalk: [], puffwalk: [],
 } as Record<string, Move[]>);
+// Stage 5 (src/sides): the driven left and right mouse attacks of every fighter in src/sides/table.ts are checked by the rows sides/arms.ts
+// works out from the same numbers, and they replace the old click rows here. The abilities that only moved to another key keep their rows.
+const KEEP: Record<string, string[]> = { quillback: ['quill fan'], mulcher: ['charge'] };
+for (const k of SIDE_KINDS(2)) ARMS[k] = [...sideMoves(k), ...(ARMS[k] || []).filter(m => KEEP[k]?.includes(m.name))];

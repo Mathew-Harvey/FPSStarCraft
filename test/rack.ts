@@ -12,8 +12,9 @@ import { DIFFS, setMap, setSides, type Unit } from '../src/data';
 import { clearMatch } from '../src/core/sides';
 import * as T from '../src/terrain';
 import { makeItem, itemCode, type Item, type Family, type GradeId } from '../src/loot/items';
-import { lootOf, carryOf, lootBring, pickUp, OFFLINE_PID, memoryRack, LOOT, savedRack } from '../src/loot/play';
-import { emptyRack, addItem, pickBring, addCounts, merge, gunId, validate, checksum, seal, ACHIEVEMENTS, BASE_KEYS, type Rack } from '../src/loot/rack';
+import { lootOf, carryOf, lootBring, pickUp, OFFLINE_PID, memoryRack, LOOT, savedRack, familyWord } from '../src/loot/play';
+import { emptyRack, addItem, pickBring, addCounts, merge, gunId, validate, checksum, seal, bringFor, RACK, RACK_ALL, ACHIEVEMENTS, BASE_KEYS, type Rack } from '../src/loot/rack';
+import { drawRack, rackSide } from '../src/loot/front';
 import { MemoryStore, RackSave } from '../src/loot/save';
 import { ownAttackCard } from '../src/loot/show';
 import { rackCounts } from '../src/career';
@@ -38,6 +39,8 @@ function open(g: Game): [number, number] {
 const frame = (g: Game, press: string[] = []) => { if ((g as any).phase === 'card') (g as any).phase = 'play'; g.keys.clear(); for (const k of press) { g.pressed.add(k); g.keys.add(k); } g.mdx = g.mdy = 0; g.update(1 / 30); };
 const frames = (g: Game, n: number) => { for (let i = 0; i < n; i++) frame(g); };
 function find(family: Family, grade: GradeId): Item { for (let s = 1; s < 200000; s++) { const it = makeItem(itemCode({ family, grade, seed: s })); if (it.tricks.length === 0 || grade === 'fitted' || grade === 'prize' || grade === 'oneoff') return it; } throw new Error('none'); }
+const esc = (x: string) => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const itemName = (it: Item) => familyWord(it.family);
 const feedHas = (g: Game, word: string) => JSON.stringify((g as any).feedLog || (g as any).log || g.evq || []).includes(word);
 
 // ---------------------------------------------------------------- 1. bring two: in when the first barracks stands, and not before
@@ -76,7 +79,7 @@ const A = find('rifle', 'prize'), B = find('scatter', 'fitted'), C = find('pisto
 }
 // ---------------------------------------------------------------- 3. a Tuning's card compares against the body's own attack
 {
-  const t = (() => { for (let s = 1; s < 5000; s++) { const it = makeItem(itemCode({ family: 'edge', grade: 'prize', seed: s })); if (it.kind !== 'gun' && it.dmgMul > 1.05) return it; } throw new Error('none'); })();
+  const t = (() => { for (let s = 1; s < 5000; s++) { const it = makeItem(itemCode({ family: 'edge', grade: 'prize', seed: s })); if (it.kind !== 'gun' && it.dmgK > 1.05) return it; } throw new Error('none'); })();
   const card = ownAttackCard('cantor', t, null)!, hit = card?.stats.find(s => s.key === 'dmg');
   check(!!card && /Cantor's blade, bare/.test(card.label) && !!hit && hit.delta > 0, `a Tuning drop on a Cantor compares with "${card?.label}": hit ${hit?.value} (${hit?.deltaText})`);
   check(ownAttackCard('linesman', t, null) === null, 'and a body that cannot hold it gets the plain card');
@@ -115,6 +118,58 @@ const A = find('rifle', 'prize'), B = find('scatter', 'fitted'), C = find('pisto
   for (const k of Object.keys(KB.fp)) delete KB.fp[k]; loadKeys({ KeyG: 'Digit4' }, {}, 'name', 2);
   check(fk(LOOT_KEYS.rack) === 'KeyL' && fk('KeyG') === 'Digit4', 'an old save that had put something else on 4 keeps the rack on L');
   for (const k of Object.keys(KB.fp)) delete KB.fp[k];
+}
+// ---------------------------------------------------------------- 6b. a part of the rack per side: a Veyl body racks a Tuning at the Brood Pit, a Gloam
+// body a Graft at the Mother Cap; it saves, shows on that side's switch of the menu's Rack tab, and comes into the next match of that side only
+{
+  const store = new MemoryStore(); let save = new RackSave({ store, delay: 1e9 }); await save.load();
+  const ib = find('rifle', 'fitted'); save.change(r => addItem(r, { code: ib.code, id: 'iron1', at: 1 }, 1)); save.change(r => pickBring(r, ['iron1'], 2, 0));
+  const put = (home: number, kind: string, bld: string, family: Family) => {
+    clearMatch(); setMap(0); const [H] = setSides(home, 0); const g = new Game(noPipe(), noHud, DIFFS[1], 0, null, null, true);
+    g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; (g as any).introT = 0; for (const u of g.units) u.pilot = 0; g.human = g.human.map((_, t) => t === H); g.lootSeed = 99;
+    const [x, z] = open(g), me = g.spawn(kind as any, H, x, z); g.possess(me, true); (g as any).safeT = 1e9;
+    const it = find(family, 'prize'), L = lootOf(g), c = carryOf(L, OFFLINE_PID); c.slots = [it.code, 0]; c.drawn = 0;
+    const bk = g.addBuilding(bld as any, H, Math.round(x), Math.round(z + 12), true); me.pos.set(bk.pos.x + bk.hx + 2, 0, bk.pos.z); frames(g, 2);
+    L.rack = savedRack(save, true); frame(g, [LOOT_KEYS.rack]); L.rackSel = 0; frame(g, ['KeyE']);
+    return { it, note: L.note, g };
+  };
+  const v = put(1, 'cantor', 'broodpit', 'edge'), gl = put(2, 'snapper', 'mothercap', 'fang');
+  const has = (code: number) => save.rack.items.some(i => i.code === code);
+  check(has(v.it.code), `a Veyl Cantor racks a Tuning at the Brood Pit ("${v.note}")`);
+  check(has(gl.it.code), `a Gloam Snapper racks a Graft at the Mother Cap ("${gl.note}")`);
+  await save.flush(); const again = new RackSave({ store, delay: 1e9 }); const back = await again.load();
+  check(back.items.length === 3 && back.v === RACK.v, `the rack saves and loads with all three (${back.items.length}, format ${back.v})`);
+  const tid = back.items.find(i => i.code === v.it.code)!.id, gid = back.items.find(i => i.code === gl.it.code)!.id;
+  save = again; save.change(r => pickBring(r, [tid], 3, 1)); save.change(r => pickBring(r, [gid], 4, 2));
+  check(bringFor(save.rack, 0).map(i => i.id).join() === 'iron1' && bringFor(save.rack, 1)[0]?.id === tid && bringFor(save.rack, 2)[0]?.id === gid, 'marks are kept per side: marking a Tuning and a Graft leaves the Ironhold mark as it was');
+  // the menu's Rack tab, on each side's switch
+  const host = { innerHTML: '' } as unknown as HTMLElement, src = [{ id: 'local' as const, name: 'here', rack: () => save.rack, change: (fn: any) => { const r = save.change(fn); return { ok: r.ok }; }, canScrap: true, note: () => '' }];
+  const shown = (sd: number) => { rackSide(sd); drawRack(host, src); return host.innerHTML; };
+  const vh = shown(1), gh = shown(2), ih = shown(0);
+  check(vh.includes(esc(itemName(v.it))) && !vh.includes(esc(itemName(gl.it))) && /Veyl Tunings: 1 \/ 24/.test(vh), 'the menu Rack tab\'s Veyl switch shows the Tuning (and not the Graft), 1 of 24');
+  check(gh.includes(esc(itemName(gl.it))) && /Gloam Grafts: 1 \/ 24/.test(gh) && /Ironhold guns: 1 \/ 24/.test(ih), 'its Gloam switch shows the Graft; its Ironhold switch the gun');
+  // the next match of each side brings that side's marks only
+  const next = (home: number, bld: string) => { clearMatch(); setMap(0); const [H] = setSides(home, 0); const g = new Game(noPipe(), noHud, DIFFS[1], 0, null, null, true);
+    g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; (g as any).introT = 0; for (const u of g.units) u.pilot = 0; g.human = g.human.map((_, t) => t === H); g.lootSeed = 99;
+    const [x, z] = open(g), me = g.spawn((home === 1 ? 'cantor' : home === 2 ? 'snapper' : 'linesman') as any, H, x, z); g.possess(me, true); (g as any).safeT = 1e9;
+    lootBring(g, OFFLINE_PID, save.rack.bring.map(id => save.rack.items.find(i => i.id === id)!).map(i => ({ id: i.id, code: i.code })));
+    g.addBuilding(bld as any, H, Math.round(x + 30), Math.round(z), true); frames(g, 3); return carryOf(lootOf(g), OFFLINE_PID); };
+  const cv = next(1, 'broodpit'), cg = next(2, 'mothercap'), ci = next(0, 'bunkhouse');
+  check(cv.slots[0] === v.it.code && !cv.slots[1], 'a Veyl match brings the marked Tuning in at the Brood Pit, and nothing of the other sides');
+  check(cg.slots[0] === gl.it.code && !cg.slots[1], 'a Gloam match brings the marked Graft in at the Mother Cap');
+  check(ci.slots[0] === ib.code && !ci.slots[1], 'an Ironhold match brings the marked gun');
+  // 24 places a side, 72 in all, two marks a side
+  let r = emptyRack(1); const fams: Family[][] = [['rifle', 'scatter', 'long', 'pistol'], ['edge', 'reed', 'bow', 'chime', 'pipe'], ['fang', 'tusk', 'quill', 'gland', 'sac']];
+  for (let sd = 0; sd < 3; sd++) for (let i = 0; i < RACK.cap; i++) r = (addItem(r, { code: makeItem(itemCode({ family: fams[sd][i % fams[sd].length], grade: 'tuned', seed: 300 + i })).code, id: `s${sd}-${i}`, at: 2 }) as any).rack;
+  const full = addItem(r, { code: makeItem(itemCode({ family: 'bow', grade: 'tuned', seed: 999 })).code, id: 'over', at: 3 });
+  check(r.items.length === RACK_ALL && RACK_ALL === 72 && !full.ok && (full as any).why === 'rack full', `24 places a side, ${r.items.length} in all; a 25th Tuning is refused (${(full as any).why})`);
+  const three = pickBring(r, ['s1-0', 's1-1', 's1-2'], 4, 1), six = pickBring(r, ['s0-0', 's0-1', 's1-0', 's1-1', 's2-0', 's2-1'], 4);
+  check(!three.ok && six.ok && six.rack.bring.length === 6, 'two marks a side: three Tunings refused, two of each side taken');
+  check(validate(JSON.stringify(r)).ok && validate(JSON.stringify({ ...r, items: [...r.items, { code: makeItem(itemCode({ family: 'sac', grade: 'tuned', seed: 5 })).code, id: 'x', at: 1 }] })).notes.includes('over capacity'), 'a full rack of 72 reads back as good; one more Graft reads as over capacity');
+  // an old save (format 1, 24 places in all) loads cleanly as format 2
+  const old: any = { v: 1, t: 9, items: [{ code: ib.code, id: 'o1', at: 1 }, { code: v.it.code, id: 'o2', at: 2 }], bring: ['o1', 'o2'], counts: emptyRack().counts, ach: [] }; old.sum = checksum(old);
+  const st2 = new MemoryStore(); await st2.write('rack', JSON.stringify(old)); const s2 = new RackSave({ store: st2, delay: 1e9 }); const m = await s2.load(), chk = validate(JSON.stringify(old));
+  check(chk.ok && chk.sumOk && chk.from === 1 && m.v === 2 && m.items.length === 2 && m.bring.join() === 'o1,o2' && !s2.readOnly && !s2.notes.length, `an old format 1 save loads cleanly as format ${m.v}: both kept, its two marks kept (one Ironhold, one Veyl), no notes`);
 }
 // ---------------------------------------------------------------- 7. rule 1
 {

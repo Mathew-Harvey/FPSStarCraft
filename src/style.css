@@ -163,6 +163,9 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .cross.ring::before{left:calc(-1 * max(10px, var(--g)) - 4px);top:calc(-1 * max(10px, var(--g)) - 4px);width:calc(2 * max(10px, var(--g)) + 8px);height:calc(2 * max(10px, var(--g)) + 8px);border-radius:50%;background:none;border:4px solid #fff;outline:2px solid var(--ink);clip-path:none}
 .cross.ring::after{left:-3px;top:-3px;width:6px;height:6px;clip-path:none}
 /* aimed through iron sights: the sight is the mark; the lines come back, thinner, only when the spread is wider than the sight */
+.cross.off::before,.cross.off::after{display:none}
+/* A driven Veyl or Gloam fighter's own crosshair (src/sides/show.ts sideCross), centred where the plain one sits. */
+.scross{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;pointer-events:none}.scross svg{display:block;overflow:visible}
 .cross.sight::before,.cross.sight::after{display:none}.cross.sight.wide::before,.cross.sight.wide::after{display:block;opacity:.55}
 .build .rows small{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
 .build .rows div.on small{color:#5b430a}
@@ -710,6 +713,7 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 #pRack[hidden]{display:none}
 .lootrack.rackscr{position:relative;left:auto;top:auto;transform:none;width:auto;max-width:1180px}
 .lootrack.rackscr .rh{flex-wrap:wrap}.lootrack.rackscr .rh .rk-src{margin-left:auto}
+.lootrack.rackscr .rh .rk-side{margin-left:auto}.lootrack.rackscr .rh .rk-side+.rk-src{margin-left:8px}.lootrack.rackscr .rh .rk-side small{opacity:.7;margin-left:2px}
 .lootrack.rackscr .rd{width:360px;flex:none}
 .lootrack .rc small em{font-style:normal;background:var(--yel);color:var(--ink);padding:0 4px;letter-spacing:.06em}
 .lootrack .rc.tagged{box-shadow:3px 3px 0 var(--ink),inset 0 -4px 0 var(--yel)}

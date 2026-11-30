@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { FileStore } from '../src/loot/filestore';
 import { MemoryStore, RackSave, type Store } from '../src/loot/save';
-import { validate, RACK, type Rack } from '../src/loot/rack';
+import { validate, RACK_ALL, type Rack } from '../src/loot/rack';
 import { isValidCode } from '../src/loot/items';
 
 const hash = (k: string) => createHash('sha256').update('ore-else-rack:' + k).digest('hex').slice(0, 32);
@@ -20,7 +20,7 @@ const low = (n: string) => n.toLowerCase();
 export function importWhy(input: unknown): string {
   let raw: any = input; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return 'not a rack'; } }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return 'not a rack';
-  if (raw.items.length > RACK.cap) return `more than ${RACK.cap} guns`;
+  if (raw.items.length > RACK_ALL) return `more than ${RACK_ALL} guns`;   // and no more than RACK.cap a side: validate says 'over capacity'
   if (!raw.items.every((x: any) => x && isValidCode(x.code))) return 'a gun with an invalid code';
   const c = validate(raw); if (c.readOnly) return 'from a newer game'; if (!c.sumOk) return 'checksum does not match'; if (!c.ok) return c.notes.join('; ') || 'damaged';
   return '';

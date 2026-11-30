@@ -69,6 +69,9 @@ import { hitBody } from './weak';
 import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
 import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
 import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
+import { sideDrive, resetSide } from './sides/drive';
+import { sideView, sideFrame } from './sides/show';
+import { KINDS, STYLE, MOVED } from './sides/table';
 import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
 import { driveFound } from './loot/fire';
 import { lootInput, rackHint } from './loot/input';
@@ -666,7 +669,7 @@ export class Game {
     if (!u.alive || (u === this.me && !force)) return; if (!force && this.jumpCd > 0) { sfx.deny(); return; }
     if (this.net) { if (u.pilot && u.pilot !== this.net.id) { sfx.deny(); this.feed('Signal', `${this.names[u.pilot] || 'Someone'} is already in that body.`, 'al'); return; } this.net.cmd('bd', u.id); u.pilot = this.net.id; this.possT = this.time; if (this.me && this.me !== u) this.me.pilot = 0; }
     const old = this.me; if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
-    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this);
+    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this); resetSide(this);
     this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0; if (this.loot) lootPossess(this);
     if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle';
     // Ore a worker is carrying stays in its pack until it is walked to a base. Banking it on the jump let a player drill a pack full, hop out and
@@ -769,7 +772,9 @@ export class Game {
     const me = this.me!, K = this.keys, gun = heldGun(this), found = this.loot ? heldItem(this) : null;
     // A job that locks weapons: the trigger, the grenade or ability key and the ability wheel do nothing. Walking and dashing still work.
     if (this.story?.noFire && !isWorker(me.kind)) { if (this.lmb && P.has('Mouse0')) this.feed(fac(this.myTeam) ? FACTION[this.myTeam].voice : 'Quartermaster', 'Weapons are locked for this job. Walk.', 'al'); this.lmb = false; P.delete('Mouse0'); P.delete('KeyC'); K.delete('KeyC'); }
-    const aiming = !!gun && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
+    // a driven Veyl or Gloam fighter whose right mouse focuses or braces (src/sides/table.ts) aims like a gun; one whose right mouse lunges or pounces does not
+    const arm = !isWorker(me.kind) && !(found && found.kind === 'gun') && KINDS[me.kind] ? STYLE[KINDS[me.kind].style] : null;
+    const aiming = (!!gun || (!!arm && (arm.rmb === 'focus' || arm.rmb === 'brace'))) && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
     adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
     const sens = .0023 * this.sens * (1 - this.ads * (unitRule(found ? viewKind(this) : me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
     { const p0 = this.pitch, y0 = this.yaw; this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens)); aimInput(this, this.pitch - p0, this.yaw - y0); }
@@ -806,6 +811,12 @@ export class Game {
     if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} · <b>${Math.ceil(q.hp / q.maxHp * 100)}%</b>`; }
     if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look);
     else if (found && found.kind === 'gun') driveFound(this, dt, P, eye, dir, look, found);
+    else if (arm) {
+      // the Veyl or Gloam weapon (src/sides/drive.ts), then the kind's own drive for its other keys, with the mouse buttons kept from it
+      const P2 = sideDrive(this, dt, P, eye, dir, look), l = this.lmb, r = this.rmb; this.lmb = false; if (arm.rmb !== 'charge') this.rmb = false;
+      try { (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P2, eye, dir, look, gun || null); } finally { this.lmb = l; this.rmb = r; }
+      const mv = MOVED[me.kind]; if (mv && this.prompt) this.prompt = this.prompt.replace(mv.from === 'Mouse2' ? '<b>Right click</b>' : '<b>R</b>', `<b>${mv.label}</b>`);
+    }
     else { const before = this.fireCd; (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null); if (found) lootRate(this, before); }
   }
   /** Does this building train anything or sell research? */
@@ -1268,8 +1279,10 @@ export class Game {
         const pose = vmPose(this);   // rest and aimed poses, bob, sway and the springs (src/gunplay.ts)
         const gun = heldGun(this), rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0, found = this.loot ? heldItem(this) : null;
         if (found && found.kind === 'gun') foundView(this, pose, rl, found); else (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
+        if (KINDS[me.kind] && !(found && found.kind === 'gun')) sideView(this, dt);   // the Veyl and Gloam weapon's own motion and glow (src/sides/show.ts)
       }
     }
+    sideFrame(this, dt);   // thrown globs in the air and the brace's arc guide (src/sides/show.ts), for show
     if (this.loot) lootShow(this, dt);   // drops on the ground, the pick-up card, the slots and the rack panel (src/loot/show.ts)
     // The zoom: the camera is carried from the body's eyes up to the view from above, and what the crew cannot see is hidden on the way.
     const C = this.cmd, up = (!!me || C.caster) && (C.z > 0 || C.zt > 0), above = up && C.z >= ZOOM.lift * .5; let span = 110;

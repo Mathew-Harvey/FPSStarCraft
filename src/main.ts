@@ -15,7 +15,8 @@ import { GLOAM_BUILDINGS, bloomPatch } from './factions/gloam/look/art';
 import { Game } from './game';
 import { Hud } from './hud';
 import { initAudio, setVolume, setMusic, audioSeat, hush, soundsReady, sfx } from './audio';
-import { wheelGuns, savedRack, serverRack, lootBring, setRackHook, OFFLINE_PID } from './loot/play';
+import { wheelGuns, savedRack, serverRack, lootBring, setRackHook, OFFLINE_PID, lootOf, carryOf } from './loot/play';
+import { itemCode } from './loot/items';
 import { pickStore, RackSave, BrowserStore } from './loot/save';
 import { addCounts, addItem, takeOff, scrap as scrapRack, gunId, ACHIEVEMENTS } from './loot/rack';
 import { drawRack, rackClick, bringStrip, type RackSource } from './loot/front';
@@ -30,6 +31,7 @@ import { watchInit, watchFrame } from './watch';
 import { treeHtml, treeTabs } from './tree';
 import { TEAM_LAYOUTS } from './teammaps';
 import { isFriend, planTeams, type TeamPlan } from './core/sides';
+import { MOVED } from './sides/table';
 import { defineBuildings, unitRule, bldRule } from './core/registry';
 import { defineAbilities, abilitiesOf, useAbility } from './core/ability';
 import { artGate, artSoon } from './artgate';
@@ -386,7 +388,7 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /Rack at the|Close the rack/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
     if (rackOpen) { tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); if (hit(13)) g.pressed.add('ArrowDown'); if (hit(2)) { g.pressed.delete('KeyR'); g.pressed.add('Backspace'); } if (hit(1)) { g.pressed.delete('KeyC'); g.pressed.add('KeyL'); } }
     else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'Digit4'); }
-    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
+    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); else if (hit(12) && g.me && MOVED[g.me.kind]?.to === 'KeyT') g.pressed.add('KeyT'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
     if (hit(9)) pause();
   } else if (game.phase === 'paused' && hit(9)) resume(true);
   for (let i = 0; i < p.buttons.length; i++) was[i] = down(i);
@@ -731,7 +733,7 @@ function showRack() { if (rackTab) drawRack($('pRack'), rackSources()); }
 $('pRack').addEventListener('click', e => { if (rackClick(e.target as HTMLElement, rackSources())) { showRack(); showBring(); } });
 /** The "bringing" strips: on the skirmish card, the campaign brief and the lobby (the server's copy there, with what the lobby allows). */
 function showBring() {
-  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local); $('bBring').innerHTML = bringStrip(local);
+  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local, '', sideI);   // a skirmish brings the marks of the side picked $('bBring').innerHTML = bringStrip(local);
   const l = net?.lobby as any, vs = l && l.players && (l.players as { team: number }[]).some(p => p.team >= 0 && p.team !== l.players.find((q: any) => q.team >= 0)?.team);
   $('mBring').innerHTML = !l || !l.code ? '' : bringStrip(net?.rack as any ?? null, l.ranked ? 'Ranked: no racked guns come in.' : vs && !l.guns ? 'Versus with Brought guns off: none come in.' : net?.rack ? '' : 'The server keeps no rack for your name yet.');
   { const n = rackSave?.rack.items.length ?? 0, b = rackSave?.rack.bring.length ?? 0; const e = $('plRack'); if (e) e.textContent = n ? `${n} racked, bringing ${b}` : 'Your guns, and the two you bring'; }
@@ -773,5 +775,5 @@ function frame(now: number) {
   if (fast > 900 && quality < 1) { quality = Math.min(1, quality / .85); fast = 0; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; resize(); }
   requestAnimationFrame(frame);
 }
-(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
+(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
 requestAnimationFrame(frame);

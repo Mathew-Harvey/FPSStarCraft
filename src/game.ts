@@ -409,9 +409,9 @@ export class Game {
   tracer(a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material = tracerMat, w = .07) {
     if (this.evq) { this.evq.push(['tr', r1(a.x), r1(a.y), r1(a.z), r1(b.x), r1(b.y), r1(b.z), mat === tracerMat ? 0 : 1, w]); return; }
     if (this.net && !this.applying) this.net.cmd('tr', r1(a.x), r1(a.y), r1(a.z), r1(b.x), r1(b.y), r1(b.z), mat === tracerMat ? 0 : 1, w);
+    // a short warm light on the gun and the ground round it (the renderer's lamp list, no real light), then the streak itself (src/shotfx.ts)
     flashLamp(a.x, a.y, a.z, 7 + w * 26, mat === tracerMat ? MUZZLE : mat === beamMat ? TEAL : ROSE, .11);
-    const tr = this.tracers.find(t => t.t <= 0); if (!tr) return; const d = TMP.copy(b).sub(a), len = d.length(); if (len < .1) return;
-    tr.m.material = mat; tr.m.scale.set(w * 1.7, len, w * 1.7); tr.m.position.copy(a).addScaledVector(d, .5); tr.m.quaternion.setFromUnitVectors(UP, d.normalize()); tr.m.visible = true; tr.t = mat === tracerMat ? .06 : .16;
+    this.fx.shot.tracer(a, b, mat, w);
   }
   puff(p: THREE.Vector3, n: number, size: number, mat: THREE.Material = M.dust, up = 1.2, spread = 1, life = 1) {
     if (this.evq) return;
@@ -517,7 +517,7 @@ export class Game {
     u.ring.visible = false; if (u.rig.flash) u.rig.flash.visible = false; this.bodyLayer(u, false);
     R(-1, 1); R(-1, 1);   // two draws the old fall used: kept so the match's seeded random numbers run exactly as before
     this.fx.kill(u, from);
-    if (u.team !== this.myTeam && from === this.me && this.me) { sfx.kill(); this.hud.hitmark(false, true); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
+    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); sfx.kill(weak); this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
     if (away) { const kk = from ? from.kind : 'other'; this.stats.lostToV[kk] = (this.stats.lostToV[kk] || 0) + 1; }
     if (away) { this.stats.kills++; if (unitRule(u.kind).downed?.(this, u, v)) { /* the kind said its own line */ } else if (from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); if (this.eco && u !== this.me && isFighter(u) && Math.random() < .3) this.dir.bark(u, 'down'); }
     else { this.stats.lost++; { const kk = from ? from.kind : 'other'; this.stats.lostTo[kk] = (this.stats.lostTo[kk] || 0) + 1; } if (u !== this.me && isFighter(u) && Math.random() < .35) this.dir.bark(u, 'down'); if (this.eco && from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); }
@@ -1018,7 +1018,7 @@ export class Game {
     this.fx.surface(end, d, !hit ? 'dirt' : hit.ore ? 'rock' : hit.b ? this.surfOf(hit.b) : 'metal');
   }
   /** What a bullet finds when it lands on a building or a piece of scenery. */
-  surfOf(x: Building | Prop): Surface { if ('ranges' in x) { const k = (x.owner || x).kind; return k === 'metal' || k === 'barrel' ? 'metal' : k === 'crystal' || k === 'veyl' ? 'crystal' : k === 'plant' ? 'plant' : 'rock'; } const f = fac(x.team); return f === 2 ? 'flesh' : f === 1 ? 'crystal' : 'metal'; }
+  surfOf(x: Building | Prop): Surface { if ('ranges' in x) { const k = (x.owner || x).kind; const nm = (x.owner || x).name; if (nm === 'Seep pool') return 'ooze'; if (/Crate|Fence|stake|sign|marker/.test(nm)) return 'wood'; return k === 'metal' || k === 'barrel' ? 'metal' : k === 'crystal' || k === 'veyl' ? 'crystal' : k === 'plant' ? 'plant' : 'rock'; } const f = fac(x.team); return f === 2 ? 'flesh' : f === 1 ? 'crystal' : 'metal'; }
   shoot(pos: THREE.Vector3, vel: THREE.Vector3, team: number, dmg: number, nade: boolean, from: Unit | null, ghost = 0) {
     const pk = () => [r1(pos.x), r1(pos.y), r1(pos.z), r1(vel.x), r1(vel.y), r1(vel.z), team, nade ? 1 : 0];
     if (this.evq && !ghost) this.evq.push(['pj', ...pk(), 1]); else if (this.net && !this.applying) this.net.cmd('pj', ...pk());

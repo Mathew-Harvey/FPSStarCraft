@@ -450,10 +450,14 @@ export function vmDrill() {
   return setLayer(g, L_VM) as THREE.Group;
 }
 const FLASH_INK = new THREE.MeshBasicMaterial({ color: 0x0d0c13, side: THREE.DoubleSide }), FLASH_MID = new THREE.MeshBasicMaterial({ color: 0xffa62e, side: THREE.DoubleSide });
-function vmFlash(g: THREE.Object3D, p: P3, s: number) { const flash = grp('flash', g, p);
+function vmFlash(g: THREE.Object3D, p: P3, s: number, kind?: 'rifle' | 'scatter' | 'long' | 'pistol' | 'cannon') { const flash = grp('flash', g, p);
   // an inked star facing you, as a comic draws a shot: black behind, orange, then a white-hot middle, with one long spike down the barrel
   mk(G.burst, FLASH_INK, [0, 0, -.012 * s], [.66 * s, .66 * s, 1], 0, flash); mk(G.burst, FLASH_MID, [0, 0, 0], [.54 * s, .54 * s, 1], 0, flash); mk(G.burst, M.flash, [0, 0, .012 * s], [.32 * s, .32 * s, 1], [0, 0, .5], flash);
-  mk(G.cone4, M.flash, [0, 0, -.22 * s], [.1 * s, .46 * s, .1 * s], [-Math.PI / 2, 0, 0], flash); flash.visible = false; return flash; }
+  mk(G.cone4, M.flash, [0, 0, -.22 * s], [.1 * s, .46 * s, .1 * s], [-Math.PI / 2, 0, 0], flash);
+  // The guns draw a smaller flash in the game: one of four inked shapes a shot, a third of this size, so it never hides what is being shot
+  // at. They are built the first time the flash is drawn (src/shotfx.ts flashes), so making a view model makes the same meshes as ever.
+  if (kind) Object.assign(flash.userData, { kind, s, mats: [FLASH_INK, FLASH_MID, M.flash] });
+  flash.visible = false; return flash; }
 export function vmRifle() {
   const g = new THREE.Group();
   put(rbox(.1, .155, .5, .03), M.gunm, g, [0, 0, .05]); put(rbox(.125, .125, .3, .035), M.pY, g, [0, .005, -.26]);
@@ -471,7 +475,7 @@ export function vmRifle() {
   put(rbox(.06, .016, .026, .005), M.pS, g, [0, .108, .14]); put(ring(.03, .003), M.nD, g, [0, .15, .14]); put(rbox(.035, .03, .03, .008), M.pS, g, [0, .085, -.44]);
   put(rbox(.012, .06, .22, .004), M.haz, g, [.052, 0, .02]); put(tube([[.055, -.03, .16], [.075, -.06, 0], [.066, -.02, -.14]], .012, 6), M.rib, g);
   vmArm(g, [-.01, -.15, .2], [.14, -.36, .66], M.fab, M.leaB); vmArm(g, [-.04, -.1, -.26], [-.34, -.34, .1], M.fab, M.leaB);
-  const flash = vmFlash(g, [0, .02, -.95], 1);
+  const flash = vmFlash(g, [0, .02, -.95], 1, 'rifle');
   bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.27, -.24, -.5, .02, .08, 0]; g.userData.ads = [0, -.15, -.33, 0, 0, 0];
   return g;
 }
@@ -485,7 +489,7 @@ export function vmScatter() {
   put(rbox(.08, .2, .1, .03), M.lea, g, [0, -.14, .22], [-.3, 0, 0]); put(rbox(.1, .15, .3, .04), M.fabT, g, [0, -.02, .42]); put(rbox(.012, .08, .3, .004), M.haz, g, [.07, 0, .05]);
   for (let i = 0; i < 3; i++) put(can(.022, .07), M.tank, g, [-.075, .02, .0 + i * .06], [0, 0, 0]);
   vmArm(g, [-.01, -.15, .22], [.14, -.36, .66], M.fab, M.leaB, M.bD); vmArm(pump, [-.02, -.05, 0], [-.34, -.3, .4], M.fab, M.leaB, M.bD);
-  const flash = vmFlash(g, [0, .03, -1.0], 1.7);
+  const flash = vmFlash(g, [0, .03, -1.0], 1.7, 'scatter');
   bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = pump; g.userData.rest = [.25, -.25, -.5, .02, .1, 0]; g.userData.ads = [0, -.1, -.34, 0, 0, 0];
   return g;
 }
@@ -500,7 +504,7 @@ export function vmLong() {
   put(rbox(.07, .2, .1, .03), M.lea, g, [0, -.13, .22], [-.3, 0, 0]); put(rbox(.08, .16, .3, .035), M.lea, g, [0, -.02, .46]); put(rbox(.012, .05, .2, .004), M.haz, g, [.047, 0, -.12]);
   for (const sx of [-1, 1]) put(tube([[sx * .02, -.06, -.6], [sx * .06, -.2, -.66]], .012, 5), M.nD, g);
   vmArm(g, [-.01, -.15, .22], [.14, -.36, .66], M.fabG, M.leaB); vmArm(g, [-.04, -.09, -.34], [-.34, -.34, .1], M.fabG, M.leaB);
-  const flash = vmFlash(g, [0, .02, -1.42], 1.5);
+  const flash = vmFlash(g, [0, .02, -1.42], 1.5, 'long');
   bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.27, -.24, -.5, .02, .08, 0]; g.userData.ads = [0, -.3, -.2, 0, 0, 0];
   return g;
 }
@@ -515,7 +519,7 @@ export function vmPistol() {
   const mag = grp('mag', g, [0, -.12, .04]); put(rbox(.07, .2, .1, .028), M.lea, mag, 0, [-.2, 0, 0]);
   put(rbox(.006, .02, .014, .002), M.teal, g, [0, .108, -.16]); put(ring(.04, .009), M.nD, g, [0, -.06, -.03], [0, H2, 0]);
   vmArm(g, [0, -.14, .08], [.16, -.36, .6], M.fab, M.leaB, M.bW);
-  const flash = vmFlash(g, [0, .03, -.5], .7);
+  const flash = vmFlash(g, [0, .03, -.5], .7, 'pistol');
   bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.24, -.22, -.52, .02, .06, 0]; g.userData.ads = [0, -.12, -.4, 0, 0, 0];
   return g;
 }
@@ -542,7 +546,7 @@ export function vmCannon() {
   put(rbox(1.3, .1, .5, .03), M.pD, g, [0, -.17, -.3], [.25, 0, 0]); put(rbox(1.2, .05, .05, .015), M.haz, g, [0, -.1, -.52], [.25, 0, 0]);
   put(rbox(.3, .05, .2, .015), M.pY, g, [0, -.11, -.36], [.25, 0, 0]); put(rbox(.2, .02, .1, .006), M.visG, g, [0, -.085, -.38], [.25, 0, 0]);
   for (const sx of [-1, 1]) { put(can(.03, .04), M.tank, g, [sx * .24, -.1, -.34], [.25, 0, 0]); put(can(.022, .09), M.bS, g, [sx * .38, -.07, -.3], [.25, 0, sx * .2]); put(blob(.05, .05, .05), M.red, g, [sx * .39, -.025, -.29]); }
-  const flashL = vmFlash(g.getObjectByName('gunL')!, [0, .01, -1.2], 2.2), flash = vmFlash(g.getObjectByName('gunR')!, [0, .01, -1.2], 2.2);
+  const flashL = vmFlash(g.getObjectByName('gunL')!, [0, .01, -1.2], 2.2, 'cannon'), flash = vmFlash(g.getObjectByName('gunR')!, [0, .01, -1.2], 2.2, 'cannon');
   bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); setLayer(flashL, L_FX); g.userData.flash = flash; g.userData.flashL = flashL; g.userData.gunL = g.getObjectByName('gunL'); g.userData.gunR = g.getObjectByName('gunR'); g.userData.rest = [0, -.42, -.5, 0, 0, 0];
   return g;
 }

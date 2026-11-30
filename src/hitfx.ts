@@ -9,8 +9,9 @@ import * as THREE from 'three';
 import { V3, M, G, L_FX, toonMaterial } from './gfx';
 import { UNIT, Unit, Building, fac } from './data';
 import { unitRule } from './core/registry';
-import { sfx } from './audio';
+import { sfx, GUN } from './audio';
 import type { Game } from './game';
+import { ShotFx } from './shotfx';
 
 const rnd = Math.random, rr = (a: number, b: number) => a + rnd() * (b - a), sgn = () => rnd() < .5 ? -1 : 1;
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v, PI = Math.PI;
@@ -20,7 +21,11 @@ const smooth = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); 
 type Cls = 'man' | 'walker' | 'float' | 'bug';
 const clsOf = (u: Unit): Cls => fac(u.team) === 2 ? 'bug' : unitRule(u.kind).stance?.idleTick ? 'walker' : u.rig.legL ? 'man' : 'float';
 /** What a bullet has landed on. */
-export type Surface = 'dirt' | 'rock' | 'metal' | 'crystal' | 'flesh' | 'plant';
+export type Surface = 'dirt' | 'rock' | 'metal' | 'crystal' | 'flesh' | 'plant' | 'wood' | 'ooze';
+/** Impact dials: `range` scales how much an impact grows with distance, `column` the dust column's rise (m/s at 12 m and nearer). */
+/** Low health dials: below `at` of full health, `grey` of the colour goes (half at once, the rest as it falls), the heartbeat every `slow` to `fast` seconds. */
+export const LOW = { at: .3, grey: .3, slow: .95, fast: .55 };
+export const SURF = { range: 1, column: .55 };
 const BIG: Record<string, number> = { warden: .3, gantry: .28, mulcher: .4, breacher: .75 };
 
 // ---------------------------------------------------------------- flinch
@@ -50,12 +55,12 @@ interface Body {
 }
 interface Piece { o: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; t: number; life: number; r: number; hit: boolean; kind: number }
 
-const BOX = new THREE.Box3(), T1 = V3(), T2 = V3(), T3 = V3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), UPV = V3(0, 1, 0), FWD = V3(0, 0, 1), E1 = new THREE.Euler();
+const BOX = new THREE.Box3(), T1 = V3(), T2 = V3(), T3 = V3(), T4 = V3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), UPV = V3(0, 1, 0), FWD = V3(0, 0, 1), E1 = new THREE.Euler();
 
 // ---------------------------------------------------------------- shared looks
 const basic = (c: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-/** Spark colours: 0 hot yellow, 1 orange, 2 Veyl cyan, 3 Gloam acid, 4 red, 5 white, 6 pale dust, 7 thrown dirt. */
-const SPARK = [0xfff1a0, 0xffb23a, 0x8ff2ff, 0xd8ff6a, 0xff5a3a, 0xffffff, 0xf3cfa4, 0x9a5f3c].map(basic);
+/** Spark colours: 0 hot yellow, 1 orange, 2 Veyl cyan, 3 Gloam acid, 4 red, 5 white, 6 pale dust, 7 thrown dirt, 8 black oil, 9 ooze violet, 10 wood. */
+const SPARK = [0xfff1a0, 0xffb23a, 0x8ff2ff, 0xd8ff6a, 0xff5a3a, 0xffffff, 0xf3cfa4, 0x9a5f3c, 0x241a14, 0xb58cff, 0xd9a868].map(basic);
 const INKM = basic(0x0e0d14);
 /** A comic hit star: uneven points, the way a pen draws one. */
 const STAR = (() => { const s = new THREE.Shape(), n = 14, long = [1, .62, .9, .7, 1.05, .58, .84]; for (let i = 0; i < n; i++) { const a = i / n * PI * 2, r = i % 2 ? .3 + (i % 3) * .035 : long[(i / 2) | 0]; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ShapeGeometry(s); })();
@@ -89,8 +94,13 @@ export class HitFx {
   private sndT = 0; private fallT = 0;
   /** The player's own view when hit: a roll and a dip that settle in a fraction of a second. Aim is not touched. */
   private roll = 0; private vroll = 0; private nod = 0; private vnod = 0;
+  /** Bullet streaks, pass-by cracks, the player's own gun's brass and smoke, muzzle flash shapes and bullet holes (src/shotfx.ts). */
+  shot: ShotFx;
+  /** The heartbeat under low health: when the next beat is due. */
+  private beatT = 0;
 
   constructor(public g: Game) {
+    this.shot = new ShotFx(g, this);
     const s = g.scene; if (g.evq) return;
     for (let i = 0; i < 80; i++) { const m = new THREE.Mesh(G.box, SPARK[0]); m.layers.set(L_FX); m.visible = false; m.frustumCulled = false; s.add(m); this.sparks.push({ m, t: 0, life: 1, v: V3(), w: .02 }); }
     for (let i = 0; i < 10; i++) {
@@ -111,7 +121,7 @@ export class HitFx {
   }
   /** One tumbling chip from the game's pool. */
   bit(p: THREE.Vector3, size: number, mat: THREE.Material, vx: number, vy: number, vz: number, life = 1.1) {
-    const f = this.g.bits.find(x => x.t <= 0); if (!f) return; f.m.material = mat; f.m.position.copy(p); f.v.set(vx, vy, vz); const s = size * rr(.6, 1.3); f.m.scale.set(s, s * rr(.4, 1), s * rr(.6, 1.2)); f.m.rotation.set(rr(0, 6), rr(0, 6), 0); f.spin = rr(-14, 14); f.t = life * rr(.8, 1.3); f.m.visible = true;
+    const f = this.g.bits.find(x => x.t <= 0); if (!f) return null; f.m.material = mat; f.m.position.copy(p); f.v.set(vx, vy, vz); const s = size * rr(.6, 1.3); f.m.scale.set(s, s * rr(.4, 1), s * rr(.6, 1.2)); f.m.rotation.set(rr(0, 6), rr(0, 6), 0); f.spin = rr(-14, 14); f.t = life * rr(.8, 1.3); f.m.visible = true; return f;
   }
   /** A streak of light thrown from an impact. `dir` is where the spray goes, `cone` how wide. */
   spray(p: THREE.Vector3, dir: THREE.Vector3, n: number, col: number, speed = 7, cone = .7, w = .022) {
@@ -121,7 +131,7 @@ export class HitFx {
     }
   }
   star(p: THREE.Vector3, size: number, col: number, life = .1) {
-    const b = this.stars.find(x => x.t <= 0) || this.stars.reduce((a, c) => a.t < c.t ? a : c); b.g.position.copy(p); b.s = size * Math.max(1, this.g.cam.position.distanceTo(p) / 13) ** .75; b.t = b.life = life; b.rot = rr(0, 6); b.col.material = SPARK[col]; b.g.visible = true; b.g.scale.setScalar(.001);
+    const b = this.stars.find(x => x.t <= 0) || this.stars.reduce((a, c) => a.t < c.t ? a : c); b.g.position.copy(p); b.s = size * Math.max(1, this.g.cam.position.distanceTo(p) / 13) ** .92; b.t = b.life = life; b.rot = rr(0, 6); b.col.material = SPARK[col]; b.g.visible = true; b.g.scale.setScalar(.001);
   }
   ring(x: number, z: number, r: number, col: number, life = .4) {
     const b = this.rings.find(q => q.t <= 0) || this.rings.reduce((a, c) => a.t < c.t ? a : c); b.m.position.set(x, .09, z); b.r = r; b.t = b.life = life; b.mat.color.setHex(col); b.mat.opacity = 1; b.m.visible = true; b.m.scale.setScalar(.01);
@@ -141,6 +151,10 @@ export class HitFx {
   blastAt(p: THREE.Vector3, radius: number) { this.blastX = p.x; this.blastZ = p.z; this.blastR = radius; this.blastT = this.g.time; }
   /** The player's bullet: where it landed and the way it was travelling. */
   aim(end: THREE.Vector3, d: THREE.Vector3) { this.aimP.copy(end); this.aimD.copy(d); this.aimT = this.g.time; }
+  /** A small jolt of the player's view (a round cracking past close by): `roll` and `nod` are spring kicks, as a hit gives. */
+  nudge(roll: number, nod: number) { if (this.off()) return; this.vroll += clamp(roll, -2, 2); this.vnod += clamp(nod, -1.5, 1.5); }
+  /** True when the last hit on this body, a moment ago, was on its weak point. Read when it dies, for the kill's mark and line. */
+  lastCrit(u: Unit) { const st = this.fl.get(u); return !!st && this.g.time - st.t < .25 && st.crit; }
 
   // ------------------------------------------------------------ a hit on a body
   /** Called for every hit that lands on a unit. `amt` is the damage as it was dealt. */
@@ -174,17 +188,26 @@ export class HitFx {
     if (mine && this.aimT === g.time) { p.copy(this.aimP); T2.copy(this.aimD); }
     else { T2.set(dx, 0, dz); p.set(u.pos.x - dx * def.rad * .75 + rr(-.12, .12), crit ? def.headY : def.bodyY * rr(.75, 1.25), u.pos.z - dz * def.rad * .75 + rr(-.12, .12)); }
     if (blast) return;   // the blast draws its own fire
-    const n = (quick ? .35 : 1) * (cd > 55 ? .5 : 1) * (mine ? 1 : .7), back = T3.copy(T2).multiplyScalar(-1), sz = (crit ? .46 : heavy ? .38 : .27) * (mine ? 1 : .8);
+    // Sized for range: past 15 m the spray throws further and the pop star grows, so a hit on a far body still reads at a glance.
+    const rs = Math.max(1, cd / 15) ** .6, n = (quick ? .4 : 1) * (cd > 70 ? .6 : 1) * (mine ? 1 : .7), back = T3.copy(T2).multiplyScalar(-1), sz = (crit ? .52 : heavy ? .4 : .3) * (mine ? 1 : .8), sp = rs * (crit ? 1.25 : 1);
     if (cls === 'float') {
-      if (shielded) { if (!quick) this.star(p, sz, 2); this.spray(p, back, Math.ceil(4 * n), 2, 6, 1, .02); }
-      else { if (!quick) this.star(p, sz, crit ? 5 : 2, crit ? .13 : .1); this.spray(p, back, Math.ceil(5 * n), 2, 7, .8); this.spray(p, T2, Math.ceil(2 * n), 5, 5, .5); this.bit(p, .07, M.crys, dx * 2 + rr(-2, 2), rr(2, 4.5), dz * 2 + rr(-2, 2)); if (heavy || crit) { this.bit(p, .1, M.crys, rr(-3, 3), rr(3, 5), rr(-3, 3)); this.puff(p, .4, M.teal, dx, 1.2, dz, .4); } }
+      // Veyl: glass. A white flash, shards thrown out of the far side, cyan light back at the shooter; a shield ripples blue instead.
+      if (shielded) { if (!quick) { this.star(p, sz * .9, 2, .1); g.bubble(u); } this.spray(p, back, Math.ceil(6 * n), 2, 6 * sp, 1, .022); this.spray(p, T2, Math.ceil(2 * n), 5, 4 * sp, 1.2, .016); }
+      else {
+        if (!quick) this.star(p, sz, crit ? 5 : 2, crit ? .14 : .1); this.spray(p, back, Math.ceil(5 * n), 2, 7 * sp, .8); this.spray(p, T2, Math.ceil((crit ? 6 : 3) * n), 5, 6 * sp, .5, .018);
+        for (let i = 0; i < (crit ? 4 : heavy ? 3 : quick ? 1 : 2); i++) this.bit(p, crit ? .09 : .07, i % 2 ? M.crys : M.indigoL, T2.x * 3 * sp + rr(-2, 2), rr(2, 4.5), T2.z * 3 * sp + rr(-2, 2), .9);
+        if (heavy || crit) this.puff(p, .4 * rs, M.teal, T2.x, 1.2, T2.z, .4);
+      }
     } else if (cls === 'bug') {
-      if (!quick) this.star(p, sz, 3, crit ? .13 : .1); this.spray(p, T2, Math.ceil(5 * n), 3, 6, .6, .03); this.spray(p, back, Math.ceil(2 * n), 3, 4, .9, .026);
-      if (heavy) this.puff(p, .3, M.gS, dx * 1.6, .5, dz * 1.6, .25); this.bit(p, .07, M.gS, dx * 4 + rr(-1.5, 1.5), rr(1.5, 4), dz * 4 + rr(-1.5, 1.5), .8);
-      if (!quick && rnd() < (heavy ? .9 : .5)) { const d = rr(.8, 2.6); this.splat(u.pos.x + dx * d + rr(-.4, .4), u.pos.z + dz * d + rr(-.4, .4), rr(.18, .4) * (heavy ? 1.5 : 1)); }
+      // Gloam: ichor. Most of it goes on out of the far side with the round, some spits back, and drops land on the ground behind.
+      if (!quick) this.star(p, sz, 3, crit ? .14 : .1); this.spray(p, T2, Math.ceil((crit ? 9 : 6) * n), 3, 6.5 * sp, .55, .034); this.spray(p, back, Math.ceil(2 * n), 3, 4 * sp, .9, .026);
+      this.puff(p, (heavy || crit ? .36 : .22) * rs, M.gS, T2.x * 1.8, .5, T2.z * 1.8, .28); this.bit(p, .08, M.gS, T2.x * 4 + rr(-1.5, 1.5), rr(1.5, 4), T2.z * 4 + rr(-1.5, 1.5), .8); if (crit) this.bit(p, .1, M.gH, T2.x * 5 + rr(-1.5, 1.5), rr(2, 5), T2.z * 5 + rr(-1.5, 1.5), .9);
+      if (!quick && rnd() < (heavy || crit ? .95 : .6)) { const d = rr(.8, 2.6); this.splat(u.pos.x + T2.x * d + rr(-.4, .4), u.pos.z + T2.z * d + rr(-.4, .4), rr(.2, .42) * (heavy || crit ? 1.5 : 1)); }
     } else {
-      if (!quick) this.star(p, sz, crit ? 4 : 0, crit ? .13 : .1); this.spray(p, back, Math.ceil((heavy ? 9 : 6) * n), crit ? 5 : 0, 8, .85); this.spray(p, T2, Math.ceil(2 * n), 1, 5, .5);
-      if (!quick) { this.bit(p, .06, rnd() < .5 ? M.steelD : M.yellow, rr(-2.5, 2.5) - dx, rr(2, 4.5), rr(-2.5, 2.5) - dz); if (heavy) this.bit(p, .08, M.steelD, rr(-3, 3) - dx * 2, rr(2.5, 5), rr(-3, 3) - dz * 2); }
+      // Ironhold plate: hot sparks back off the armour, a spit of black oil out along the round, a chip of paint or plate.
+      if (!quick) this.star(p, sz, crit ? 4 : 0, crit ? .14 : .1); this.spray(p, back, Math.ceil((heavy || crit ? 10 : 7) * n), crit ? 5 : 0, 8.5 * sp, .85); this.spray(p, T2, Math.ceil((crit ? 5 : 3) * n), 8, 5 * sp, .45, .034); this.spray(p, back, Math.ceil(2 * n), 1, 5 * sp, .6);
+      if (!quick) { this.bit(p, .06, rnd() < .5 ? M.steelD : M.yellow, rr(-2.5, 2.5) - T2.x, rr(2, 4.5), rr(-2.5, 2.5) - T2.z); if (heavy || crit) this.bit(p, .08, M.steelD, rr(-3, 3) - T2.x * 2, rr(2.5, 5), rr(-3, 3) - T2.z * 2); }
+      if (crit) this.puff(p, .3 * rs, M.smoke, T2.x * .8, .9, T2.z * .8, .45);
     }
     const v = mine ? Math.max(.55, g.vol(u.pos)) : g.vol(u.pos) * .55;
     if (v > .04 && (mine || g.pipe.time - this.sndT > .075)) { this.sndT = g.pipe.time; sfx.impact(v, shielded ? 3 : cls === 'float' ? 1 : cls === 'bug' ? 2 : 0, heavy || crit); }
@@ -244,9 +267,17 @@ export class HitFx {
   }
   /** The player's own view rocks when they are hit. Laid over the camera after the game has aimed it. */
   view(cam: THREE.Camera, dt: number) {
+    this.shot.flashes(); this.low(dt);
     let left = Math.min(dt, .1); while (left > 1e-5) { const h = Math.min(left, .012); left -= h; this.vroll += (-520 * this.roll - 22 * this.vroll) * h; this.roll += this.vroll * h; this.vnod += (-460 * this.nod - 24 * this.vnod) * h; this.nod += this.vnod * h; }
     if (Math.abs(this.roll) + Math.abs(this.nod) < 1e-4) return;
     cam.rotation.z += clamp(this.roll, -.07, .07); cam.rotation.x += clamp(this.nod, -.035, .045);
+  }
+  /** Low health: under `LOW.at` of its health the driven body's picture loses some colour and a heartbeat plays, quicker the lower it is.
+   *  Called every first-person frame before the picture is drawn. Nothing is laid over the middle of the screen. */
+  private low(dt: number) {
+    const g = this.g, me = g.me; if (this.off() || !me || !me.alive || g.cmd.on) return; GUN.kind = me.kind; const k = me.hp / Math.max(1, me.maxHp); if (k >= LOW.at) { this.beatT = 0; return; }
+    const deep = 1 - k / LOW.at; g.pipe.sat = Math.min(g.pipe.sat, 1 - LOW.grey * (.5 + .5 * deep));
+    this.beatT -= dt; if (this.beatT <= 0) { this.beatT = LOW.slow - (LOW.slow - LOW.fast) * deep; sfx.heart(.5 + deep * .5); }
   }
   /** An online player only hears about damage in the next snapshot: work out who most likely did it and flinch from them. */
   remote(u: Unit, drop: number, shielded: boolean) {
@@ -256,35 +287,66 @@ export class HitFx {
   }
 
   // ------------------------------------------------------------ bullets on the world
-  /** A bullet landing on something that is not a body. `d` is the way it was travelling. */
+  /** A bullet landing on something that is not a body. `d` is the way it was travelling.
+   *  Every impact is sized for range: past 12 m it grows with distance, so it keeps about the size on screen it has at 12 m and a player can
+   *  walk shots onto a target at 60 m. It also leaves a bullet hole (src/shotfx.ts) facing out of whatever it hit. */
   surface(p: THREE.Vector3, d: THREE.Vector3, kind: Surface, power = 1) {
-    const g = this.g; if (this.off()) return; const cd = this.camDist(p); if (cd > 140) return;
-    const ground = p.y < .2, n = T3; if (ground) n.set(0, 1, 0); else n.set(-d.x, .35, -d.z).normalize();
+    const g = this.g; if (this.off()) return; const cd = this.camDist(p); if (cd > 170) return;
+    const n = this.normalAt(p, d, T3), ground = n.y > .9 && p.y < .3;
+    if (ground && kind === 'dirt' && this.oozeAt(p.x, p.z)) kind = 'ooze';
     const dn = d.x * n.x + d.y * n.y + d.z * n.z, ref = T2.set(d.x - 2 * dn * n.x, d.y - 2 * dn * n.y, d.z - 2 * dn * n.z); if (ground) ref.y = Math.max(ref.y, .35); ref.normalize();
-    const far = cd > 60 ? .5 : 1, P = T1.copy(p); if (ground) P.y = .06;
+    const rs = Math.max(1, cd / 12) * SURF.range, rv = rs ** .7, far = cd > 70 ? .6 : 1, P = T1.copy(p); if (ground) P.y = .06;
+    if (kind !== 'ooze') this.shot.mark(T4.copy(p).setY(ground ? .03 : p.y), n, kind, (kind === 'metal' ? .11 : kind === 'crystal' ? .15 : kind === 'wood' ? .12 : ground ? .2 : .15) * Math.min(1.6, Math.sqrt(power)));
     if (kind === 'dirt') {
-      // a spurt of dirt thrown up and a little way on, and one low puff that is gone almost at once
-      T2.set(ref.x * .45, 1, ref.z * .45).normalize(); this.spray(P, T2, Math.ceil(6 * far), 6, 5.5 * power, .32, .03); this.spray(P, T2, Math.ceil(4 * far), 7, 4 * power, .5, .036);
-      this.puff(P, .26 * power, M.dust, ref.x * 1.2, .7, ref.z * 1.2, .26);
-      for (let i = 0; i < 2 * far; i++) this.bit(P, .05, M.rock, ref.x * 3 + rr(-1.5, 1.5), rr(2.5, 5), ref.z * 3 + rr(-1.5, 1.5), .7);
-      if (rnd() < .3) this.spray(P, ref.set(ref.x, .5, ref.z), 2, 0, 7, .5, .016);
-      if (ground) this.decal(P.x, P.z, rr(.13, .22) * power, 0, 18);
+      // a column of dust that stands up out of the ground (about 0.6 m at 10 m, held to that size on screen further off), clods thrown up and on
+      const up = SURF.column * rs; for (let i = 0; i < 3; i++) this.puff(T4.copy(P).addScaledVector(n, .05 + i * .12 * rs), (.2 + i * .05) * rs * power, i ? M.dust : M.rock, ref.x * .35 * rv, up * (.45 + i * .3), ref.z * .35 * rv, .42 + i * .08);
+      T4.set(ref.x * .35, 1, ref.z * .35).normalize(); this.spray(P, T4, Math.ceil(6 * far), 6, 5.5 * power * rv, .25, .03); this.spray(P, T4, Math.ceil(4 * far), 7, 4.5 * power * rv, .4, .04);
+      for (let i = 0; i < 2 * far; i++) this.bit(P, .05 * Math.min(2, rv), M.rock, ref.x * 3 + rr(-1.5, 1.5), rr(2.5, 5) * rv, ref.z * 3 + rr(-1.5, 1.5), .7);
+    } else if (kind === 'ooze') {
+      // a splash: a violet crown thrown straight up, a ring spreading on the pool
+      this.ring(P.x, P.z, .7 * rs, 0xb58cff, .35); this.spray(P, UPV, Math.ceil(8 * far), 9, 5 * rv, .35, .034); this.spray(P, UPV, Math.ceil(3 * far), 5, 4 * rv, .3, .02); this.puff(P, .22 * rs, M.violet, 0, .9, 0, .3);
     } else if (kind === 'rock') {
-      this.puff(P, .36 * power, M.dust, n.x, 1, n.z, .4); for (let i = 0; i < 3 * far; i++) this.bit(P, .06, M.rock, n.x * 3 + rr(-2, 2), rr(1.5, 4.5), n.z * 3 + rr(-2, 2), .8);
-      this.spray(P, ref, Math.ceil(3 * far), 0, 7, .6, .018); this.star(P, .16 * power, 0, .07);
+      this.puff(P, .34 * rs * power, M.dust, n.x, 1, n.z, .42); for (let i = 0; i < 3 * far; i++) this.bit(P, .06 * Math.min(2, rv), M.rock, n.x * 3 + rr(-2, 2), rr(1.5, 4.5), n.z * 3 + rr(-2, 2), .8);
+      this.spray(P, ref, Math.ceil(4 * far), 0, 7 * rv, .6, .018); this.spray(P, n, Math.ceil(3 * far), 6, 4 * rv, .6, .03); this.star(P, .15 * power, 0, .07);
     } else if (kind === 'metal') {
-      this.spray(P, ref, Math.ceil(8 * far), 0, 9, .7); this.spray(P, n, Math.ceil(3 * far), 1, 5, 1); this.star(P, .22 * power, 0, .08);
+      // a fan of sparks off the plate, one round going on as a ricochet streak, a glint
+      this.spray(P, ref, Math.ceil(10 * far), 0, 9 * rv, .55); this.spray(P, n, Math.ceil(4 * far), 1, 5 * rv, 1); this.star(P, .2 * power, 5, .07);
+      if (rnd() < .55) this.shot.ricochet(P, ref);
       if (rnd() < .6) this.bit(P, .05, M.steelD, n.x * 3 + rr(-2, 2), rr(2, 4), n.z * 3 + rr(-2, 2), .8);
     } else if (kind === 'crystal') {
-      this.spray(P, ref, Math.ceil(6 * far), 2, 8, .8); this.star(P, .22 * power, 2, .08); this.spray(P, n, Math.ceil(2 * far), 5, 4, 1, .018);
-      for (let i = 0; i < 2 * far; i++) this.bit(P, .07, M.crys, n.x * 3 + rr(-2, 2), rr(2, 4.5), n.z * 3 + rr(-2, 2), .9);
+      // chips of glass and a hard white glint
+      this.spray(P, ref, Math.ceil(6 * far), 2, 8 * rv, .8); this.star(P, .24 * power, 5, .09); this.spray(P, n, Math.ceil(3 * far), 5, 4 * rv, 1, .018);
+      for (let i = 0; i < 3 * far; i++) this.bit(P, .07 * Math.min(2, rv), i % 2 ? M.crys : M.indigoL, n.x * 3 + rr(-2, 2), rr(2, 4.5), n.z * 3 + rr(-2, 2), .9);
     } else if (kind === 'flesh') {
-      this.puff(P, .36 * power, M.gS, n.x * 1.4, .9, n.z * 1.4, .4); this.spray(P, n, Math.ceil(5 * far), 3, 5, .9, .03); this.star(P, .2 * power, 3, .08);
+      // Gloam growth: a wet burst
+      this.puff(P, .36 * rs * power, M.gS, n.x * 1.4, .9, n.z * 1.4, .4); this.spray(P, n, Math.ceil(7 * far), 3, 5.5 * rv, .9, .034); this.star(P, .2 * power, 3, .08);
       for (let i = 0; i < 2 * far; i++) this.bit(P, .07, M.gS, n.x * 3 + rr(-2, 2), rr(1.5, 4), n.z * 3 + rr(-2, 2), .8);
       if (rnd() < .5) this.splat(P.x + n.x * rr(.4, 1.4), P.z + n.z * rr(.4, 1.4), rr(.14, .3));
-    } else { this.puff(P, .3 * power, M.dust, n.x, .9, n.z, .4); this.bit(P, .05, M.violet, n.x * 2 + rr(-2, 2), rr(2, 4), n.z * 2 + rr(-2, 2), .8); }
-    const v = Math.max(0, 1 - cd / 70) ** 1.5 * .9; if (v > .03 && g.pipe.time - this.sndT > .05) { this.sndT = g.pipe.time; sfx.ricochet(v, kind === 'dirt' || kind === 'plant' ? 0 : kind === 'rock' ? 1 : kind === 'metal' ? 2 : kind === 'crystal' ? 3 : 4); }
+    } else if (kind === 'wood') {
+      // splinters: long thin chips and a puff of pale dust
+      this.puff(P, .24 * rs * power, M.dust, n.x, .8, n.z, .35); this.spray(P, n, Math.ceil(5 * far), 10, 5 * rv, .7, .028);
+      for (let i = 0; i < 3 * far; i++) { const b = this.bit(P, .07 * Math.min(2, rv), M.door, n.x * 3.5 + rr(-2, 2), rr(1.5, 4), n.z * 3.5 + rr(-2, 2), .9); if (b) b.m.scale.set(b.m.scale.x * .35, b.m.scale.y * .35, b.m.scale.z * 2.6); }
+    } else { this.puff(P, .3 * rs * power, M.dust, n.x, .9, n.z, .4); this.spray(P, n, Math.ceil(4 * far), 3, 4 * rv, .8, .026); for (let i = 0; i < 2 * far; i++) this.bit(P, .06, i ? M.violet : M.gS, n.x * 2 + rr(-2, 2), rr(2, 4), n.z * 2 + rr(-2, 2), .8); }
+    const v = Math.max(0, 1 - cd / 70) ** 1.5 * .9; if (v > .03 && g.pipe.time - this.sndT > .05) { this.sndT = g.pipe.time; sfx.ricochet(v, kind === 'dirt' ? 0 : kind === 'rock' ? 1 : kind === 'metal' ? 2 : kind === 'crystal' ? 3 : kind === 'wood' ? 5 : kind === 'ooze' ? 6 : 4); }
   }
+  /** The way out of the surface at a hit point: up for the ground and the tops of things, the face of a building's box, out from a prop's
+   *  middle, or back along the shot when none of those is near. */
+  private normalAt(p: THREE.Vector3, d: THREE.Vector3, out: THREE.Vector3) {
+    const g = this.g; if (p.y < .2) return out.set(0, 1, 0);
+    for (const b of g.buildings) {
+      if (!b.alive) continue; const ax = Math.abs(p.x - b.pos.x), az = Math.abs(p.z - b.pos.z), top = b.h + (b.alt || 0) + b.pos.y; if (ax > b.hx + .3 || az > b.hz + .3 || p.y > top + .3) continue;
+      const fx = Math.abs(b.hx - ax), fz = Math.abs(b.hz - az), fy = Math.abs(top - p.y);
+      if (fy < fx && fy < fz) return out.set(0, 1, 0); return fx < fz ? out.set(Math.sign(p.x - b.pos.x) || 1, 0, 0) : out.set(0, 0, Math.sign(p.z - b.pos.z) || 1);
+    }
+    for (const q of g.props) {
+      if (!q.alive) continue; const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz); if (l > q.r + .5 || p.y > q.y0 + q.h + .3) continue;
+      if (q.y0 + q.h - p.y < .2 || l < .01) return out.set(0, 1, 0); return out.set(dx / l, 0, dz / l);
+    }
+    for (const o of g.ores) { const dx = p.x - o.pos.x, dy = p.y - .6, dz = p.z - o.pos.z, l = Math.hypot(dx, dy, dz); if (l < 3 && l > .01) return out.set(dx / l, Math.max(0, dy / l), dz / l).normalize(); }
+    return out.set(-d.x, Math.max(0, -d.y), -d.z).normalize();
+  }
+  /** True on a seep pool's purple ooze. */
+  private oozeAt(x: number, z: number) { for (const q of this.g.props) if (q.alive && q.name === 'Seep pool' && Math.hypot(x - q.x, z - q.z) < q.r * .95) return true; return false; }
 
   // ------------------------------------------------------------ deaths
   /** Takes over a body the moment it dies. `from` is who killed it, if anyone. */
@@ -351,7 +413,7 @@ export class HitFx {
   }
 
   update(dt: number) {
-    const g = this.g; if (dt <= 0 || g.evq) return; const cam = g.cam, quiet = this.off();
+    const g = this.g; if (dt <= 0 || g.evq) return; const cam = g.cam, quiet = this.off(); this.shot.update(dt);
     for (let i = this.flashes.length - 1; i >= 0; i--) { const f = this.flashes[i]; f.t -= dt; if (f.t <= 0) { for (const [m, mat] of f.mats) m.material = mat; this.flashes.splice(i, 1); } }
     for (const f of this.sparks) if (f.t > 0) {
       f.t -= dt; f.v.y -= 15 * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < .03) { f.m.position.y = .03; f.v.y = Math.abs(f.v.y) * .35; f.v.x *= .55; f.v.z *= .55; }

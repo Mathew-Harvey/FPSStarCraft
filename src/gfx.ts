@@ -729,14 +729,14 @@ void main(){
     // the glow goes into the air round a bright thing far more than on top of it, so the thing itself keeps its colour and does not burn out to white
     col+=gl*(1.-col*.5)*(1.-.8*smoothstep(.3,.85,dot(col,vec3(.3,.59,.11)))); }
   // Shafts: where the sun comes past the edge of a thing, the dust in the air shows the light as rays.
-  if(uShaft>0.){ float sf=texture2D(tS,vUv).r; col=1.-(1.-col)*(1.-uShaftC*min(sf*uShaft*.7,.86)); }
+  if(uShaft>0.){ float sf=texture2D(tS,vUv).r; col=1.-(1.-col)*(1.-uShaftC*min(sf*uShaft*.7,.6)); }
   // Looking into the sun: a glare round it, a long streak across the lens, and two faint rings thrown the other side of the middle.
   if(uFlare>0.){ vec2 fa=vec2(uAsp,1.), fd=(vUv-uSunUV)*fa; float fr=length(fd);
     float fl=exp(-fr*fr*16.)*.34+exp(-abs(fd.y)*70.)*exp(-abs(fd.x)*1.9)*.55+exp(-abs(fd.y)*300.)*exp(-abs(fd.x)*.9)*.35;
     vec2 gc=vec2(.5)+(vec2(.5)-uSunUV)*.42, gd=vec2(.5)+(vec2(.5)-uSunUV)*1.05; float g1=length((vUv-gc)*fa), g2=length((vUv-gd)*fa);
     fl+=smoothstep(.062,.055,g1)*(.05+.07*smoothstep(.03,.058,g1))+smoothstep(.13,.12,g2)*(.025+.05*smoothstep(.08,.125,g2));
     float fv=(texture2D(tS,uSunUV).r+texture2D(tS,uSunUV+vec2(.016,0.)).r+texture2D(tS,uSunUV-vec2(.016,0.)).r+texture2D(tS,uSunUV+vec2(0.,.028)).r+texture2D(tS,uSunUV-vec2(0.,.028)).r)*.2;
-    col=1.-(1.-col)*(1.-uShaftC*min(fl*uFlare*fv,.9)); }
+    col=1.-(1.-col)*(1.-uShaftC*min(fl*uFlare*fv,.55)); }
   col=col*uTint+uLift;
   // From the command view a night has to stay playable: the higher the view, the more the dark is lifted and the less blue it is, the way a
   // survey lamp would show the ground. First person keeps the full dark.

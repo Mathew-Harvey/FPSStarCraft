@@ -80,9 +80,12 @@ try {
         for (const k in g.vm) g.vm[k].visible = false;
         const sky = () => { const fix = g.hourFix; pipe.setSky(fix, g.wxFix || 'clear', g.wxFix ? (second && m === 1 ? 1 : WXK) : 0); };
         // stand on the road on the far side of the arch from the sun and look through it, turned part way toward the sun so its shafts come in
-        if (v.sun) { sky(); const d = pipe.sunDir, l = Math.hypot(d.x, d.z) || 1, ux = d.x / l, uz = d.z / l, sg = ux * v.dx + uz * v.dz >= 0 ? 1 : -1, rx = v.dx * sg, rz = v.dz * sg;
-          let lx = rx * .62 + ux * .38, lz = rz * .62 + uz * .38; const ll = Math.hypot(lx, lz); lx /= ll; lz /= ll;
-          cam.position.set(mark[0] - rx * 30, 1.8, mark[1] - rz * 30); cam.lookAt(cam.position.x + lx * 40, 1.8 + 40 * Math.min(.45, .12 + d.y / l * .5), cam.position.z + lz * 40); cam.updateMatrixWorld(); v = { ...v, look: [mark[0], 0, mark[1]] }; }
+        // the arch into a low sun, in clear air: find the hour (on this map, early morning) when a low sun stands most nearly over the road's line, then stand on the road on the
+        // far side of the arch and look through its opening, so the light comes through it in shafts
+        if (v.sun) { g.wxFix = undefined; let best = null; for (let hh = 5.6; hh <= 19.2; hh += .05) { g.hourFix = hh; sky(); const d = pipe.sunDir, l = Math.hypot(d.x, d.y, d.z) || 1, e = d.y / l, a = Math.abs(d.x * v.dx + d.z * v.dz) / (Math.hypot(d.x, d.z) || 1);
+            if (e < .12 || e > .36) continue; const sc = a - Math.abs(e - .3) * .5; if (!best || sc > best.sc) best = { sc, hh }; }
+          if (best) g.hourFix = best.hh; sky(); const d = pipe.sunDir, sg = d.x * v.dx + d.z * v.dz >= 0 ? 1 : -1, rx = v.dx * sg, rz = v.dz * sg;
+          cam.position.set(mark[0] - rx * 17 + rz * 1.5, 1.7, mark[1] - rz * 17 - rx * 1.5); cam.lookAt(mark[0], 7.5, mark[1]); cam.updateMatrixWorld(); v = { ...v, look: [mark[0], 0, mark[1]] }; console.log('sun hour ' + (best ? best.hh.toFixed(2) : 'none')); }
         // A lightning flash: step the clock without drawing until the sky is at its brightest.
         if (second && m === 1) { for (let i = 0; i < 4000; i++) { pipe.time += .02; sky(); if (pipe.flashK > .95) break; } }
         const draw = () => { sky(); if (second && m === 1 && pipe.skyx) { const f = cam.getWorldDirection(cam.position.clone()); pipe.skyx.flashA = Math.atan2(-f.x, -f.z) + .3; } for (const f of g.anim) f(pipe.time); g.lamps(cam.position); pipe.draw(g.scene, cam, cam.position.clone().set(v.look[0], 0, v.look[2]), 120, true); };

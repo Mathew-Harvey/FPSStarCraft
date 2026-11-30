@@ -16,7 +16,8 @@ import { Hud } from './hud';
 import { initAudio, setVolume, setMusic, audioSeat, hush, soundsReady, sfx } from './audio';
 import { LocalMatch, SplitMode } from './split';
 import { TURNS, VAST, MAPS, UNIT, BLD, UPGRADES, TRAINS, UNIT_NEEDS, DIFFS, Kind, BKind, mapCode, validMap, rollMap, baseOf, sizeOf, MAP, FACTION, SIDE, STORY, setSides, setSidesCode, setTeamGame, sidesCode, fac, foeOf, isWorker } from './data';
-import { MISSIONS, STORY_JOBS, ACTS, missionSides, charterTeam, fromOldSave, Mission } from './campaign';
+import { MISSIONS, STORY_JOBS, ACTS, missionSides, charterTeam, loadCamp, SAVE_ST, Mission } from './campaign';
+import { INTRO, wideShotFirst } from './introgate';
 import { CUTS, CutPlayer } from './cutscene';
 import { Net, Lobby } from './net';
 import { watchInit, watchFrame } from './watch';
@@ -182,19 +183,21 @@ pipe.w = 0; resize();
 let front: 'home' | 'in' = 'home';   // which part of the front end shows: Home (the opening screen) or the tabbed screens
 const heroPick = crypto.getRandomValues(new Uint8Array(1))[0] % 3;   // Home's background: one of the three sides' heroes, new on each load (crypto, so the game dice are untouched)
 const SIDE_LONG = ['Ironhold Charter', 'Veyl Chorus', 'The Gloam'], HERO = ['Gantry', 'Warden', 'Mulcher'];
+/** Story jobs before `camp` that are still to do: jobs added to the story after the save was made. */
+let skip: string[] = [];
 let camp = 0, sideDone = 0, mpOpen = true, mode = 'camp', jobI = 0, pname = '', srv = '';
 /** Story jobs after which an old save that still had multiplayer locked opens it: the end of Act 1. */
-const MP_AFTER = 14;
+const MP_AFTER = 15;
 let net: Net | null = null;
 /** Rebindable actions: [what the game code listens for, label]. A player's choice is stored as action code to physical key. */
 let gfxI = 0, cbOn = false, optsOpen = false, fpsOn = false, fpsN = 0, fpsT = 0, fpsWorst = 0;
 let vars: string[] = [];   // match variants switched on for skirmishes (src/career.ts)
 let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, curX = .5, moved = false;
-try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id)); if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl); } catch (e) { /* storage is optional */ }
-const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, k: KB.fp, kc: KB.cmd, kl: KB.layout, tp: touchPref })); } catch (e) { /* storage is optional */ } };
+try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id)); if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= SAVE_ST) { if (o.camp > 0) ({ camp, skip } = loadCamp(o.camp, o.st, o.sk)); if (o.iv > 0) INTRO.seen = o.iv | 0; if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl); } catch (e) { /* storage is optional */ }
+const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ d: diffI, map: mapI, camp, st: SAVE_ST, sk: skip, iv: INTRO.seen, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, k: KB.fp, kc: KB.cmd, kl: KB.layout, tp: touchPref })); } catch (e) { /* storage is optional */ } };
 jobI = Math.min(camp, STORY_JOBS - 1);
 const jobOpen = (i: number) => i < STORY_JOBS ? i <= camp : camp >= (MISSIONS[i].opens || 0);
-const jobDone = (i: number) => i < STORY_JOBS ? i < camp : !!(sideDone & (1 << (i - STORY_JOBS)));
+const jobDone = (i: number) => i < STORY_JOBS ? i < camp && !skip.includes(MISSIONS[i].name) : !!(sideDone & (1 << (i - STORY_JOBS)));
 /** The faction each foe button picks, in button order: the Veyl, the Gloam, Ironhold. */
 const FOE_FAC = [1, 2, 0];
 /** Which faction holds each end in a skirmish, as [yard, outpost]. Ironhold players take the yard; anyone else takes the outpost and their foe
@@ -311,7 +314,7 @@ $('start').addEventListener('click', start);
 // pause screen opens: clicks in the first 400 ms are not taken as a press.
 $('resume').addEventListener('click', () => { if (performance.now() - pausedAt > 400) resume(); });
 $('again').addEventListener('click', () => {
-  const st = game.story; if (st && mode !== 'skirm') { const i = MISSIONS.indexOf(st); if (game.won && i < STORY_JOBS - 1) { jobI = i + 1; const nx = MISSIONS[jobI]; playCuts([...(st.cutOut || []), ...(nx.cutIn || [])], () => { fresh(); start(); }); } else if (game.won && i === STORY_JOBS - 1) playCuts(st.cutOut || [], () => { mode = 'camp'; toMenu(); }); else { fresh(); start(); } return; }
+  const st = game.story; if (st && mode !== 'skirm') { const i = MISSIONS.indexOf(st); if (game.won && i < STORY_JOBS - 1) { jobI = i + 1; const nx = MISSIONS[jobI]; playCuts(st.cutOut || [], () => wideShotFirst(baseOf(nx.map), () => playCuts(nx.cutIn || [], () => { fresh(); start(); }), save)); } else if (game.won && i === STORY_JOBS - 1) playCuts(st.cutOut || [], () => { mode = 'camp'; toMenu(); }); else { fresh(); start(); } return; }
   if (split && !game2) { startVeyl(); return; } if (split) { startSplit(splitMode); return; } if (game.net) { toMenu(); return; } fresh(); start(); });
 $('startJob').addEventListener('click', startJob);
 function toMenu() { front = 'home'; $('end').hidden = true; $('pause').hidden = true; hud.show(false); if (document.pointerLockElement) document.exitPointerLock(); showMode(); fresh(); $('menu').hidden = false; }
@@ -411,8 +414,8 @@ function startVeyl() {
 /** A story job played from the outpost end: the job's script runs on a hidden local host, and this screen is its one seat. */
 function startStory(mi: Mission) {
   CAREER.ctx = null; setRules([]); endSplit(); splitMode = 'veyl'; splitVs = false; want(); initAudio(); setVolume(vol); setMusic(mus); hush(); hud.reset();
-  STORY.on = true; const m = split = new LocalMatch(mi.map, mi.diff, 1, 'veyl', mi), old = game;
-  game = new Game(pipe, hud, DIFFS[mi.diff], mi.map, null, m.seats[0], true); STORY.on = false; game.story = mi; game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; old.dispose(); ended = false; (window as any).__ore.game = game;
+  STORY.on = true; STORY.props = mi.props || ''; const m = split = new LocalMatch(mi.map, mi.diff, 1, 'veyl', mi), old = game;
+  game = new Game(pipe, hud, DIFFS[mi.diff], mi.map, null, m.seats[0], true); STORY.on = false; STORY.props = ''; game.story = mi; game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; old.dispose(); ended = false; (window as any).__ore.game = game;
   $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); resize(); lock();
 }
 // ---- cut scenes
@@ -433,7 +436,7 @@ function nextCut() {
 function skipCuts() { cutQ = []; cutP.skip(); }
 $('cut').addEventListener('click', e => { e.preventDefault(); if ((e.target as HTMLElement).closest('.cskip')) skipCuts(); else cutP.next(); });
 /** Starts the selected job, with its opening scenes the first time through. */
-function startJob() { const m = MISSIONS[jobI]; if (mode !== 'skirm' && m.cutIn && !jobDone(jobI)) playCuts(m.cutIn, () => { fresh(); start(); }); else start(); }
+function startJob() { const m = MISSIONS[jobI]; if (mode !== 'skirm' && !jobDone(jobI)) wideShotFirst(baseOf(m.map), () => m.cutIn ? playCuts(m.cutIn, () => { fresh(); start(); }) : start(), save); else start(); }
 function endSplit() { if (!split && !game2) return; split?.host.dispose(); game2?.dispose(); split = null; game2 = null; hud2.show(false); $('game').classList.remove('split', 'stack'); pipe.w = 0; resize(); }
 $('ttabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('[data-f]') as HTMLElement | null; if (!b) return; treeF = +b.dataset.f!; showTree(); });
 $('startSplit').addEventListener('click', () => startSplit(sideI ? 'veyl' : 'coop')); $('startSplitVs').addEventListener('click', () => startSplit(true));
@@ -451,7 +454,7 @@ raidBtn.addEventListener('click', () => { raid = true; foeI = 0; showSide(); sav
 let ended = false;
 const modeBtns = Array.from($('modes').querySelectorAll('button')) as HTMLButtonElement[];
 function showJobs() {
-  const btn = (m: Mission, i: number) => `<button type="button" data-j="${i}" class="${i === jobI ? 'on' : ''} ${jobDone(i) ? 'dn' : ''}" ${jobOpen(i) ? '' : 'disabled'} aria-pressed="${i === jobI}">${m.tag}<b>${m.name}</b><small>${jobDone(i) ? 'Done' : jobOpen(i) ? (i < STORY_JOBS ? 'Next up' : 'Open') : i < STORY_JOBS ? 'Locked' : `After job ${m.opens}`}</small></button>`;
+  const btn = (m: Mission, i: number) => `<button type="button" data-j="${i}" class="${i === jobI ? 'on' : ''} ${jobDone(i) ? 'dn' : ''}" ${jobOpen(i) ? '' : 'disabled'} aria-pressed="${i === jobI}">${m.tag}<b>${m.name}</b><small>${jobDone(i) ? 'Done' : jobOpen(i) ? (i < STORY_JOBS ? (i < camp ? 'New' : 'Next up') : 'Open') : i < STORY_JOBS ? 'Locked' : `After job ${m.opens}`}</small></button>`;
   const actOf = Math.max(1, MISSIONS[Math.min(jobI, STORY_JOBS - 1)].act || 4);
   $('jobs').innerHTML = `<div class="acts">${ACTS.map(a => { const first = MISSIONS.findIndex(m => m.act === a.n), open = jobOpen(first); return `<button type="button" class="act ${a.n === (MISSIONS[jobI].act || actOf) ? 'on' : ''}" data-a="${a.n}" ${open ? '' : 'disabled'}>Act ${a.n}<b>${a.name}</b><small>${a.side}</small></button>`; }).join('')}<button type="button" class="act ${MISSIONS[jobI].act === 0 ? 'on' : ''}" data-a="0">Side<b>Jobs</b><small>Optional</small></button></div>`
     + `<div class="jrow">${MISSIONS.map((m, i) => m.act === (MISSIONS[jobI].act) ? btn(m, i) : '').join('')}</div>`;
@@ -688,7 +691,7 @@ function frame(now: number) {
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl' && GL) { $('endTitle').textContent = game.won ? 'The Gloam take the valley' : 'The swarm withers'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is chewed to scrap. The Bloom runs to the horizon.' : 'The last Mother Cap is mulch. The crew are already burning the carpet.'; }
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl') { $('endTitle').textContent = game.won ? 'The Veyl take the valley' : 'The Chorus falls silent'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is down. The Ironhold dig somewhere else now.' : 'The last Choir Stone broke. The crew are already pricing the glass.'; }
   if (game.phase === 'over' && !ended && split && classic && splitVs && game2 && !game.story) { $('endTitle').textContent = game.won ? 'Ironhold holds the valley' : GL ? 'The Gloam take the valley' : 'The Veyl take the valley'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? (GL ? 'Player one squashed every Mother Cap. Player two, the Bloom is drying out.' : 'Player one broke every Choir Stone. Player two, the singing has stopped.') : 'Player two broke the Headframe. Player one, the Charter will be billing your next of kin.'; }
-  if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
+  if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp || skip.includes(m.name)) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); skip = skip.filter(n => n !== m.name); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
   // Drop the render resolution if the machine can't keep up, and bring it back if it can.
   // A machine that is far behind should not have to suffer fifty frames before the picture gets lighter, so very slow frames count for more.
   if (dt > .034) { slow += dt > .15 ? 10 : dt > .07 ? 3 : 1; fast = 0; } else if (dt < .02) { fast++; slow = Math.max(0, slow - 1); }

@@ -25,7 +25,7 @@ export type Surface = 'dirt' | 'rock' | 'metal' | 'crystal' | 'flesh' | 'plant' 
 /** Impact dials: `range` scales how much an impact grows with distance, `column` the dust column's rise (m/s at 12 m and nearer). */
 /** Low health dials: below `at` of full health, `grey` of the colour goes (half at once, the rest as it falls), the heartbeat every `slow` to `fast` seconds. */
 export const LOW = { at: .3, grey: .3, slow: .95, fast: .55 };
-export const SURF = { range: 1, column: .55 };
+export const SURF = { range: 1.4, column: .55 };
 const BIG: Record<string, number> = { warden: .3, gantry: .28, mulcher: .4, breacher: .75 };
 
 // ---------------------------------------------------------------- flinch
@@ -306,7 +306,7 @@ export class HitFx {
       // a splash: a violet crown thrown straight up, a ring spreading on the pool
       this.ring(P.x, P.z, .7 * rs, 0xb58cff, .35); this.spray(P, UPV, Math.ceil(8 * far), 9, 5 * rv, .35, .034); this.spray(P, UPV, Math.ceil(3 * far), 5, 4 * rv, .3, .02); this.puff(P, .22 * rs, M.violet, 0, .9, 0, .3);
     } else if (kind === 'rock') {
-      this.puff(P, .34 * rs * power, M.dust, n.x, 1, n.z, .42); for (let i = 0; i < 3 * far; i++) this.bit(P, .06 * Math.min(2, rv), M.rock, n.x * 3 + rr(-2, 2), rr(1.5, 4.5), n.z * 3 + rr(-2, 2), .8);
+      this.puff(P, .22 * rs * power, M.rock, n.x * .6, .8, n.z * .6, .34); this.puff(P, .34 * rs * power, M.dust, n.x, 1, n.z, .42); for (let i = 0; i < 3 * far; i++) this.bit(P, .06 * Math.min(2, rv), M.rock, n.x * 3 + rr(-2, 2), rr(1.5, 4.5), n.z * 3 + rr(-2, 2), .8);
       this.spray(P, ref, Math.ceil(4 * far), 0, 7 * rv, .6, .018); this.spray(P, n, Math.ceil(3 * far), 6, 4 * rv, .6, .03); this.star(P, .15 * power, 0, .07);
     } else if (kind === 'metal') {
       // a fan of sparks off the plate, one round going on as a ricochet streak, a glint

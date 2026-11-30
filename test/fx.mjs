@@ -1,4 +1,4 @@
-// The effect kit (src/fx/kit.ts) and the far-zoom rules (src/meshes.ts levels and side marks). Run after npm run build: node test/fx.mjs
+// The effect kit (src/fx/kit.ts), the far-zoom rules (src/meshes.ts levels and side marks), and the show side of shooting (src/shotfx.ts, src/hud.ts hit marks and numbers). Run after npm run build: node test/fx.mjs
 // Puts one of each effect in front of the player, draws first person and the view from high up, and checks each shows, keeps its
 // size on screen from high up, and is gone when its time is up. SHOTS=<dir> saves the pictures.
 import { createRequire } from 'node:module';
@@ -88,5 +88,46 @@ try {
   air.down = await p.evaluate(() => { const u = window.__flier; u.air = false; u.alt = 0; step(30); return window.__oreFx.airShadows(__ore.game.scene); });
   check(air.up === 1 && air.line > 3, `a body in the air has a ground shadow and a line down to it (${air.up} shadow, line ${air.line.toFixed(1)} m, body at ${air.y.toFixed(1)} m)`);
   check(air.down === 0, 'the shadow goes when the body lands');
+
+  // ---- shots (src/shotfx.ts): the streak pool holds under heavy fire, bullet holes cap at their pool, a round past the head cracks
+  const sh = await p.evaluate(() => {
+    const g = __ore.game, S = g.fx.shot, me = g.me, V = me.pos.constructor; g.noRender = false; for (const k in g.vm) { const d = g.vm[k].userData; if (d.flash) d.flash.visible = false; if (d.flashL) d.flashL.visible = false; }
+    // 200 tracers a second for three seconds, from bot-like spots 20 to 60 m off
+    let most = 0, least = 1e9; const a = new V(), b = new V();
+    for (let i = 0; i < 90; i++) { for (let j = 0; j < 7; j++) { a.set(me.pos.x + 20 + j * 5, 1.5, me.pos.z + 30); b.set(me.pos.x - 20 + j, 1, me.pos.z + 40 + j * 3); g.tracer(a, b); } S.update(1 / 30); most = Math.max(most, S.live); least = Math.min(least, S.live); }
+    // 400 bullets into the ground ahead
+    for (let i = 0; i < 400; i++) g.fx.surface(new V(me.pos.x + Math.sin(i) * 8, 0, me.pos.z + 6 + (i % 20)), new V(0, -1, 0), 'dirt');
+    const marks = S.markCount;
+    // a round going past the camera at 1 m, and one 6 m off
+    const c = g.cam.position, f = new V(Math.sin(g.yaw), 0, Math.cos(g.yaw)), r = new V(-Math.cos(g.yaw), 0, Math.sin(g.yaw)), w0 = S.whizzes;
+    g.time += 1; g.tracer(c.clone().addScaledVector(f, 40).addScaledVector(r, 6), c.clone().addScaledVector(f, -30).addScaledVector(r, 6)); const farW = S.whizzes - w0;
+    g.time += 1; g.tracer(c.clone().addScaledVector(f, 40).addScaledVector(r, 1), c.clone().addScaledVector(f, -30).addScaledVector(r, 1)); const nearW = S.whizzes - w0 - farW;
+    return { most, least, cap: S.cap, marks, pool: S.marks.length, farW, nearW };
+  });
+  check(sh.most <= sh.cap && sh.most > 10, `the streak pool never goes past its cap under 210 tracers a second (most ${sh.most} in the air, cap ${sh.cap})`);
+  check(sh.marks === sh.pool && sh.pool === 160, `bullet holes stop at their pool and reuse the oldest (${sh.marks} after 400 shots, pool ${sh.pool})`);
+  check(sh.nearW === 1 && sh.farW === 0, `a round 1 m past the head cracks by and one 6 m off does not (near ${sh.nearW}, far ${sh.farW})`);
+
+  // ---- hit marks and damage numbers (src/hud.ts)
+  const hm = await p.evaluate(async () => {
+    const g = __ore.game, h = g.hud, el = () => document.getElementById('hitm').className, wait = ms => new Promise(r => setTimeout(r, ms)), me = g.me, V = me.pos.constructor;
+    h.hitmark(false); const hit = el(); await wait(120);
+    h.hitmark(true); const crit = el(); await wait(120);
+    h.hitmark(false, true, 'Snapper', 23.4); const kill = el(), line = document.getElementById('killline')?.textContent || ''; await wait(400);
+    h.hitmark(true, true, 'Snapper', 41); const weak = el(), line2 = document.getElementById('killline')?.textContent || '';
+    // rapid hits on one body add up into one number; a hit somewhere else is its own; after a pause a new number starts
+    const nums = () => h.floats.filter(f => f.sum !== undefined), at = new V(me.pos.x + 5, 2, me.pos.z + 5), n0 = nums().length;
+    for (let i = 0; i < 5; i++) h.damage(at, '7', ''); h.damage(at, 'CRIT 15', 'crit');
+    const one = nums().length - n0, top = nums()[nums().length - 1], text = top.el.textContent, cls = top.el.className;
+    h.damage(new V(at.x + 10, 2, at.z), '7', ''); const two = nums().length - n0;
+    await wait(700); h.damage(at, '7', ''); const three = nums().length - n0;
+    return { hit, crit, kill, weak, line, line2, one, text, cls, two, three };
+  });
+  check(/\bhitm\b/.test(hm.hit) && !/crit|kill/.test(hm.hit), `a hit gets the plain mark (${hm.hit})`);
+  check(/\bcrit\b/.test(hm.crit) && !/kill/.test(hm.crit), `a weak-point hit gets the ringed mark (${hm.crit})`);
+  check(/\bkill\b/.test(hm.kill) && !/crit/.test(hm.kill) && /SNAPPER/.test(hm.line) && /23 m/.test(hm.line) && !/WEAK/.test(hm.line), `a kill gets the wide mark and a kill line (${hm.kill}; "${hm.line}")`);
+  check(/\bkill\b/.test(hm.weak) && /\bcrit\b/.test(hm.weak) && /WEAK POINT/.test(hm.line2), `a weak-point kill says so (${hm.weak}; "${hm.line2}")`);
+  check(hm.one === 1 && hm.text === '50' && /crit/.test(hm.cls), `six quick hits on one body read as one number that grew to 50 and went gold (${hm.one} number, "${hm.text}", ${hm.cls})`);
+  check(hm.two === 2 && hm.three === 3, `a hit on another body, and a hit after a pause, start numbers of their own (${hm.two}, ${hm.three})`);
 } finally { await b.close(); }
 console.log(fail.length ? `${fail.length} failed` : 'all passed'); process.exit(fail.length ? 1 : 0);

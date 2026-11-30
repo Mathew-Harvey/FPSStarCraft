@@ -149,7 +149,8 @@ export class ShotFx {
       if (!s.on) continue;
       // a streak is always drawn at least once: it is put away on the update after the one in which it finished
       if (s.done) { s.on = false; s.m.visible = false; continue; }
-      s.t += dt;
+      // a round fired this tick is first drawn from the muzzle, so the player's own streak is seen leaving the gun before it runs into the sights
+      if (s.mode !== 0 || s.born !== this.g.time) s.t += dt;
       if (s.mode === 0) { if (s.t * s.speed - s.sl >= s.len) s.done = true; }
       else if (s.mode === 2) { s.m.visible = true; if (s.t >= s.life) s.done = true; }
       else if (s.t >= s.life) s.done = true;
@@ -191,7 +192,7 @@ export class ShotFx {
     // the Long Rifle (and the cannon) kick a ring of dust up off the ground in front
     if (long || cannon) { const x = a.x + fw.x * 2, z = a.z + fw.z * 2; fx.ring(x, z, long ? 2.4 : 3.2, 0xe8c99a, .38); for (let i = 0; i < 5; i++) { const t = i / 5 * 6.28; fx.puff(T3.set(x + Math.cos(t) * .6, .15, z + Math.sin(t) * .6), .26, M.dust, Math.cos(t) * 2.2, .35, Math.sin(t) * 2.2, .5); } }
     // brass out to the right: it arcs, lands and rings
-    if (!scatter && !cannon && g.time - this.brassT > .045) { this.brassT = g.time; T3.copy(a).addScaledVector(fw, -.55); T3.x += rx * .06; T3.z += rz * .06; fx.bit(T3, long ? .045 : .03, M.gold, rx * rr(2, 3.2) + fw.x * rr(-.4, .3), rr(2, 3), rz * rr(2, 3.2) + fw.z * rr(-.4, .3), .9); sfx.brass(rr(.38, .5), long ? 1 : 0); }
+    if (!scatter && !cannon && g.time - this.brassT > .045) { this.brassT = g.time; T3.copy(a).addScaledVector(fw, -.4); T3.x += rx * .06; T3.z += rz * .06; T3.y += .03; const br = fx.bit(T3, long ? .02 : .014, M.gold, rx * rr(2, 3.2) + fw.x * rr(-.4, .3), rr(2, 3), rz * rr(2, 3.2) + fw.z * rr(-.4, .3), .9); if (br) br.m.scale.set(br.m.scale.x * .7, br.m.scale.x * .7, br.m.scale.x * 2.2); sfx.brass(rr(.38, .5), long ? 1 : 0); }
     if (scatter) sfx.brass(.62, 2);   // the spent shell off the pump
     // the shot's tail: a slap off a wall or rock close by, a long roll over open ground
     if (g.time - this.tailT > .04) { this.tailT = g.time; sfx.tail(this.echo(), scatter ? 1 : long ? 2 : cannon ? 3 : kind === 'patch' ? 4 : 0); }

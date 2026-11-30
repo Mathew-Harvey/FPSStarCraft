@@ -4,6 +4,7 @@
 // clearly less. Every hit a script deals goes through the server's check (src/net-arms.ts checkClaim) as a claim, and none is refused;
 // a cheat that sends the same hits far faster is cut. Run: node tools/run-ts.mjs test/sides.ts
 import * as THREE from 'three';
+import { shape } from '../src/weak';
 import { noHud, noPipe } from '../server/shim';
 import { Game } from '../src/game';
 import { initHeadless } from '../src/gfx';
@@ -111,7 +112,8 @@ const standOff = (k: string) => { const r = KINDS[k]; if (!r) return 18; if (r.s
 interface Run { dps: number; claims: number; refused: number; why: Record<string, number> }
 /** Drives `kind` for `secs` against a body that stands still, scripted to play well or badly, and counts what it deals (before armour and the
  *  bot-side bonus) and how its hits fare as claims at the server's check. A third of the time (one second in three) a good script aims at
- *  the head; a bad one never does. */
+ *  the middle of the target's weak point, with the target turned to face it; a bad one never does. The Linesman's rifle, the reference,
+ *  aims at the body only, as LINESMAN_DPS counts body shots. */
 function sim(kind: string, play: 'good' | 'bad', secs = 24, code = 0): Run {
   seed = 9;   // each run starts the dice from the same place, so a kind's numbers do not hang on which kinds ran before it (the spot it stands on)
   const side = sideOf(kind), { g, H, O } = match(side, side === 2 ? 0 : side === 1 ? 2 : 2), [x, z] = open(g);
@@ -126,10 +128,13 @@ function sim(kind: string, play: 'good' | 'bad', secs = 24, code = 0): Run {
   const st = () => statsNow(g), S = STYLE[KINDS[kind]?.style] || null, s = sideState(g);
   let lmbPrev = false;
   for (let f = 0; f < secs * 30; f++) {
-    const time = f / 30, head = play === 'good' && Math.floor(time) % 3 === 0;
+    const time = f / 30, head = play === 'good' && !!S && Math.floor(time) % 3 === 0;   // the rifle's reference (LINESMAN_DPS) is body shots only, so its script aims at the body
     t.pos.set(x, t.pos.y, z + D + UNIT[tk].rad); t.target = null; t.cd = 9; t.moving = false; t.hp = 1e7;
     if (!(s.leapOn)) { me.pos.x = x; me.pos.z = z; }
-    const aimP = new THREE.Vector3(t.pos.x, t.pos.y + (t.alt || 0) + (head ? UNIT[tk].headY : UNIT[tk].bodyY * .9), t.pos.z), eye = eyeV(g);
+    if (S) t.yaw = Math.atan2(me.pos.x - t.pos.x, me.pos.z - t.pos.z);   // the target faces the driven body, so its weak point can be seen (the rifle's reference keeps its old target as it was)
+    // a head shot aims at the middle of the target's weak point (src/weak.ts), not at its old head height, which on a Linesman sits under it
+    const [wy, wf, , ws = 0] = shape(tk).weak, sy = Math.sin(t.yaw), cy = Math.cos(t.yaw), lift = t.pos.y + (t.alt || 0);
+    const aimP = head ? new THREE.Vector3(t.pos.x + sy * wf + cy * ws, lift + wy, t.pos.z + cy * wf - sy * ws) : new THREE.Vector3(t.pos.x, lift + UNIT[tk].bodyY * .9, t.pos.z), eye = eyeV(g);
     aimAt(g, eye, aimP);
     const P: string[] = []; let lmb = false, rmb = false;
     if (!S) { // the Linesman's rifle: aimed, held, reloaded when empty

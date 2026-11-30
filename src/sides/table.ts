@@ -43,17 +43,17 @@ export interface StyleDial {
    *  by test/sides.ts: it sets each kind's hit, so that a well played kind comes to its KINDS dps scaled as the rifle's). */ good: number;
 }
 export const STYLE: Record<Style, StyleDial> = {
-  beam: { side: 1, name: 'Beam', rmb: 'focus', pool: 'heat', weak: 1.6, hip: .03, aim: .012, adsT: .2, zoom: 10, every: .1, top: 1.2, n: 1, cost: .1 / 3.2, good: 0.86 },
-  bolt: { side: 1, name: 'Bolt', rmb: 'focus', pool: 'heat', weak: 1.9, weakHi: 2.4, hip: .02, aim: .003, adsT: .22, zoom: 16, every: .97, top: 1.2, n: 1, cost: .16, good: 1.06 },
-  pulse: { side: 1, name: 'Pulse', rmb: 'focus', pool: 'heat', weak: 2.0, hip: .016, aim: .006, adsT: .16, zoom: 10, every: .16, top: 1.5, n: 1, cost: .045, good: 1.03 },
-  blade: { side: 1, name: 'Blade', rmb: 'lunge', pool: 'heat', weak: 1.7, weakHi: 2.1, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .3, top: 2.1, n: 6, cost: .06, good: 0.56 },
-  slam: { side: 1, name: 'Slam', rmb: 'focus', pool: 'heat', weak: 1.5, hip: 0, aim: 0, adsT: .2, zoom: 6, every: .9, top: 1.62, n: 10, cost: .22, good: 1.1 },
-  bite: { side: 2, name: 'Bite', rmb: 'pounce', pool: 'none', weak: 1.8, weakHi: 2.4, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .24, top: 2.0, n: 4, cost: 0, good: 0.49 },
-  tusk: { side: 2, name: 'Tusk', rmb: 'charge', pool: 'none', weak: 1.5, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .7, top: 1.7, n: 6, cost: 0, good: .66 },
-  quill: { side: 2, name: 'Quill', rmb: 'brace', pool: 'gland', weak: 2.2, hip: .018, aim: .004, adsT: .18, zoom: 12, every: .3, top: 1.25, n: 1, cost: .06, good: 0.53 },
-  spine: { side: 2, name: 'Spines', rmb: 'brace', pool: 'gland', weak: 1.5, hip: 0, aim: 0, adsT: .2, zoom: 4, every: .9, top: 1.25, n: 8, cost: .16, good: 0.69 },
-  spit: { side: 2, name: 'Spit', rmb: 'brace', pool: 'gland', weak: 2.0, hip: .022, aim: .006, adsT: .2, zoom: 8, every: .5, top: 1.25, n: 4, cost: .1, good: 0.58 },
-  lob: { side: 2, name: 'Lob', rmb: 'brace', pool: 'gland', weak: 1.5, hip: .03, aim: .01, adsT: .22, zoom: 6, every: .7, top: 1.25, n: 8, cost: .13, good: 0.67 },
+  beam: { side: 1, name: 'Beam', rmb: 'focus', pool: 'heat', weak: 1.6, hip: .03, aim: .012, adsT: .2, zoom: 10, every: .1, top: 1.2, n: 1, cost: .1 / 3.2, good: 1.0 },
+  bolt: { side: 1, name: 'Bolt', rmb: 'focus', pool: 'heat', weak: 1.9, weakHi: 2.4, hip: .02, aim: .003, adsT: .22, zoom: 16, every: .97, top: 1.2, n: 1, cost: .16, good: 1.62 },
+  pulse: { side: 1, name: 'Pulse', rmb: 'focus', pool: 'heat', weak: 2.0, hip: .016, aim: .006, adsT: .16, zoom: 10, every: .16, top: 1.5, n: 1, cost: .045, good: 1.61 },
+  blade: { side: 1, name: 'Blade', rmb: 'lunge', pool: 'heat', weak: 1.7, weakHi: 2.1, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .3, top: 2.1, n: 6, cost: .06, good: 0.70 },
+  slam: { side: 1, name: 'Slam', rmb: 'focus', pool: 'heat', weak: 1.5, hip: 0, aim: 0, adsT: .2, zoom: 6, every: .9, top: 1.62, n: 10, cost: .22, good: 1.3 },
+  bite: { side: 2, name: 'Bite', rmb: 'pounce', pool: 'none', weak: 1.8, weakHi: 2.4, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .24, top: 2.0, n: 4, cost: 0, good: 0.62 },
+  tusk: { side: 2, name: 'Tusk', rmb: 'charge', pool: 'none', weak: 1.5, hip: 0, aim: 0, adsT: .1, zoom: 0, every: .7, top: 1.7, n: 6, cost: 0, good: .78 },
+  quill: { side: 2, name: 'Quill', rmb: 'brace', pool: 'gland', weak: 2.2, hip: .018, aim: .004, adsT: .18, zoom: 12, every: .3, top: 1.25, n: 1, cost: .06, good: 0.78 },
+  spine: { side: 2, name: 'Spines', rmb: 'brace', pool: 'gland', weak: 1.5, hip: 0, aim: 0, adsT: .2, zoom: 4, every: .9, top: 1.25, n: 8, cost: .16, good: 0.81 },
+  spit: { side: 2, name: 'Spit', rmb: 'brace', pool: 'gland', weak: 2.0, hip: .022, aim: .006, adsT: .2, zoom: 8, every: .5, top: 1.25, n: 4, cost: .1, good: 0.8 },
+  lob: { side: 2, name: 'Lob', rmb: 'brace', pool: 'gland', weak: 1.5, hip: .03, aim: .01, adsT: .22, zoom: 6, every: .7, top: 1.25, n: 8, cost: .13, good: 0.76 },
 };
 
 // ---------------------------------------------------------------- the mechanics, style by style

@@ -171,7 +171,7 @@ function crown(k: Kit, at: [number, number], a0: number, n: number) {
       mk(plate(rrect(1, 1.4, .1), .08, .02), M.glGlyph, [0, 2.2, -.95], 0, [0, Math.PI, 0], b);
       for (let j = 0; j < 3; j++) { const c = D(0, 6.28); mk(shard(.28, D(1.2, 2.2), 5, .3), M.glGlassV, [Math.cos(c) * 2.1, .4, Math.sin(c) * 2.1], 0, [Math.cos(c) * .5, 0, Math.sin(c) * .5], g); }
       caustic(g, D, 5, 0, 4);
-      k.lamp(g, [0, 3, 0], 12, [.8, .95, 1], 1.2);
+      k.lamp(g, [0, 3, 0], 8, CYAN, .7);
     }); }
   // the ring the blades hold up, and the bead hung in it on four gold rods
   k.put(at[0], at[1], 0, 2, g => {
@@ -179,7 +179,7 @@ function crown(k: Kit, at: [number, number], a0: number, n: number) {
     for (let j = 0; j < 4; j++) { const c = a0 + j * H2 + Math.PI / 4; beam([Math.cos(c) * RT, TOP + 1.3, Math.sin(c) * RT], [0, TOP - 1.6, 0], .07, M.glGold, g); }
     mk(blob(1.7, 2.2, 1.7), M.glCore, [0, TOP - 3.6, 0], 0, 0, g); mk(ring(1.75, .12, 1.2, 16), M.glGold, [0, TOP - 3.6, 0], 0, [H2, 0, 0], g);
     for (let j = 0; j < 5; j++) mk(prism(.24, D(1, 1.8), .3), M.glGlass, [D(-.6, .6), TOP - 5.2, D(-.6, .6)], 0, [Math.PI + D(-.3, .3), 0, D(-.3, .3)], g);
-    k.lamp(g, [0, TOP - 3.6, 0], 34, CYAN, 1.6);
+    k.lamp(g, [0, TOP - 3.6, 0], 28, CYAN, 1.3);
   });
 }
 

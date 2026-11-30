@@ -70,7 +70,10 @@ try {
   for (const [side, kind] of [[1, 'lancer'], [2, 'quillback'], [0, 'linesman']]) {   // one page at a time; the Ironhold one stays open for the rest
     const p = await open(side, kind);
     for (const [w, h] of [[1600, 900], [1920, 1080], [1280, 720]]) {
-      await p.setViewportSize({ width: w, height: h }); await settle(p);
+      // a slow machine can take longer than the settle to hand the page its new size: wait until the window, the HUD and the picture all have it
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForFunction(([w, h]) => { const r = document.getElementById('hud').getBoundingClientRect(), c = __ore.pipe.renderer.domElement.getBoundingClientRect(); return innerWidth === w && innerHeight === h && Math.abs(r.width - w) < 2 && Math.abs(r.height - h) < 2 && Math.abs(c.width - w) < 2; }, [w, h], { timeout: 60000 }).catch(() => {});
+      await settle(p);
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/hudslim-${kind}-${w}.jpg`, type: 'jpeg', quality: 85 });
       const r = await measure(p);
       check(r.slim && r.hud < T.hud, `${kind} at ${w}x${h}: the HUD covers ${r.hud}% of the screen (under ${T.hud}%)`);

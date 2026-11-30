@@ -7,6 +7,7 @@
 // The table at the foot (FAMILY_SHOW) names each family's functions; test/sides.ts checks that every family has all of them and that no two
 // families share one.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../game';
 import { L_VM, toonMaterial, heldMaterial } from '../gfx';
 import { h as groundH } from '../terrain';
@@ -304,7 +305,7 @@ function quillShot(g: Game, at: THREE.Vector3, to: THREE.Vector3, _k: number) {
 }
 /** A quill in flight: a shaft with a dark tip and pale fletching, nose along its path. */
 function quillFly(g: Game, p: THREE.Vector3): THREE.Object3D {
-  const o = new THREE.Group(); o.add(mesh(geo('quillShaft', () => { const g = new THREE.CylinderGeometry(.012, .012, .5, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0xe9dab2, 1, false)), mesh(geo('quillTip', () => { const g = new THREE.ConeGeometry(.025, .1, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0x3a2a18, 1, false), 0, 0, .3), mesh(geo('quillFeather', () => new THREE.PlaneGeometry(.08, .14)), glowM(0xb8f04a, .9, false), 0, 0, -.22)); o.position.copy(p);
+  const o = new THREE.Group(); o.add(mesh(geo('quillShaft', () => { const g = new THREE.CylinderGeometry(.012, .012, .5, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0xe9dab2, 1, false)), mesh(geo('quillTip', () => { const g = new THREE.ConeGeometry(.025, .1, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0x3a2a18, 1, false), 0, 0, .3), mesh(geo('quillVanes', () => { const a = new THREE.PlaneGeometry(.14, .07); a.rotateY(Math.PI / 2); const b = a.clone(); b.rotateZ(Math.PI / 2); return mergeGeometries([a, b])!; }), glowM(0xb8f04a, .9, false), 0, 0, -.2)); o.position.copy(p);   // two vanes crossed along the shaft, edge-on from behind
   // flight: nose along the path, turning slowly round its length, a thin pale trail
   o.userData.step = (v: THREE.Vector3, dt: number) => { if (v.lengthSq() > 1e-6) lookAlong(o, v); o.rotateZ(dt * 9); if (Math.random() < .6) trailDot(g, o.position, 0xe9dab2, .02, .2); }; return o;
 }

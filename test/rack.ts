@@ -76,7 +76,7 @@ const A = find('rifle', 'prize'), B = find('scatter', 'fitted'), C = find('pisto
 }
 // ---------------------------------------------------------------- 3. a Tuning's card compares against the body's own attack
 {
-  const t = (() => { for (let s = 1; s < 5000; s++) { const it = makeItem(itemCode({ family: 'edge', grade: 'prize', seed: s })); if (it.kind !== 'gun' && it.dmgMul > 1.05) return it; } throw new Error('none'); })();
+  const t = (() => { for (let s = 1; s < 5000; s++) { const it = makeItem(itemCode({ family: 'edge', grade: 'prize', seed: s })); if (it.kind !== 'gun' && it.dmgK > 1.05) return it; } throw new Error('none'); })();
   const card = ownAttackCard('cantor', t, null)!, hit = card?.stats.find(s => s.key === 'dmg');
   check(!!card && /Cantor's blade, bare/.test(card.label) && !!hit && hit.delta > 0, `a Tuning drop on a Cantor compares with "${card?.label}": hit ${hit?.value} (${hit?.deltaText})`);
   check(ownAttackCard('linesman', t, null) === null, 'and a body that cannot hold it gets the plain card');

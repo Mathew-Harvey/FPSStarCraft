@@ -149,11 +149,11 @@ export const eyeDip = (g: Game) => st(g).dip.x * .12;
 export function vmPose(g: Game): VmPose {
   const me = g.me!, s = st(g);
   return (m, k, kick, dip) => {
-    const a = m.userData.rest, b = m.userData.ads || a, mv = me.moving && g.footY <= .05 ? 1 - k * .8 : 0, w = 1 - k * .75; m.visible = true;
+    const a = m.userData.rest, b = m.userData.ads || a, mv = me.moving && g.footY <= .05 ? 1 - k * .8 : 0, w = 1 - k * .75, dr = s.drop.x * (1 - k * .9); m.visible = true;
     m.position.set(a[0] + (b[0] - a[0]) * k + Math.cos(g.bob) * .008 * mv + g.swayX * w,
-      a[1] + (b[1] - a[1]) * k + Math.sin(g.bob * 2) * .006 * mv - dip - g.drawT * .9 + g.swayY * w - s.drop.x - s.dip.x * .04,
+      a[1] + (b[1] - a[1]) * k + Math.sin(g.bob * 2) * .006 * mv - dip - g.drawT * .9 + g.swayY * w - dr - s.dip.x * .04,
       a[2] + (b[2] - a[2]) * k + kick + s.bk.x);
-    m.rotation.set(a[3] + (b[3] - a[3]) * k + kick * 1.6 - dip * 2.4 - g.drawT * 1.6 + g.swayY * 2 * w + s.rise.x * (1 - k * .5) - s.drop.x * 1.5,
+    m.rotation.set(a[3] + (b[3] - a[3]) * k + kick * 1.6 - dip * 2.4 - g.drawT * 1.6 + g.swayY * 2 * w + s.rise.x * (1 - k * .5) - dr * 1.5,
       a[4] + (b[4] - a[4]) * k + s.yaw.x * w,
       a[5] + (b[5] - a[5]) * k + dip * 1.2 + s.roll.x * w);
   };

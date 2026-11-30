@@ -468,7 +468,7 @@ export function vmRifle() {
   // (The same parts as the old sights, five boxes and one ring in the same three materials: a bot match builds these models too, and
   // three.js draws Math.random ids for every part, two for a box and one for a ring, so a different mix would change a match nobody plays in.)
   put(rbox(.04, .028, .4, .01), M.pS, g, [0, .09, -.04]); put(rbox(.018, .02, .04, .006), M.pS, g, [0, .108, -.26]); put(rbox(.005, .032, .005, .0015), M.visor, g, [0, .132, -.26]);
-  put(rbox(.06, .016, .026, .005), M.pS, g, [0, .108, .14]); put(ring(.029, .0045), M.nD, g, [0, .15, .14]); put(rbox(.035, .03, .03, .008), M.pS, g, [0, .085, -.44]);
+  put(rbox(.06, .016, .026, .005), M.pS, g, [0, .108, .14]); put(ring(.03, .003), M.nD, g, [0, .15, .14]); put(rbox(.035, .03, .03, .008), M.pS, g, [0, .085, -.44]);
   put(rbox(.012, .06, .22, .004), M.haz, g, [.052, 0, .02]); put(tube([[.055, -.03, .16], [.075, -.06, 0], [.066, -.02, -.14]], .012, 6), M.rib, g);
   vmArm(g, [-.01, -.15, .2], [.14, -.36, .66], M.fab, M.leaB); vmArm(g, [-.04, -.1, -.26], [-.34, -.34, .1], M.fab, M.leaB);
   const flash = vmFlash(g, [0, .02, -.95], 1);
@@ -511,7 +511,7 @@ export function vmPistol() {
   put(can(.03, .12), M.tankT, g, [0, -.035, -.16], [H2, 0, 0]); // sights on one line at y .12: a small open ring at the back sat on the slide, and a bright post at the front (the teal strip, moved up).
   // The ring and the muzzle's square collar trade shapes with the old rear block and muzzle ring, so the model takes as many Math.random ids
   // as before (see the rifle).
-  put(ring(.016, .004), M.pS, g, [0, .12, .06]);
+  put(ring(.019, .0035), M.pS, g, [0, .12, .06]);
   const mag = grp('mag', g, [0, -.12, .04]); put(rbox(.07, .2, .1, .028), M.lea, mag, 0, [-.2, 0, 0]);
   put(rbox(.006, .02, .014, .002), M.teal, g, [0, .108, -.16]); put(ring(.04, .009), M.nD, g, [0, -.06, -.03], [0, H2, 0]);
   vmArm(g, [0, -.14, .08], [.16, -.36, .6], M.fab, M.leaB, M.bW);

@@ -83,7 +83,7 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
       if (hit?.unit && isFoe(hit.unit.team, me.team) && rk > 0) { g.fx.aim(end, d); g.damage(hit.unit, (hit.head ? S.head : S.body) * mul * rk, me, !!hit.head); hit.head ? sfx.crit() : sfx.hit(); g.hud.hitmark(!!hit.head); }
       else if (hit?.b && isFoe(hit.b.team, me.team) && rk > 0) { g.damage(hit.b, S.bld * mul * rk, me); g.hud.hitmark(false); g.fx.surface(end, d, g.surfOf(hit.b)); }
       else g.impact(eye, d, hit, end, S.bld * mul);
-      const f = g.bits.find(x => x.t <= 0); if (f) { f.m.material = M.spark; f.m.position.copy(muzzle).addScaledVector(dir, -.5); f.v.set(-Math.cos(g.yaw) * 2.5 + R(-.5, .5), 2.5, Math.sin(g.yaw) * 2.5 + R(-.5, .5)); f.m.scale.set(.03, .03, .07); f.spin = 20; f.t = .8; f.m.visible = true; }
+      R(-.5, .5); R(-.5, .5);   // two draws the old glowing case used (the brass is src/shotfx.ts's now): kept so a recorded shot sequence runs on the same dice
     }
   }
 }

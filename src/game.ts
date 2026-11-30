@@ -4,7 +4,7 @@ import { DEATHS, playFxLook } from './net-look';
 import * as THREE from 'three';
 import { Pipeline, ViewPipe, V3, M, G, R, mk, setLayer, L_FX, L_SELF, holoOK, holoBad, ringMat, tracerMat, makeSky, heldMaterial, makeCone, CONEU, SHARED } from './gfx';
 import * as MD from './models';
-import { sfx, drillSound, setMood, setTheme, babble, heardAt } from './audio';
+import { sfx, drillSound, setMood, setTheme, babble, heardAt, stopReload } from './audio';
 import { tickSound } from './sound-abilities';
 import { tickOpening } from './opening';
 import { tickContest, newContest } from './contest';
@@ -772,7 +772,7 @@ export class Game {
     if (this.net && P.has('KeyB')) { const pp = V3(); if (!this.groundPoint(pp, 400)) pp.set(me.pos.x + dir.x * 40, 0, me.pos.z + dir.z * 40); this.net.cmd('pg', Math.round(pp.x), Math.round(pp.z)); }
     if (P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }
     const look = this.ray(eye, dir, 70, -1, me);
-    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { this.prompt = `<b>F</b> Jump into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF')) { this.possess(look.unit); return; } }
+    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { this.prompt = `<b>F</b> Swap into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF')) { this.possess(look.unit); return; } }
     this.dir.playerOrders(P, eye, dir, look ? look.dist : -1);
     // production buildings
     const side = me.team, voice = FACTION[side].voice, lb = look?.b && look.b.team === side && look.b.built && look.dist < 10 ? look.b : null;
@@ -1279,7 +1279,7 @@ export class Game {
   /** Split screen halves are very wide or very tall. This keeps the view from stretching in the first and from feeling boxed in in the second. */
   fitFov(fov: number) { const a = this.pipe.w / this.pipe.h; return a > 2.6 ? 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 2.6 / a) * 180 / Math.PI : a < 1.2 ? fov + 9 : fov; }
   /** Stops a reload part way (sprinting does, and a weapon swap will): the magazine keeps what it had. */
-  cancelReload() { this.reloadT = 0; }
+  cancelReload() { if (this.reloadT > 0 && !this.evq) stopReload(); this.reloadT = 0; }
   weapon() { const me = this.me; return me && unitRule(me.kind).gun ? unitRule(me.kind).gun : null; }
 }
 export { UNIT, BLD, BUILDABLE, OUTPOST };

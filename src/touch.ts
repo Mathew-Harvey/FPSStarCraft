@@ -51,7 +51,7 @@ export class TouchPad {
       <div class="tleft"><button data-b="tool">Build</button><button data-b="back">Back</button></div>
       <div class="tright">
         <button data-b="fire" class="big">Fire</button><button data-b="aim">Aim</button><button data-b="dash">Dash</button>
-        <button data-b="abil">Grenade</button><button data-b="reload">Reload</button><button data-b="jump">Jump</button>
+        <button data-b="abil">Grenade</button><button data-b="reload">Reload</button><button data-b="jump">Swap</button>
         <button data-b="prev" class="sm">◀</button><button data-b="next" class="sm">▶</button>
       </div>`;
     parent.appendChild(r);
@@ -198,7 +198,7 @@ export class TouchPad {
     show('tool', worker, building ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : f === 2 ? 'Root' : f ? 'Grow' : 'Build');
     show('prev', building || g.tab); show('next', building || g.tab);
     show('back', !!g.lastBody?.alive && g.lastBody !== me);
-    show('dash', !g.tab); show('jump', true, g.tab ? 'Go' : 'Jump');
+    show('dash', !g.tab); show('jump', true, g.tab ? 'Go' : 'Swap');
     const army = g.army(me.team).some(u => u !== me); show('squad', army, g.dir.following(g.dir.side(me.team)) ? 'Home' : 'Squad'); show('send', army); show('scout', !g.story);
     show('ping', !!g.net); show('say', !!g.net);
     this.btns.jump.el.classList.toggle('on', g.tab);
@@ -214,12 +214,12 @@ export class TouchPad {
 /** Turns keyboard tips ("press F", "hold Tab") into the names of the on-screen buttons. */
 export function touchWords(s: string): string {
   return s
-    .replace(/\(Tab or F\)/g, '(Jump, or look at one and tap Jump into)')
-    .replace(/hold Tab, or look at one and press F/g, 'tap Jump, or look at one and tap Jump into')
-    .replace(/([Hh])old Tab and jump/g, (_m, h) => (h === 'H' ? 'T' : 't') + 'ap Jump and jump')
-    .replace(/, or hold Tab\./g, ', or tap Jump.')
-    .replace(/\bTab into one/g, 'Tap Jump to get into one')
-    .replace(/press F to jump in/g, 'tap Jump into').replace(/press F to/g, 'tap Jump into, to').replace(/press F\b/g, 'tap Jump into')
+    .replace(/\(Tab or F\)/g, '(Swap, or look at one and tap Swap into)')
+    .replace(/hold Tab, or look at one and press F/g, 'tap Swap, or look at one and tap Swap into')
+    .replace(/([Hh])old Tab and jump/g, (_m, h) => (h === 'H' ? 'T' : 't') + 'ap Swap and jump')
+    .replace(/, or hold Tab\./g, ', or tap Swap.')
+    .replace(/\bTab into one/g, 'Tap Swap to get into one')
+    .replace(/press F to jump in/g, 'tap Swap into').replace(/press F to/g, 'tap Swap into, to').replace(/press F\b/g, 'tap Swap into')
     .replace(/\(press 2, then click\)/g, '(tap Build, then Place)')
     .replace(/([Pp])ress 2\b/g, (_m, p) => (p === 'P' ? 'T' : 't') + 'ap Build')
     .replace(/([Pp])ress G\b/g, (_m, p) => (p === 'P' ? 'T' : 't') + 'ap QM')

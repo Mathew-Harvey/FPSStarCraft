@@ -51,10 +51,10 @@
     </div>
 
     <div class="jump" id="jump" hidden>
-      <div class="ttl d out">Jump</div>
+      <div class="ttl d out">Swap</div>
       <div class="sub c out">Time is slowed. Pick a body.</div>
       <div class="cards" id="cards"></div>
-      <div class="foot c">Press a number or scroll · Let go of <span class="k">TAB</span> to jump</div>
+      <div class="foot c">Press a number or scroll · Let go of <span class="k">TAB</span> to swap</div>
     </div>
 
     <div class="lost" id="lost" hidden><div class="a out">SIGNAL LOST</div><div class="b c out">Finding the nearest body</div></div>
@@ -191,7 +191,7 @@
       </div>
       <div class="row"><span class="lbl">Touch controls</span><div class="diff" id="touchPick" role="group" aria-label="Touch controls"><button type="button">Auto<small>On for phones and tablets</small></button><button type="button">On<small>Always show them</small></button><button type="button">Off<small>Keyboard and mouse</small></button></div></div>
       <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Adjusts to your machine</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
-      <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want (a mouse side button works too). The two main mouse buttons stay as they are. Crouch starts on Left Ctrl: careful, Ctrl+W closes the browser tab and no page can stop that, so the mouse's back button crouches as well, and you can move crouch to any key.</p>
+      <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want (a mouse side button works too). The two main mouse buttons stay as they are. Crouch starts on Left Ctrl: careful, Ctrl+W closes the browser tab and no page can stop that (and Left Alt, the dash, may open the browser's menu bar: move the dash if it does), so the mouse's back button crouches as well, and you can move crouch to any key.</p>
       <div class="row only-keys"><span class="lbl">Key set</span><div class="diff" id="keySet" role="group" aria-label="Key set"><button type="button">First person<small>Walking, shooting, building</small></button><button type="button">Command view<small>Orders and groups from above</small></button></div></div>
       <div class="row only-keys" id="keyLayoutRow"><span class="lbl">Card keys</span><div class="diff" id="keyLayout" role="group" aria-label="Command card keys"><button type="button">By name<small>First free letter of each name</small></button><button type="button">Grid<small>Q W E R T · A S D F G · Z X C V B</small></button></div></div>
       <div class="binds only-keys" id="keys"></div>
@@ -207,8 +207,8 @@
       <div><kbd>2</kbd>Build menu, click to place</div>
       <div><kbd>E T Y U</kbd>Train or upgrade at a building</div>
       <div><kbd>Tab</kbd>Hold to jump into another unit</div>
-      <div><kbd>F</kbd>Jump into the unit you are looking at</div>
-      <div><kbd>Q</kbd>Jump back to your last body</div>
+      <div><kbd>F</kbd>Swap into the unit you are looking at</div>
+      <div><kbd>Q</kbd>Swap back to your last body</div>
       <div><kbd>Z C X</kbd>Answer the squad when they pitch a plan</div>
       <div><kbd>V</kbd>Squad follows you, or goes home</div>
       <div><kbd>MMB</kbd>Middle click sends the squad there</div>
@@ -232,7 +232,7 @@
       <div><kbd>Fire</kbd>Drill ore, weld, shoot, or place a building</div>
       <div><kbd>Aim</kbd>Aim, shield, kick, salvo, or each unit's second move</div>
       <div><kbd>Build</kbd>Workers open the build menu. Tap a row, then Place</div>
-      <div><kbd>Jump</kbd>Opens the bodies you own. Tap one to jump into it</div>
+      <div><kbd>Swap</kbd>Opens the bodies you own. Tap one to swap into it</div>
       <div><kbd>Buttons</kbd>Training, research and squad answers show up as big buttons in the middle when they are on offer</div>
       <div><kbd>II</kbd>Pause, with the tech tree</div>
       </div>

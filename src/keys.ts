@@ -12,7 +12,7 @@ export interface Bind { id: string; label: string; def: string; grp: string }
  *  can crouch on the mouse instead. */
 export const FP_BINDS: Bind[] = ([
   ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Jump up'], ['AltLeft', 'Dash'], ['ControlLeft', 'Crouch (sprinting: slide)'], ['Mouse3', 'Crouch, second key'],
-  ['Tab', 'Jump wheel'], ['KeyF', 'Jump to target'],
+  ['Tab', 'Swap wheel'], ['KeyF', 'Swap into target'],
   ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill'], ['Digit2', 'Build'],
   ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
   ['KeyN', 'Command view'], ['KeyM', 'Map'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
@@ -23,7 +23,7 @@ const CMD_LIST: [string, string, string, string][] = [
   ['attack', 'Attack (fight on the way)', 'KeyA', 'Orders'], ['move', 'Move (no fighting)', 'KeyM', 'Orders'], ['stop', 'Stop', 'KeyS', 'Orders'],
   ['hold', 'Hold position', 'KeyH', 'Orders'], ['patrol', 'Patrol', 'KeyP', 'Orders'], ['gather', 'Gather', 'KeyG', 'Orders'],
   ['release', 'Return cargo or back to squad', 'KeyC', 'Orders'], ['build', 'Build menu', 'KeyB', 'Orders'], ['board', 'Get in a carrier', 'KeyL', 'Orders'],
-  ['unload', 'Unload all', 'KeyD', 'Orders'], ['jump', 'Jump into the first picked', 'KeyF', 'Orders'], ['rally', 'Rally point', 'KeyR', 'Orders'],
+  ['unload', 'Unload all', 'KeyD', 'Orders'], ['jump', 'Swap into the first picked', 'KeyF', 'Orders'], ['rally', 'Rally point', 'KeyR', 'Orders'],
   ['cancel', 'Cancel last in the queue', 'Delete', 'Orders'],
   // picking and the camera
   ['idle', 'Idle worker (Ctrl: every idle worker)', 'F1', 'Picking and camera'], ['army', 'Whole army', 'F2', 'Picking and camera'],

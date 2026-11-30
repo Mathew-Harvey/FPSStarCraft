@@ -7,6 +7,9 @@
 // faces, `side` metres to its right. The numbers were read off the models' named parts (head, halo) as the game builds them.
 import { UNIT, type Kind } from './data';
 
+/** What a weak-point hit multiplies by for the Veyl and Gloam bodies' plain driven attacks (src/factions/veyl/units.ts driveNew, src/factions/gloam/roster.ts
+ *  driveSpit), the same x2 the Ironhold kit guns use (kit.ts driveGun). Their rows in the match server's table (veyl/arms.ts, gloam/arms.ts) allow for it. */
+export const DRIVE_WEAK = 2;
 /** One body's weak point: height, metres forward, radius, metres to the right. */
 export type Weak = [y: number, fwd: number, r: number, side?: number];
 /** A body's chest: the capsule's low and high centres and its radius. */

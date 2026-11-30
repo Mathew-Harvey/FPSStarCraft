@@ -13,6 +13,7 @@ import { levelMul } from '../../core/combat';
 import { hasStatus, addStatus, clearStatus } from '../../core/status';
 import { ripenShare } from '../../core/morph';
 import { G2, G_TUNE, G_DIGS, G_FLIES, type GKind } from './numbers';
+import { DRIVE_WEAK } from '../../weak';
 import { gMul, spitAt, spitMat, bileMat, acidMat, spineMat, dist, reach, raiding, dug, nearestFoeAt, giveLife, tickLife, lineMul, FHIDE, isCap, squelch, act, tickAct, HIT_ACT, byId, foeAnswers } from './kit';
 
 const TMP = V3();
@@ -284,7 +285,7 @@ function driveSpit(dmgK: string, base: number, cd: number, range: number, mat: T
       g.fireCd = cd; g.recoil = 1; g.kick += .015; me.swing = 1; sfx.spit(1);
       const hit = g.ray(eye, dir, range, -1, me), end = V3().copy(eye).addScaledVector(dir, hit ? hit.dist : range), tgt = hit && (hit.unit && isEnemy(hit.unit.team, me.team) ? hit.unit : hit.b && isEnemy(hit.b.team, me.team) ? hit.b : null);
       g.tracer(V3(eye.x + dir.x * .8, eye.y - .3, eye.z + dir.z * .8), end, mat, .1);
-      if (tgt) { const dmg = base * gMul(g, me.team, dmgK) * (hit!.head ? 1.6 : 1); g.damage(tgt, dmg, me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); if (me.kind === 'bloater' && isUnit(tgt)) ACID.set(tgt.id, G2.bloater.acid.t); }
+      if (tgt) { const dmg = base * gMul(g, me.team, dmgK) * (hit!.head ? DRIVE_WEAK : 1); g.damage(tgt, dmg, me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); if (me.kind === 'bloater' && isUnit(tgt)) ACID.set(tgt.id, G2.bloater.acid.t); }
       else g.impact(eye, dir, hit, end, 6);
     }
   };

@@ -18,6 +18,7 @@ import { load, unload, usedOf, roomOf } from '../../core/cargo';
 import { switchKind } from '../../core/morph';
 import { canPay, pay } from '../../core/econ';
 import { V_TUNE as T } from './numbers';
+import { DRIVE_WEAK } from '../../weak';
 import { fieldsOn, setUnfolded, unfolded, quicken } from './fields';
 
 // ---------------------------------------------------------------- shared helpers
@@ -407,7 +408,7 @@ export function driveNew(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3
   const muzzle = V3().copy(eye).addScaledVector(dir, 1.2).setY(eye.y - .4);
   if (gun.w) g.tracer(muzzle, end, beamMat, gun.w);
   const tgt = hit && (hit.unit && foe(me, hit.unit) ? hit.unit : hit.b && foe(me, hit.b) ? hit.b : null);
-  if (tgt && canHit(me, tgt) && gun.dmg) { const extra = k === 'prism' && burning(g, me) && hasTag(tgt, 'plated') ? T.prism.burn : k === 'omen' && hasTag(tgt, 'soft') ? T.omen.soft : 0; g.damage(tgt, (gun.dmg + extra) * (UNIT[k].air ? airK(g, me.team) : 1) * g.vMul(me.team), me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); }
+  if (tgt && canHit(me, tgt) && gun.dmg) { const extra = k === 'prism' && burning(g, me) && hasTag(tgt, 'plated') ? T.prism.burn : k === 'omen' && hasTag(tgt, 'soft') ? T.omen.soft : 0; g.damage(tgt, (gun.dmg + extra) * (UNIT[k].air ? airK(g, me.team) : 1) * g.vMul(me.team) * (hit!.head ? DRIVE_WEAK : 1), me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); }
   else if (tgt && !canHit(me, tgt) && gun.dmg) { sfx.deny(); g.hud.damage(end, UNIT[k].air ? 'AIR ONLY' : 'CANNOT REACH', 'kobad'); }
   gun.hit?.(g, me, tgt, end);
   return true;

@@ -45,15 +45,19 @@ function env(g: GainNode, t: number, peak: number, dur: number) { peak = Math.ma
 function noise(dur: number, freq: number, peak: number, type: BiquadFilterType = 'lowpass') {
   peak *= level; if (!ctx || !master || !noiseBuf || peak < .004) return;
   const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; env(g, t, peak, dur); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * .5, dur + .05);
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; env(g, t, peak, dur); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * .5, dur + .05); grab?.src.push(s);
 }
 function tone(f0: number, f1: number, dur: number, peak: number, type: OscillatorType = 'square') {
   peak *= level; if (!ctx || !master || peak < .004) return;
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); env(g, t, peak, dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05);
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); env(g, t, peak, dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05); grab?.src.push(o);
 }
 /** The second half of a two-part sound. The silent copy of the game never gets to play it. */
-function later(f: () => void, ms: number) { const l = level; if (l) setTimeout(() => { const now = level; level = l; f(); level = now; }, ms); }
+function later(f: () => void, ms: number) { const l = level; if (l) { const id = setTimeout(() => { const now = level; level = l; f(); level = now; }, ms); grab?.timers.push(id); } }
+/** The sounds and timers of the reload now playing, so a reload cut short (a sprint, a weapon swap) stops its sound too. Show only. */
+let grab: { src: AudioScheduledSourceNode[]; timers: ReturnType<typeof setTimeout>[] } | null = null, reloading: typeof grab = null;
+/** Stops the reload sound that is playing, if any: the steps not heard yet never play. */
+export function stopReload() { const r = reloading; reloading = null; if (!r) return; for (const id of r.timers) clearTimeout(id); for (const n of r.src) { try { n.stop(); } catch { /* already over */ } } }
 /** The all-synthesised set, kept as the fallback. `vol` 0..1 lets distant events play quieter. */
 const synth = {
   shot: (vol = 1) => { noise(.12, 2200, .5 * vol); tone(220, 60, .09, .25 * vol, 'sawtooth'); },
@@ -180,7 +184,7 @@ function S(name: string, peak: number, o: Opt = {}) {
   const t = ctx.currentTime + (o.at || 0), src = ctx.createBufferSource(), g = ctx.createGain(), jit = o.jit ?? .05;
   src.buffer = list[i]; src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() * 2 - 1) * jit); g.gain.value = peak;
   let tail: AudioNode = src; if (o.lp && o.lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; f.Q.value = .5; src.connect(f); tail = f; }
-  tail.connect(g); g.connect(out(o.pan ?? PAN)); src.start(t);
+  tail.connect(g); g.connect(out(o.pan ?? PAN)); src.start(t); grab?.src.push(src);
 }
 /** A pure sine, gliding f0 to f1: for tuned things only (bells, chimes, a Veyl note). Never under a hit: a gliding sine is a "boink". */
 function pure(f0: number, f1: number, dur: number, peak: number, at = 0) {
@@ -359,6 +363,7 @@ export const sets = { synth, sampled };
 const PLACED = new Set(['whine', 'trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place']);
 export const sfx: typeof synth = new Proxy(synth, { get: (t, k: string) => {
   const f = (ready ? sampled : t)[k as keyof typeof synth] as any, p = spot; spot = null;
+  if (k === 'reload') return (...a: any[]) => { stopReload(); const r = grab = { src: [], timers: [] }; try { return f(...a); } finally { grab = null; reloading = r; } };
   if (p === null || !PLACED.has(k)) return f;
   return (...a: any[]) => withPan(typeof a[0] === 'number' && a[0] >= .999 ? 0 : p, () => f(...a));
 } });

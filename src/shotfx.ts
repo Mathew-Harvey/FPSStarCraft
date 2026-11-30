@@ -5,13 +5,19 @@
 // Everything in this file is for show. It never reads or changes anything the rules use, uses Math.random only (never the seeded dice),
 // builds its meshes on dice of its own (offDice), and does nothing at all on the match server or in a headless run.
 import * as THREE from 'three';
-import { V3, M, L_FX, offDice, tracerMat } from './gfx';
+import { V3, M, L_FX, offDice, tracerMat, toonMaterial, TX } from './gfx';
 import { sfx } from './audio';
 import type { Game } from './game';
 import type { HitFx } from './hitfx';
 
 /** The dials. Every number a person might want to tune is here. */
+/** The spent case's material: a dull brass that takes the light like the ground does and never glows (the gold it used blooms into a bright slab
+ *  at arm's length). Made the first time a case flies, on dice of its own, so a match nobody plays in never makes it. */
+let BRASS: THREE.Material | null = null;
+const brassMat = () => BRASS || (BRASS = offDice(() => toonMaterial(TX.yellowP, { color: '#8a6a34', hatch: .3 })));
 export const SHOT_FX = {
+  /** The spent case's width in metres (a rifle case is about a centimetre across; the Long Rifle's is 1.4 times that). */
+  brass: .0085,
   /** How fast an ordinary bullet streak travels, and a heavy round (Long Rifle, cannon, any tracer at least `heavyW` wide), in m/s. */
   speed: 350, fast: 900, heavyW: .13,
   /** Length of the bright streak in metres, and the narrowest its bright middle is drawn on screen in pixels (ink is added round it). */
@@ -192,7 +198,7 @@ export class ShotFx {
     // the Long Rifle (and the cannon) kick a ring of dust up off the ground in front
     if (long || cannon) { const x = a.x + fw.x * 2, z = a.z + fw.z * 2; fx.ring(x, z, long ? 2.4 : 3.2, 0xe8c99a, .38); for (let i = 0; i < 5; i++) { const t = i / 5 * 6.28; fx.puff(T3.set(x + Math.cos(t) * .6, .15, z + Math.sin(t) * .6), .26, M.dust, Math.cos(t) * 2.2, .35, Math.sin(t) * 2.2, .5); } }
     // brass out to the right: it arcs, lands and rings
-    if (!scatter && !cannon && g.time - this.brassT > .045) { this.brassT = g.time; T3.copy(a).addScaledVector(fw, -.4); T3.x += rx * .06; T3.z += rz * .06; T3.y += .03; const br = fx.bit(T3, long ? .02 : .014, M.gold, rx * rr(2, 3.2) + fw.x * rr(-.4, .3), rr(2, 3), rz * rr(2, 3.2) + fw.z * rr(-.4, .3), .9); if (br) br.m.scale.set(br.m.scale.x * .7, br.m.scale.x * .7, br.m.scale.x * 2.2); sfx.brass(rr(.38, .5), long ? 1 : 0); }
+    if (!scatter && !cannon && g.time - this.brassT > .045) { this.brassT = g.time; T3.copy(a).addScaledVector(fw, -.4); T3.x += rx * .06; T3.z += rz * .06; T3.y += .03; const br = fx.bit(T3, 1, brassMat(), rx * rr(2, 3.2) + fw.x * rr(-.4, .3), rr(2, 3), rz * rr(2, 3.2) + fw.z * rr(-.4, .3), .9); if (br) { const s = long ? SHOT_FX.brass * 1.4 : SHOT_FX.brass; br.m.scale.set(s, s, s * 2.6); } sfx.brass(rr(.38, .5), long ? 1 : 0); }
     if (scatter) sfx.brass(.62, 2);   // the spent shell off the pump
     // the shot's tail: a slap off a wall or rock close by, a long roll over open ground
     if (g.time - this.tailT > .04) { this.tailT = g.time; sfx.tail(this.echo(), scatter ? 1 : long ? 2 : cannon ? 3 : kind === 'patch' ? 4 : 0); }

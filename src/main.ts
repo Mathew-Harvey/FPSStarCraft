@@ -282,7 +282,7 @@ const pad = new TouchPad($('game'), () => game, { live: () => live(), pause: () 
 function setTouch(on: boolean) {
   if (on === touchOn && pad.on === on) return; touchOn = on; pad.enable(on); hud.fit = on ? [1000, 640] : [1280, 900]; hud.words = on ? touchWords : null; showJobs();
   if (on) freeMouse = false;
-  $('jump').querySelector('.foot')!.innerHTML = on ? 'Tap a body to jump into it · <span class="k">GO</span> jumps to the yellow one' : 'Press a number or scroll · Let go of <span class="k">TAB</span> to jump';
+  $('jump').querySelector('.foot')!.innerHTML = on ? 'Tap a body to jump into it · <span class="k">GO</span> jumps to the yellow one' : 'Press a number or scroll · Let go of <span class="k">TAB</span> to swap';
   $('build').querySelector('p')!.textContent = on ? 'Tap a row or ◀ ▶ to pick · Rotate · Place' : 'Wheel or 2 pick · R rotate · Click place';
   $('sensL').textContent = on ? 'Look speed' : 'Mouse speed'; $('sensL2').textContent = on ? 'Look speed' : 'Mouse speed';
   pipe.w = 0; applyOpts();
@@ -636,7 +636,7 @@ const glowFor = () => gfxI === 1 || (gfxI === 0 && quality < .6) ? 0 : 1;
 const aaFor = () => gfxI === 1 || (gfxI === 0 && quality < 1) ? 0 : 4;
 function applyOpts() { document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; pipe.shadowEvery = gfxI === 1 ? 3 : 1; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; pipe.w = 0; hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : Object.keys(KB.fp).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); resize(); }
 /** On a touch screen the HUD names the on-screen buttons instead of keys. */
-const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Jump', Tab: 'Jump', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
+const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Swap', Tab: 'Swap', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
 function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
 /** Which set of keys Options is showing: first person, or the command view. */
 let keySet: 'fp' | 'cmd' = 'cmd';

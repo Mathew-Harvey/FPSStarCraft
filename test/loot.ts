@@ -6,7 +6,8 @@ import { MemoryStore, BrowserStore, SteamStore, RackSave, pickStore, type KV } f
 import { FileStore } from '../src/loot/filestore';
 
 /** Fingerprint of the first 2,000 test items (see below). */
-const FINGERPRINT = '7638c6af';
+/** Re-pinned on purpose in stage 2, before any gun was ever saved: Leech heals per hit now and a Tuning or Graft's weak point starts at x2. */
+const FINGERPRINT = '75fde59';
 const fails: string[] = [];
 const check = (ok: boolean, what: string) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fails.push(what); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

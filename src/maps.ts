@@ -3,6 +3,7 @@
 import { LAYOUT, SIDE, fac, swapEnd } from './data';
 import { layoutTerrain, MADE, PK, madeHere } from './terrain';
 import { startsOf, ringSites } from './teammaps';
+import { themeOf } from './theme';
 
 /** One battlefield. The Ironhold yard always sits at the origin; everything else hangs off these numbers. */
 export interface MapDef {
@@ -20,14 +21,16 @@ export interface MapDef {
   /** A map with more than two starts (see teammaps.ts): how many, the radius of the circle they stand on at Medium size, and the bearing from
    *  the yard to the middle. `starts` is filled in by setMap; `mains` lists the sites that are empty main bases (a game with more sides drops them). */
   ring?: number; ringR?: number; ringA?: number; starts?: [number, number][]; mains?: number[];
+  /** The look of the place (theme.ts): what is drawn and heard there, never what the rules read. A story map without one takes its `like` map's. */
+  theme?: string; /** Where the theme's landmark stands, worked out by setMap (the camera fly-over aims at it). */ mark?: [number, number] | null;
 }
 export const MAPS: MapDef[] = [
   { name: 'Needle\'s Eye', blurb: 'One road east, one ridge north', out: [124, 13], flank: [[118, -40], [62, -50], [20, -30]], road: 'east road', flankName: 'north ridge', exp: [61, -28], arch: 68, wreck: [46, 30],
-    rocks: 260, spireEvery: 8, buttes: 9, crystals: 22, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .3 },
+    rocks: 260, spireEvery: 8, buttes: 9, crystals: 22, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .3, theme: 'canyon' },
   { name: 'Switchback', blurb: 'Tight canyon, long way round', out: [92, -98], flank: [[118, -62], [112, 4], [44, 22]], road: 'canyon road', flankName: 'south bend', exp: [-52, -44], arch: 0, wreck: [64, -22],
-    rocks: 420, spireEvery: 4, buttes: 14, crystals: 14, ground: [1, .85, .72], mesa: [1, .79, .65], rock: [.91, .78, .7], dusk: .55 },
+    rocks: 420, spireEvery: 4, buttes: 14, crystals: 14, ground: [1, .85, .72], mesa: [1, .79, .65], rock: [.91, .78, .7], dusk: .55, theme: 'storm' },
   { name: 'Glass Flats', blurb: 'Wide open, nowhere to hide', out: [-136, 62], flank: [[-96, 104], [-30, 92], [4, 40]], road: 'west causeway', flankName: 'salt shelf', exp: [-58, -30], arch: 76, wreck: null,
-    rocks: 110, spireEvery: 14, buttes: 4, crystals: 60, ground: [.78, 1.2, 1.85], mesa: [.8, .92, 1.6], rock: [.8, 1, 1.5], dusk: .1 },
+    rocks: 110, spireEvery: 14, buttes: 4, crystals: 60, ground: [.78, 1.2, 1.85], mesa: [.8, .92, 1.6], rock: [.8, 1, 1.5], dusk: .1, theme: 'glass' },
   // Story maps. Each one keeps a base map's roads and spacing, so the bots and the balance still hold, and builds its own set on top.
   { name: 'The Crack', blurb: 'Switchback after the seal broke', out: [92, -98], flank: [[118, -62], [112, 4], [44, 22]], road: 'canyon road', flankName: 'south bend', exp: [-52, -44], arch: 0, wreck: [64, -22],
     rocks: 360, spireEvery: 5, buttes: 12, crystals: 30, ground: [.86, .9, .78], mesa: [.82, .74, .78], rock: [.8, .76, .8], dusk: .4, set: 'crack', like: 1 },
@@ -103,6 +106,8 @@ export function setMap(code: number) {
       let qx = ox, qz = oz; for (const [fx, fz] of MAP.flank) { if (segD(x, z, qx, qz, fx, fz) < 28) far = false; qx = fx; qz = fz; } if (segD(x, z, qx, qz, 0, 0) < 28) far = false; if (far) { MAP.exp = [x, z]; break; } }
     MAP.road = compass(ox, oz) + ' road'; const fm = MAP.flank[Math.floor(MAP.flank.length / 2)], fn = compass(fm[0] - ox / 2, fm[1] - oz / 2); MAP.flankName = (fn + ' road' === MAP.road ? 'far' : fn) + ' ridge';
   }
+  // The look: the theme this map takes, and where its landmark stands. Nothing here moves anything the rules read.
+  const TH = themeOf(B0, MAPS); MAP.theme = TH.id; MAP.mark = TH.mark({ arch: MAP.arch, hid: MAP.hid, set: MAP.set, ring: MAP.ring, mid: MAP.mid, roadLen: ROAD.len, roadPt });
   layoutSites();
 }
 /** The compass bearing of a point from the yard, as a word. East is +x and north is -z. */

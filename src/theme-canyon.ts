@@ -1,0 +1,165 @@
+// Needle's Eye in its own look (theme.ts 'canyon'): Ironhold mining country. Red rock, rusted iron, faded Charter yellow, hand-painted claims.
+// Props: pump jacks that nod all match, a rusted pipeline beside the road, ore carts on a short rail, claim boards, Charter posters on hoardings.
+// Landmark: the rock arch over the road, with a winch, iron straps, a ladder and lamps bolted to it. None of it is solid or a target, and the
+// arch keeps its place, size and strength: its look is rebuilt over the plain one and comes down with it.
+import * as THREE from 'three';
+import { M, mk, beam } from './gfx';
+import { MAP, ROAD, roadPt } from './data';
+import { lathe, hard, tube, rbox, slab, ring, shard, crag, boulder, plate, rrect, blob, rod } from './sculpt';
+import { defineArt, paintLater, paper, board, scrawl, pen, hatch, brush, sky, nicks, frame, tone, INK, R, paint, type Kit, type Dice } from './theme-kit';
+import { skin } from './skins';
+type P3 = [number, number, number];
+const H2 = Math.PI / 2, LAMP: [number, number, number] = [1, .74, .42];
+
+paintLater(S => {
+  const yel = '#d9b23e', cream = '#efe2c0', rust = '#9a4b2c', red = '#b8402c';
+  S('cnRust', skin(rust, { rivets: 5, wear: 1.7, metal: '#d9924e', hatch: 4, post: (g, s) => { for (let i = 0; i < 6; i++) { const x = R(0, s), l = R(.2, .6) * s; const gr = g.createLinearGradient(0, s * .3, 0, s * .3 + l); gr.addColorStop(0, 'rgba(80,30,12,.55)'); gr.addColorStop(1, 'rgba(80,30,12,0)'); g.fillStyle = gr; g.fillRect(x, s * .3, R(10, 30), l); } } }));
+  S('cnRustB', skin(rust, { kind: 'band', wear: 1.6, metal: '#d9924e', post: (g, s) => { for (const y of [.12, .88]) { pen(g, [[0, s * y], [s, s * y]], 6); } } }));
+  S('cnYel', skin(yel, { rivets: 5, wear: 1.8, metal: '#8e7a5a', hatch: 3, post: (g, s) => { g.globalAlpha = .55; scrawl(g, 'CHARTER', s * .5, s * .5, s * .16, '#3a2a1a', .15, 1, s * .86); g.globalAlpha = 1; } }));
+  S('cnYelB', skin(yel, { kind: 'band', wear: 1.6, metal: '#8e7a5a' }));
+  S('cnIron', skin('#3b3a42', { kind: 'band', wear: 1.2, metal: '#b9714a', hatch: 2 }));
+  // the Charter's posters: faded, hand painted, a little too pleased with themselves
+  S('cnPost1', paper('#e3c25a', (g, s) => {
+    const cx = s * .5, cy = s * .56; g.fillStyle = '#c84a2a'; g.beginPath(); g.arc(cx, cy, s * .22, Math.PI, 0); g.fill();
+    for (let i = 0; i < 11; i++) { const a = Math.PI + i / 10 * Math.PI; pen(g, [[cx + Math.cos(a) * s * .25, cy + Math.sin(a) * s * .25], [cx + Math.cos(a) * s * .36, cy + Math.sin(a) * s * .36]], 7, '#c84a2a', .3); }
+    g.fillStyle = '#7a2a1a'; g.beginPath(); g.moveTo(s * .08, cy); g.lineTo(s * .2, s * .46); g.lineTo(s * .34, s * .47); g.lineTo(s * .4, s * .4); g.lineTo(s * .6, s * .42); g.lineTo(s * .7, s * .5); g.lineTo(s * .92, s * .49); g.lineTo(s * .92, cy); g.closePath(); g.fill();
+    pen(g, [[s * .08, cy], [s * .92, cy]], 5); pen(g, [[s * .2, s * .46], [s * .34, s * .47], [s * .4, s * .4], [s * .6, s * .42], [s * .7, s * .5]], 4);
+    pen(g, [[s * .44, s * .74], [s * .56, s * .6]], 9, '#5a3a22', .3); pen(g, [[s * .5, s * .58], [s * .58, s * .6], [s * .64, s * .66]], 10, '#9aa2ac', .4);
+    scrawl(g, 'THE CHARTER', cx, s * .15, s * .1, INK, .17, 1, s * .84); scrawl(g, 'WORK IS WORTH', cx, s * .84, s * .085, '#7a1e12', .16, 1, s * .86);
+    hatch(g, s * .62, s * .5, s * .1, 1.1, 5, s * .016, s * .005);
+  }));
+  S('cnPost2', paper('#b8402c', (g, s) => {
+    const cx = s * .5; g.fillStyle = cream; g.beginPath(); g.ellipse(cx, s * .52, s * .2, s * .14, -.3, 0, 7); g.fill(); pen(g, Array.from({ length: 15 }, (_, i) => { const a = i / 14 * 6.283; return [cx + Math.cos(a) * s * .2, s * .52 + Math.sin(a) * s * .14]; }), 5);
+    for (const [x, y] of [[.42, .47], [.5, .44], [.58, .47]]) { g.fillStyle = '#9be36a'; g.beginPath(); g.moveTo(x * s, (y - .07) * s); g.lineTo((x + .04) * s, y * s); g.lineTo(x * s, (y + .05) * s); g.lineTo((x - .04) * s, y * s); g.fill(); pen(g, [[x * s, (y - .07) * s], [(x + .04) * s, y * s], [x * s, (y + .05) * s], [(x - .04) * s, y * s], [x * s, (y - .07) * s]], 3); }
+    scrawl(g, 'DIG DEEP', cx, s * .17, s * .14, cream, .17, 1, s * .84); scrawl(g, 'THE CHARTER PAYS', cx, s * .8, s * .075, cream, .16, 1, s * .86); scrawl(g, 'EVENTUALLY', s * .66, s * .9, s * .05, yel, .16, 1.8);
+  }));
+  S('cnPost3', paper(cream, (g, s) => {
+    g.fillStyle = INK; g.fillRect(0, s * .06, s, s * .16); scrawl(g, 'NOTICE', s * .5, s * .14, s * .1, yel, .17);
+    scrawl(g, 'CLAIM JUMPERS', s * .5, s * .36, s * .075, INK, .15, 1.4, s * .86); scrawl(g, 'WILL BE', s * .5, s * .5, s * .075, INK, .15, 1.4); scrawl(g, 'FINED', s * .42, s * .64, s * .09, red, .17, 1.6);
+    pen(g, [[s * .28, s * .66], [s * .58, s * .62]], 5, red); scrawl(g, 'SHOT', s * .7, s * .7, s * .08, red, .18, 2);
+    scrawl(g, 'BY ORDER', s * .5, s * .86, s * .05, INK, .15); pen(g, Array.from({ length: 17 }, (_, i) => { const a = i / 16 * 6.283; return [s * .8 + Math.cos(a) * s * .08, s * .86 + Math.sin(a) * s * .07]; }), 3, red);
+  }));
+  // claim boards
+  S('cnClaim1', board(2.2, (g, w, h) => { scrawl(g, 'CLAIM 14', w * .5, h * .36, h * .4, cream, .17, 1, w * .88); scrawl(g, 'KEEP OFF', w * .5, h * .8, h * .2, '#e8b83a', .17, 1.4); }, '#7a5a3a'));
+  S('cnClaim2', board(2.2, (g, w, h) => { scrawl(g, 'SEAM 9', w * .4, h * .36, h * .4, '#e8b83a', .17, 1); scrawl(g, 'R. HOLT', w * .5, h * .8, h * .2, cream, .16, 1.6); pen(g, [[w * .78, h * .2], [w * .9, h * .5]], 6, '#c83a2a'); }, '#6a4a30'));
+  S('cnClaim3', board(2.2, (g, w, h) => { scrawl(g, 'NO DIGGING', w * .5, h * .34, h * .3, cream, .17, 1, w * .9); scrawl(g, 'ASK AT ASSAY', w * .5, h * .78, h * .18, '#e8b83a', .16, 1.5, w * .86); }, '#8a6440'));
+  S('cnArchSign', board(3.4, (g, w, h) => { scrawl(g, 'NEEDLES EYE', w * .5, h * .38, h * .42, '#e8b83a', .17, 1, w * .9); scrawl(g, 'HEADROOM 10 M', w * .5, h * .82, h * .17, cream, .16, 1.4, w * .7); }, '#5a4030'));
+  S('cnPump', board(1.6, (g, w, h) => { scrawl(g, 'PUMP', w * .5, h * .34, h * .36, INK, .17); scrawl(g, 'NO 3', w * .5, h * .76, h * .3, '#a8301e', .17, 1.3); }, '#d9b23e'));
+});
+
+/** A rough rock built on the theme's own dice. */
+const rock = (D: Dice) => boulder(() => D());
+/** The turn that makes a prop's front (+z) look from x, z toward tx, tz. */
+const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
+/** A board on two posts, leaning a little, with stones round its feet. */
+function claim(g: THREE.Object3D, mat: THREE.Material, D: Dice, h = 1.5) {
+  const lean = D(-.08, .08); for (const sx of [-1, 1]) beam([sx * .62, 0, 0], [sx * .6 + lean, h + .5, 0], .055, M.wood, g);
+  mk(plate(rrect(1.5, .68, .04), .07, .02), mat, [lean * .5, h + .1, .07], 0, [D(-.05, .05), 0, D(-.08, .08)], g);
+  for (let i = 0; i < 4; i++) mk(rock(D), M.rockB, [D(-.9, .9), .08, D(-.4, .4)], [D(.25, .45), D(.15, .3), D(.25, .45)], [0, D(0, 3), 0], g);
+}
+/** A hoarding: a plank wall on posts with a Charter poster pasted across it and the edge of an older one showing. */
+function hoarding(g: THREE.Object3D, mat: THREE.Material, D: Dice) {
+  for (const sx of [-1.45, 1.45]) { beam([sx, 0, -.1], [sx, 3.6, -.1], .09, M.wood, g); beam([sx, 2.2, -.1], [sx * .7, 0, -1.1], .06, M.wood, g); }
+  mk(slab(3.4, 2.4, .1, 1.2, .02), M.wood, [0, 2.3, -.02], 0, [0, 0, D(-.02, .02)], g);
+  mk(plate(rrect(2.1, 2.1, .02, 1), .03, 0), mat, [D(-.25, .25), 2.32, .06], 0, [0, 0, D(-.05, .05)], g);
+  mk(plate(rrect(.9, 1.2, .02, 1), .02, 0), M.post3, [1.05, 2.0, .045], 0, [0, 0, .12], g);
+  beam([-1.6, 3.55, .1], [1.6, 3.6, .1], .045, M.nD, g);
+}
+/** A pump jack: a skid, a yellow sampson post, and a walking beam with a horse head that nods over the well. Returns the beam's motion. */
+function pumpJack(g: THREE.Group, D: Dice, k: Kit) {
+  mk(slab(6.8, .34, 1.7, 2, .05), M.cnIron, [0, .17, 0], 0, 0, g);
+  for (const sz of [-1, 1]) { beam([-.2, .34, sz * .72], [.55, 3.45, sz * .12], .1, M.cnYelB, g); beam([1.3, .34, sz * .72], [.6, 3.45, sz * .12], .1, M.cnYelB, g); }
+  beam([.1, 1.6, -.5], [.1, 1.6, .5], .06, M.cnYelB, g);
+  mk(rbox(1.1, 1.0, 1.0, .06), M.cnRust, [-2.0, .84, 0], 0, 0, g); mk(can(.42, .5), M.cnIron, [-2.0, 1.4, 0], 0, [H2, 0, 0], g);
+  mk(plate(rrect(.8, .5, .03), .04, 0), M.cnPump, [-2.0, .9, .52], 0, 0, g);
+  mk(can(.32, .6), M.nS, [3.55, .5, 0], 0, 0, g); mk(ring(.36, .07, 1, 12), M.nD, [3.55, .82, 0], 0, [H2, 0, 0], g); beam([3.55, .8, 0], [3.55, 1.3, 0], .08, M.nS, g);
+  beam([3.55, .5, 0], [4.6, .3, .2], .09, M.cnRustB, g);
+  // the walking beam: one group that rocks on the post
+  const wb = new THREE.Group(); wb.position.set(.6, 3.55, 0); g.add(wb);
+  mk(slab(5.8, .42, .34, 2, .04), M.cnYel, [.4, 0, 0], 0, 0, wb);
+  mk(plate([[0, .5], [.55, .55], [.95, .2], [1.05, -.5], [.85, -1.2], [.45, -1.55], [.05, -1.25]], .44, .03), M.cnRust, [3.0, .1, -.22], 0, 0, wb);
+  beam([3.95, -1.3, 0], [3.95, -2.55, 0], .03, M.nD, wb);
+  for (const sz of [-1, 1]) beam([-2.3, 0, sz * .24], [-2.6, -1.85, sz * .38], .06, M.cnIron, wb);
+  mk(rbox(.9, .7, .5, .05), M.cnRust, [-2.55, .05, 0], 0, 0, wb);
+  // the crank and its counterweights, turning on the gearbox
+  const cr = new THREE.Group(); cr.position.set(-2.0, 1.4, 0); g.add(cr);
+  for (const sz of [-1, 1]) { mk(slab(.3, 1.9, .14, 1, .03), M.cnIron, [0, 0, sz * .58], 0, 0, cr); mk(blob(.75, .5, .2), M.cnRust, [0, -.85, sz * .6], 0, 0, cr); }
+  k.lamp(g, [-2.0, 2.0, .7], 7, LAMP, .5);
+  const ph = D(0, 6.28), sp = D(1.1, 1.5);
+  return (t: number) => { const a = t * sp + ph; wb.rotation.z = Math.sin(a) * .2; cr.rotation.z = -a; };
+}
+const can = (r: number, h: number) => lathe(hard([[0, -h / 2], [r - .02, -h / 2], [r, -h / 2 + .02], [r, h / 2 - .02], [r - .02, h / 2], [0, h / 2]]), 12);
+/** An ore cart: a riveted tub on four wheels, sometimes full. */
+function cart(g: THREE.Object3D, D: Dice, full: boolean, p: P3, r: P3) {
+  const c = new THREE.Group(); c.position.set(...p); c.rotation.set(...r); g.add(c);
+  mk(lathe(hard([[0, 0], [.62, 0], [.86, .78], [0, .78]]), 4), M.cnRust, [0, .34, 0], [1.1, 1, .8], [0, Math.PI / 4, 0], c);
+  mk(ring(.86 * 1.1, .05, 1, 4), M.nD, [0, 1.12, 0], [1, .74, 1], [H2, 0, Math.PI / 4], c);
+  for (const sx of [-.48, .48]) for (const sz of [-.38, .38]) { mk(can(.2, .1), M.cnIron, [sx, .2, sz], 0, [H2, 0, 0], c); }
+  if (full) for (let i = 0; i < 7; i++) mk(shard(.18, .7, 5, .3), M.ore, [D(-.4, .4), 1.05, D(-.3, .3)], 0, [D(-.6, .6), D(0, 3), D(-.6, .6)], c);
+}
+
+defineArt('canyon', {
+  shapes: {
+    // the arch's legs: the same rock, with iron straps, a ladder up one side and a lamp on a bracket
+    archLeg: (g, a, D) => { const z = a.side * 8.5;
+      mk(crag(2.0, 2.6, 13, 9, () => D(), 6), M.rockB, [0, 6, z], 0, [0, a.side, a.side * .06], g); mk(rock(D), M.rockB, [.5, .8, z + a.side * 2.6], [3.4, 2.4, 3.4], [0, 2, 0], g);
+      for (const y of [3.2, 9.4]) mk(ring(2.05 - y * .02, .09, .45, 14), M.cnIron, [0, y, z], 0, [H2, 0, 0], g);
+      for (let i = 0; i < 11; i++) beam([-2.05, 1 + i * .9, z - .3], [-2.05, 1 + i * .9, z + .3], .03, M.nD, g);
+      for (const s of [-.3, .3]) beam([-2.05, .4, z + s], [-1.95, 11, z + s], .04, M.nD, g);
+      beam([-1.9, 7.6, z - a.side * 1.4], [-3.0, 8.2, z - a.side * 2.2], .05, M.nD, g); mk(blob(.32, .4, .32), M.visG, [-3.0, 7.85, z - a.side * 2.2], 0, 0, g);
+    },
+    // the lintel: the same slab and boulders, strapped with iron, a winch on top with its jib over the road, lamps hung under it, and the sign
+    archTop: (g, a, D) => {
+      mk(slab(4.4, 3, 22, 5, .7), M.rockB, [0, 12.6, 0], 0, [0, 0, .04], g); mk(rock(D), M.rockB, [0, 14.6, -4], [5.6, 3.4, 6.6], [0, 1, 0], g); mk(rock(D), M.rockB, [.4, 14.2, 5], [4.6, 3, 5.6], [0, 2, 0], g);
+      for (const z of [-6.5, 0, 6.5]) { mk(rbox(4.7, .22, .45, .04), M.cnIron, [0, 14.15, z], 0, [0, 0, .04], g); for (const sx of [-1, 1]) mk(rbox(.22, 3.2, .45, .04), M.cnIron, [sx * 2.32, 12.6, z], 0, 0, g); }
+      // the winch: a drum on two frames, a jib out over the road, the cable down to a hook and an ore bucket
+      for (const sz of [-1, 1]) { beam([-1.2, 14.1, 1.4 + sz * .9], [0, 16.2, 1.4 + sz * .9], .09, M.cnYelB, g); beam([1.2, 14.1, 1.4 + sz * .9], [0, 16.2, 1.4 + sz * .9], .09, M.cnYelB, g); }
+      mk(can(.55, 1.6), M.cnRust, [0, 15.7, 1.4], 0, [H2, 0, 0], g); mk(ring(.6, .06, 1, 14), M.nD, [0, 15.7, .6], 0, 0, g); mk(ring(.6, .06, 1, 14), M.nD, [0, 15.7, 2.2], 0, 0, g);
+      beam([.3, 15.9, 1.4], [5.4, 16.4, 1.2], .1, M.cnYelB, g); beam([.4, 14.2, 1.4], [5.4, 16.4, 1.2], .07, M.cnYelB, g); mk(can(.22, .3), M.nD, [5.4, 16.3, 1.2], 0, [H2, 0, 0], g);
+      beam([5.4, 16.1, 1.2], [5.4, 8.0, 1.2], .025, M.nD, g); mk(ring(.18, .05, 1, 10), M.nD, [5.4, 7.85, 1.2], 0, [0, 0, 0], g);
+      { const b = new THREE.Group(); b.position.set(5.4, 6.7, 1.2); b.rotation.y = .5; g.add(b); mk(lathe(hard([[0, 0], [.45, 0], [.6, .9], [0, .9]]), 6), M.cnRust, [0, 0, 0], 0, 0, b); for (const s of [-1, 1]) beam([s * .55, .85, 0], [0, 1.1, 0], .025, M.nD, b); for (let i = 0; i < 4; i++) mk(shard(.15, .6, 5, .3), M.ore, [D(-.25, .25), .9, D(-.25, .25)], 0, [D(-.5, .5), 0, D(-.5, .5)], b); }
+      // the sign over the road, and two lamps hung under the stone either side of it
+      beam([-.2, 11.1, -1.6], [-.2, 9.6, -1.6], .02, M.nD, g); beam([-.2, 11.1, 1.6], [-.2, 9.6, 1.6], .02, M.nD, g);
+      mk(plate(rrect(4.2, 1.25, .05), .1, .02), M.cnArchSign, [-.25, 9.2, 0], 0, [0, -H2, D(-.04, .04)], g);
+      for (const z of [-4.4, 4.4]) { beam([0, 11.1, z], [0, 10.3, z], .03, M.nD, g); mk(lathe(hard([[.3, 0], [.25, .1], [0, .24]]), 8), M.cnIron, [0, 10.25, z], 0, 0, g); mk(blob(.36, .44, .36), M.visG, [0, 9.95, z], 0, 0, g); }
+      mk(plate(rrect(1.4, 1.9, .02, 1), .03, 0), M.cnPost1, [-2.26, 12.4, -7.5], 0, [0, -H2, .04], g);
+    },
+  },
+  mark: (k, at) => {
+    // The arch's own lamps light the road under it; the ground round its feet is kept for its rubble and nothing else is put there.
+    if (!MAP.arch) return; const ang = Math.atan2(ROAD.dz, ROAD.dx), g = new THREE.Group(); g.position.set(at[0], 0, at[1]); g.rotation.y = -ang;
+    for (const z of [-4.4, 4.4]) k.lamp(g, [0, 9.6, z], 15, LAMP, 1.1); for (const s of [-1, 1]) k.lamp(g, [-3, 7.6, s * 6.3], 9, LAMP, .7);
+    for (const s of [-1, 1]) { const q = roadPt(MAP.arch, s * 8.5); k.keep(q[0], q[1], 5); }
+    // spilt ore and an upturned cart under the bucket
+    k.put(...roadPt(MAP.arch + 5.5, 5.8), -ang + .6, 1.4, g2 => { cart(g2, k.D, false, [0, .5, 0], [1.3, 0, .2]); for (let i = 0; i < 6; i++) mk(shard(.16, .6, 5, .3), M.ore, [k.D(-1.4, 1.4), .15, k.D(-1, 1)], 0, [k.D(-1.4, 1.4), 0, k.D(-1, 1)], g2); });
+  },
+  dress: k => {
+    const D = k.D, ang = Math.atan2(ROAD.dz, ROAD.dx), K = MAP.k || 1, L = ROAD.len, arch = MAP.arch || -99;
+    // the pipeline: rusted pipe on timber trestles along the left of the road, broken where something stands in its way
+    { let prev: [number, number] | null = null; const side = -7.4;
+      for (let s = 18; s < L - 16; s += 6.5) { const [x, z] = roadPt(s, side); const ok = Math.abs(s - arch) > 11 && k.open(x, z, .8, { road: true });
+        if (ok) { const pr = prev; k.put(x, z, -ang, .9, g => { for (const sz of [-.55, .55]) beam([0, 0, sz], [0, 1.05, sz * .85], .07, M.wood, g); beam([0, .82, -.62], [0, .82, .62], .06, M.wood, g); mk(ring(.36, .07, 1, 12), M.cnIron, [0, 1.12, 0], 0, [0, H2, 0], g);
+            if (pr) tubeTo(g, -6.5, 1.12); if (D() < .22) { beam([0, 1.4, 0], [0, 2.0, 0], .06, M.nS, g); mk(ring(.34, .045, 1, 12), M.pR, [0, 2.05, 0], 0, [H2, 0, 0], g); for (let i = 0; i < 4; i++) beam([0, 2.05, 0], [Math.cos(i * 1.57) * .32, 2.05, Math.sin(i * 1.57) * .32], .025, M.nD, g); } });
+          prev = [x, z]; } else prev = null; } }
+    function tubeTo(g: THREE.Object3D, dx: number, y: number) { mk(tube([[0, y, 0], [dx * .5, y - .06, 0], [dx, y, 0]], .32, 10), M.cnRustB, 0, 0, 0, g); }
+    // pump jacks, nodding out in the open
+    { let n = 0; for (let i = 0; i < 60 && n < Math.round(4 * K); i++) { const a = D(0, 6.28), d = D(55, 150) * K, x = Math.cos(a) * d + ROAD.dx * d * .3, z = Math.sin(a) * d; if (!k.open(x, z, 5)) continue; n++; k.moving(x, z, D(0, 6.28), 5, g => pumpJack(g, D, k)); } }
+    // a short rail with ore carts, out by the yard
+    { for (let i = 0; i < 50; i++) { const a = D(0, 6.28), d = D(52, 80), x = Math.cos(a) * d, z = Math.sin(a) * d, ry = D(0, 6.28), ok = [-8, 0, 8].every(o => k.open(x + Math.cos(ry) * o, z - Math.sin(ry) * o, 1.6)); if (!ok) continue;
+      k.put(x, z, ry, 9, g => { for (let j = 0; j < 19; j++) mk(slab(.24, .14, 1.6, 1, .02), M.wood, [-8.1 + j * .9, .07, D(-.05, .05)], 0, [0, D(-.06, .06), 0], g); for (const sz of [-.5, .5]) beam([-8.4, .19, sz], [8.4, .19, sz], .045, M.nS, g);
+        mk(slab(.6, .7, 1.8, 1, .05), M.wood, [8.6, .35, 0], 0, 0, g); for (let j = 0; j < 3; j++) mk(rock(D), M.rockB, [9.3, .2, D(-1, 1)], [.6, .45, .6], 0, g);
+        cart(g, D, true, [-4.5, .2, 0], [0, 0, 0]); cart(g, D, true, [-2.6, .2, 0], [0, 0, 0]); cart(g, D, false, [9.6, .62, 1.6], [0, .4, 1.5]);
+        for (let j = 0; j < 8; j++) mk(shard(.16, .6, 5, .3), M.ore, [D(9, 11), .15, D(.4, 2.6)], 0, [D(-1.4, 1.4), 0, D(-1, 1)], g);
+        claim(g, M.cnClaim2, D, 1.2); }); break; } }
+    // Charter hoardings facing the road, and claim boards along it and out on the flats
+    { let n = 0; for (let s = 30; s < L - 20 && n < 4; s += D(18, 30)) { const off = (n % 2 ? 1 : -1) * D(10, 12), [x, z] = roadPt(s, off), [tx, tz] = roadPt(s - 12, 0); if (Math.abs(s - arch) < 14 || !k.open(x, z, 2)) continue; n++; k.put(x, z, face(x, z, tx, tz) + D(-.2, .2), 2, g => hoarding(g, [M.cnPost1, M.cnPost2, M.cnPost3][n % 3], D)); } }
+    { const mats = [M.cnClaim1, M.cnClaim2, M.cnClaim3]; let n = 0; for (let i = 0; i < 90 && n < Math.round(14 * K); i++) { let x: number, z: number, ry: number;
+      if (i % 2) { const s = D(14, L - 10), off = (D() < .5 ? -1 : 1) * D(6.5, 9); [x, z] = roadPt(s, off); const t = roadPt(s - 6, 0); ry = face(x, z, t[0], t[1]) + D(-.4, .4); } else { x = D(-170, 170) * K + MAP.out[0] / 2; z = D(-140, 140) * K + MAP.out[1] / 2; ry = D(0, 6.28); }
+      if (!k.open(x, z, 1.1, { road: true })) continue; n++; k.put(x, z, ry, 1.1, g => claim(g, mats[n % 3], D)); } }
+    // round the yard: a stack of spare pipe and a rusted fuel tank on its cradle
+    { let n = 0; for (let i = 0; i < 40 && n < 3; i++) { const a = D(0, 6.28), d = D(37, 46), x = Math.cos(a) * d, z = Math.sin(a) * d; if (!k.open(x, z, 2.4, { base: true })) continue; n++;
+      k.put(x, z, D(0, 6.28), 2.4, g => { if (n % 2) { for (let j = 0; j < 6; j++) { const row = j < 3 ? 0 : 1, c = j < 3 ? j : j - 3; mk(can(.3, 4.6), M.cnRustB, [0, .3 + row * .52, (c - (row ? .5 : 1)) * .62], 0, [0, 0, H2], g); } beam([-1.6, 0, -1], [-1.6, .5, -1], .05, M.wood, g); }
+        else { mk(can(1.1, 4.2), M.cnYelB, [0, 1.5, 0], 0, [0, 0, H2], g); for (const x of [-1.4, 1.4]) mk(slab(.3, .9, 2.2, 1, .04), M.wood, [x, .45, 0], 0, 0, g); mk(ring(1.12, .06, 1, 16), M.cnIron, [.8, 1.5, 0], 0, [0, H2, 0], g); } }); } }
+  },
+});
+void slab; void rod; void tone; void brush; void sky; void nicks; void frame; void paint;

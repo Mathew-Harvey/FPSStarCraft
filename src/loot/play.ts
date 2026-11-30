@@ -14,7 +14,7 @@ import { hasTag } from '../core/combat';
 import { costOf } from '../core/econ';
 import { unitRule, type Weapon } from '../core/registry';
 import { DRIVE_WEAK } from '../weak';
-import { makeItem, rollDrop, canHold, holdable, isValidCode, codeParts, GRADES, DROP_WORD, FAMILY_NAME, STOCK, BURST_GAP, type Item, type GunItem, type Family } from './items';
+import { makeItem, rollDrop, canHold, holdable, isValidCode, codeParts, GRADES, DROP_WORD, FAMILY_NAME, STOCK, BURST_GAP, type Item, type GunItem, type Family, type TrickId } from './items';
 import { addItem, scrap as scrapItem, takeOff, gunId, emptyRack, RACK, type Rack, type RackItem, type Result } from './rack';
 import type { RackSave } from './save';
 
@@ -177,7 +177,11 @@ export function heldZoom(g: Game): number { const it = heldItem(g); return it &&
 // ---------------------------------------------------------------- drops
 
 /** Things only the screen cares about, set by src/loot/show.ts in the browser: a drop landed (for its sound). */
-export const LOOT_SHOW: { landed?: (g: Game, d: Drop) => void; /** the server did not agree with a slot shown ahead of it */ refused?: (g: Game) => void } = {};
+export const LOOT_SHOW: { landed?: (g: Game, d: Drop) => void; /** the server did not agree with a slot shown ahead of it */ refused?: (g: Game) => void;
+  /** a found Ironhold gun's trick went off at `at` (toward `to`), for its look (src/loot/gunfx.ts trickFx) */ trick?: (g: Game, id: TrickId, at: THREE.Vector3, to: THREE.Vector3 | null, u?: Unit | Building) => void;
+  /** the tracer width a found Ironhold gun's trick line is sent with (src/loot/gunkit.ts ironW), or 0 for the plain one */ trickW?: (it: Item, id: TrickId) => number } = {};
+/** The width a trick's line is drawn with: its own look for an Ironhold gun, else the plain line's. */
+const trickW = (it: Item, id: TrickId, plain: number) => LOOT_SHOW.trickW?.(it, id) || plain;
 
 function addDrop(g: Game, L: LootState, code: number, x: number, z: number, big: boolean): Drop {
   const d: Drop = { id: L.next++, code, x, z, t: big ? LOOT.deathLife : LOOT.life, big, at: g.time }; L.drops.push(d);
@@ -190,9 +194,9 @@ function addDrop(g: Game, L: LootState, code: number, x: number, z: number, big:
 export function lootKill(g: Game, u: Unit, from: Unit | Building | null) {
   if (!g.net && g.loot) { const dp = u.pilot || (u === g.me && g.human[u.team] ? OFFLINE_PID : 0); if (dp) deathDrop(g, g.loot, dp, u); }   // the player's own body, driven or watched from above
   if (!from || !isUnit(from) || from.team === u.team || !isEnemy(from.team, u.team)) return;
-  if (g.net) { if (from === g.me && g.loot) killPerks(g, from); return; }
+  if (g.net) { if (from === g.me && g.loot) killPerks(g, from, u); return; }
   const pid = pidOf(g, from); if (!pid) return;
-  const L = lootOf(g), c = carryOf(L, pid); killPerks(g, from);
+  const L = lootOf(g), c = carryOf(L, pid); killPerks(g, from, u);
   if (g.unpaid.has(u)) return; const [o, f] = costOf(u.kind); if (o + f < LOOT.minCost) return;
   c.kills++;
   const code = rollDrop({ matchSeed: L.seed, victimId: u.id, killCount: c.kills, victimCost: o + f, minute: g.time / 60, weak: false, streak: 0, side: fac(from.team) as 0 | 1 | 2, dropEvery: 1, hold: holdable(from.kind), holdOdds: LOOT.holdOdds });
@@ -209,9 +213,10 @@ function deathDrop(g: Game, L: LootState, pid: number, u: Unit) {
   c.slots = [0, 0]; c.brought = ['', '']; c.drawn = 0; c.ammo[1] = c.ammo[2] = 0; L.ver++;
 }
 /** Paymaster banks ore where the world is kept (offline, or the server); Quick refills the magazine on the killer's own machine. */
-function killPerks(g: Game, from: Unit) {
+function killPerks(g: Game, from: Unit, u: Unit) {
   const it = heldItem(g, from); if (!it) return;
   for (const t of it.tricks) {
+    if ((t.id === 'paymaster' || t.id === 'quick') && from === g.me) LOOT_SHOW.trick?.(g, t.id, new THREE.Vector3(u.pos.x, UNIT[u.kind].bodyY, u.pos.z), null);
     if (t.id === 'paymaster' && !g.net) { g.purse[from.team] = (g.purse[from.team] || 0) + t.strength; if (from === g.me) g.hud.damage(new THREE.Vector3(from.pos.x, 2.4, from.pos.z), `+${t.strength} ORE`, 'shield'); }
     if (t.id === 'quick' && from === g.me && it.kind === 'gun') { if (g.reloadT > 0) g.cancelReload(); g.ammo = Math.min(it.mag, g.ammo + Math.ceil(it.mag * t.strength)); }
   }
@@ -344,15 +349,16 @@ export function lootHit(g: Game, t: Unit | Building, amt: number) {
         const D = new THREE.Vector3(t.pos.x - me.pos.x, 0, t.pos.z - me.pos.z); if (D.lengthSq() < 1e-6) D.set(Math.sin(g.yaw), 0, Math.cos(g.yaw)); D.normalize();
         const o = new THREE.Vector3(t.pos.x, UNIT[t.kind].bodyY + (t.pos.y || 0) + (t.alt || 0), t.pos.z).addScaledVector(D, UNIT[t.kind].rad + .25);
         const h = g.ray(o, D, LOOT.pierceReach, -1, t);
-        if (h?.unit && h.unit !== me && isEnemy(me.team, h.unit.team)) { g.damage(h.unit, amt * s, me, false); g.tracer(o, o.clone().addScaledVector(D, h.dist), undefined, .05); }
+        if (h?.unit && h.unit !== me && isEnemy(me.team, h.unit.team)) { g.damage(h.unit, amt * s, me, false); const e = o.clone().addScaledVector(D, h.dist); g.tracer(o, e, undefined, trickW(it, 'pierce', .05)); LOOT_SHOW.trick?.(g, 'pierce', o, e); }
       }
-      if (tr.id === 'blast') { const n = 2.5; for (const o of g.units) if (o.alive && o !== t && isEnemy(me.team, o.team) && Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z) <= n + UNIT[o.kind].rad) g.damage(o, amt * s, me, false); g.fx?.blastAt?.(t.pos, n * .6); }
+      if (tr.id === 'blast') { const n = 2.5; for (const o of g.units) if (o.alive && o !== t && isEnemy(me.team, o.team) && Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z) <= n + UNIT[o.kind].rad) g.damage(o, amt * s, me, false); g.fx?.blastAt?.(t.pos, n * .6); LOOT_SHOW.trick?.(g, 'blast', new THREE.Vector3(t.pos.x, (t.pos.y || 0) + .3, t.pos.z), null); }
       if (tr.id === 'arc') {
         let best: Unit | null = null, bd = 6; for (const o of g.units) { if (!o.alive || o === t || !isEnemy(me.team, o.team) || o.inside) continue; const d = Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z); if (d < bd) { bd = d; best = o; } }
-        if (best) { g.damage(best, amt * s, me, false); const a = new THREE.Vector3(t.pos.x, isUnit(t) ? UNIT[t.kind].bodyY : 1.5, t.pos.z), b = new THREE.Vector3(best.pos.x, UNIT[best.kind].bodyY, best.pos.z); g.tracer(a, b, undefined, .06); }
+        if (best) { g.damage(best, amt * s, me, false); const a = new THREE.Vector3(t.pos.x, isUnit(t) ? UNIT[t.kind].bodyY : 1.5, t.pos.z), b = new THREE.Vector3(best.pos.x, UNIT[best.kind].bodyY, best.pos.z); g.tracer(a, b, undefined, trickW(it, 'arc', .06)); LOOT_SHOW.trick?.(g, 'arc', a, b); }
       }
-      if (tr.id === 'burn') { const was = L.burns.find(b => b.t === t); const add = amt * s; if (was) { was.left = Math.max(was.left, add); was.ticks = LOOT.burnTicks; was.code = it.code; } else L.burns.push({ t, left: add, ticks: LOOT.burnTicks, next: g.time + LOOT.burnT / LOOT.burnTicks, code: it.code }); }
+      if (tr.id === 'burn') { const was = L.burns.find(b => b.t === t); const add = amt * s; if (was) { was.left = Math.max(was.left, add); was.ticks = LOOT.burnTicks; was.code = it.code; } else L.burns.push({ t, left: add, ticks: LOOT.burnTicks, next: g.time + LOOT.burnT / LOOT.burnTicks, code: it.code }); LOOT_SHOW.trick?.(g, 'burn', new THREE.Vector3(t.pos.x, isUnit(t) ? UNIT[t.kind].bodyY : 1.5, t.pos.z), null, t); }
       if (tr.id === 'leech' && !g.net && me.alive) me.hp = Math.min(me.maxHp, me.hp + amt * s);
+      if (tr.id === 'leech' || tr.id === 'shieldcut' || tr.id === 'platecut') LOOT_SHOW.trick?.(g, tr.id, new THREE.Vector3(t.pos.x, isUnit(t) ? UNIT[t.kind].bodyY : 1.5, t.pos.z), null);
     }
   } finally { L.inTrick = false; }
 }
@@ -365,7 +371,7 @@ export function lootMiss(g: Game, end: { x: number; y: number; z: number }, d: {
   else v.y = Math.abs(v.y) * .6 + .02;
   v.normalize(); o.addScaledVector(v, .1);
   const h = g.ray(o, v, LOOT.skipReach, -1, me), e2 = o.clone().addScaledVector(v, h ? h.dist : LOOT.skipReach);
-  g.tracer(o, e2, undefined, .04);
+  g.tracer(o, e2, undefined, trickW(it!, 'skip', .04)); LOOT_SHOW.trick?.(g, 'skip', o, e2);
   if (h?.unit && isEnemy(me.team, h.unit.team)) { L.inTrick = true; try { g.damage(h.unit, dmg * tr.strength, me, false); } finally { L.inTrick = false; } }
 }
 /** After the server lets a claim stand: Leech heals the body that made it, by the gun the claim names. */

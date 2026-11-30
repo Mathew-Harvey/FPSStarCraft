@@ -700,6 +700,12 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 .lootrack .rf .hint2{margin-left:auto;font-size:14px;color:var(--muted);cursor:default}
 .lootrack .rn{padding:0 16px 10px;color:var(--yel);font-size:16px;letter-spacing:.06em}.lootrack .rw{padding:0 16px 10px;color:#ff8a7a;font-size:14px;letter-spacing:.06em}
 
+/* Each Ironhold gun drawn side-on from its own parts (src/loot/gunkit.ts gunIcon): on the pick-up card, the rack card and each rack place. */
+.gunpic{display:flex;justify-content:center;padding:6px 10px 2px}.gunpic svg{display:block;max-width:100%;height:auto;filter:drop-shadow(3px 3px 0 rgba(0,0,0,.45))}
+.lootcard .gunpic{background:radial-gradient(ellipse at 50% 60%,rgba(255,255,255,.08),transparent 70%);border-bottom:2px dashed #2c2838}
+.lootrack .rd .gunpic{margin:4px -4px 2px;background:rgba(255,255,255,.04)}
+.lootrack .rc .gunpic{padding:0;margin:-2px 0 1px;justify-content:flex-start;opacity:.92}.lootrack .rc .gunpic svg{width:100%;max-width:120px}
+.lootrack .rc:has(.gunpic){height:82px}
 /* The menu's Rack screen and the bringing strip (src/loot/front.ts): the in-match rack panel's cards, laid in the menu. */
 #pRack[hidden]{display:none}
 .lootrack.rackscr{position:relative;left:auto;top:auto;transform:none;width:auto;max-width:1180px}

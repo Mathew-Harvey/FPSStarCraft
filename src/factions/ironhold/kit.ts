@@ -94,6 +94,7 @@ export function aiGun(g: Game, u: Unit, dt: number, gun: Gun, look = gun.range +
 import { abilitiesOf, whyNot, useAbility, type Target } from '../../core/ability';
 import type { Hit, Weapon } from '../../core/registry';
 import { noteCone } from '../../gunplay';
+import { drivenW, DRIVEN_HOOK } from '../../loot/gunkit';
 /** Where the crosshair points for an ability: the body or building under it, else the ground, else a spot `far` metres ahead. */
 export function aimTarget(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null, far = 30): Target {
   const t = look?.unit || look?.b; if (t && look!.dist < 80) return { x: t.pos.x, z: t.pos.z, id: t.id };
@@ -132,7 +133,8 @@ export function driveGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3
     let hit = g.ray(eye, d, far, -1, me); if (hit && ((hit.unit && !isEnemy(me.team, hit.unit.team)) || (hit.b && !isEnemy(me.team, hit.b.team)))) hit = null;
     if (hit && hit.dist > gun.range) { const t = hit.unit || hit.b; if (!t || gap(g, me, t) - (hit.unit ? UNIT[hit.unit.kind].rad : 0) > gun.range) hit = null; }
     let dl = hit ? hit.dist : gun.range; if (!hit && d.y < 0) dl = Math.min(dl, -eye.y / d.y);
-    const end = V3().copy(eye).addScaledVector(d, dl); if (i % 2 === 0) g.tracer(from, end, tracerMat, o.tracer ?? .08);
+    const end = V3().copy(eye).addScaledVector(d, dl); if (i % 2 === 0) g.tracer(from, end, tracerMat, drivenW(me.kind) || (o.tracer ?? .08));   // each body's own round (src/loot/gunfx.ts)
+    if (i % 2 === 0 && (hit || d.y < 0)) DRIVEN_HOOK.impact?.(g, me.kind, end, d, !hit ? 'dirt' : hit.prop ? g.surfOf(hit.prop) : hit.b ? g.surfOf(hit.b) : hit.unit ? 'flesh' : 'rock');
     const t = hit && (hit.unit || hit.b) || null;
     if (t && fair(g, me, t)) { const dm = gun.hit(g, me, t) * mul / (o.pellets || 1) * (hit!.head ? weapon.crit ?? 2 : 1); g.damage(t, dm, me, !!hit!.head); total += dm; any = t; weak = weak || !!hit!.head; g.fx.aim(end, d); }
     else if (hit?.prop) g.damageProp(hit.prop, 6 * mul, me, end);

@@ -15,11 +15,18 @@ import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMIL
 import { PANEL, rackKeyText, refuseWords } from './input';
 import { ARMS } from '../net-arms';
 import { DRIVE_WEAK } from '../weak';
+// ---- Ironhold gun art (stage 6): every found gun drawn from its own code, in the hands, on the ground, on the card and the Rack
+import { figure } from '../meshes';
+import { gunIcon, gunRecipe, IRON_FAMS, type IronFam } from './gunkit';
+import { heldGun } from './gunmesh';
+import { gunView } from './gunview';
+import { gunFxTick } from './gunfx';
+const isIron = (f: string) => IRON_FAMS.includes(f as IronFam);
 
 /** Every look of the drops, in one place. */
 export const LOOT_LOOK = {
   /** How big the gun on the ground is against its view model, how high it floats, how far it bobs (m) and how fast it bobs and turns. */
-  scale: 1.15, height: .55, bob: .08, bobHz: .35, spin: 1.1,
+  scale: 1.15, ironScale: 1, height: .55, bob: .08, bobHz: .35, spin: 1.1,
   /** The beam: how tall, how wide at the foot and at the top (m), and how bright, by grade (Issue to One-off). */
   beamH: [2.2, 2.8, 3.4, 4.4, 5.6], beamR: [.11, .26], beamA: [.5, .6, .7, .85, 1],
   /** The ring on the ground: radius (m) and how bright; the soft disc inside it. */
@@ -80,11 +87,12 @@ const glow = (fs: string, color: string, a: number, extra: Record<string, THREE.
 
 /** A drop's group: the turning gun, its beam and its ring. Made inside offDice. */
 function dropMesh(d: Drop): THREE.Group {
-  const it = itemOf(d.code), gi = gradeOf(d.code), color = colorOf(d.code), L = LOOT_LOOK, root = new THREE.Group();
-  let tpl = MODELS.get(it.family); if (!tpl) MODELS.set(it.family, tpl = familyModel(it.family));
-  const gun = tpl.clone(); gun.scale.setScalar(L.scale); gun.rotation.z = .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = L.height; root.add(spin);
-  // a band of the grade's colour round the gun, so its grade reads on the gun itself too
-  const band = new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 })); band.position.set(0, 0, -.1); gun.add(band);
+  const it = itemOf(d.code), gi = gradeOf(d.code), color = colorOf(d.code), L = LOOT_LOOK, root = new THREE.Group(), iron = isIron(it.family);
+  // an Ironhold gun is its own model, from its code (src/loot/gunmesh.ts); a Tuning or a Graft is its family's toy
+  let tpl = iron ? null : MODELS.get(it.family); if (!iron && !tpl) MODELS.set(it.family, tpl = familyModel(it.family));
+  const gun = iron ? heldGun(d.code) : tpl!.clone(); gun.scale.setScalar(iron ? L.ironScale : L.scale); gun.rotation.z = .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = L.height; root.add(spin);
+  // a band of the grade's colour round the toy, so its grade reads on it too (an Ironhold gun shows its grade in its own parts)
+  if (!iron) { const band = new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 })); band.position.set(0, 0, -.1); gun.add(band); }
   const h = L.beamH[gi] * (d.big ? 1.25 : 1), beam = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[1], L.beamR[0], h, 16, 1, true), glow(BEAM_FS, color, L.beamA[gi]));
   beam.position.y = h / 2; root.add(beam);
   const core = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[0] * .35, L.beamR[0] * .25, h * .8, 8, 1, true), glow(BEAM_FS, '#ffffff', L.beamA[gi] * .55)); core.position.y = h * .4; root.add(core);
@@ -102,13 +110,14 @@ function tickMeshes(g: Game, L: LootState, S: Show, dt: number) {
     u.beam.material.uniforms.uA.value = u.base[0] * k * near; u.core.material.uniforms.uA.value = u.base[1] * k * near; u.ring.material.uniforms.uA.value = u.base[2] * k * near;
     u.spin.visible = k > .3 || d.t > .6;
   }
-  for (const [id, m] of S.meshes) if (!seen.has(id)) { g.scene.remove(m); m.traverse(o => { const q = o as THREE.Mesh; if (q.isMesh) { q.geometry.dispose(); if ((q.material as THREE.Material).type === 'ShaderMaterial' && (q.material as any).uniforms?.uA) (q.material as THREE.Material).dispose(); } }); S.meshes.delete(id); }
+  for (const [id, m] of S.meshes) if (!seen.has(id)) { g.scene.remove(m); m.traverse(o => { const q = o as THREE.Mesh; if (q.isMesh && !q.userData.shared) { q.geometry.dispose(); if ((q.material as THREE.Material).type === 'ShaderMaterial' && (q.material as any).uniforms?.uA) (q.material as THREE.Material).dispose(); } }); S.meshes.delete(id); }
 }
 
 // ---------------------------------------------------------------- the view model
 const STRIPE: Record<string, [number, number, number, number]> = { rifle: [.054, .05, .05, .34], scatter: [.07, .06, .05, .36], long: [.048, .05, .02, .5], pistol: [.045, .055, -.08, .24] };
 /** A found gun in the hands: its family's view model (the burst rifle uses the rifle's), posed as that family's stock gun is. */
 export function foundView(g: Game, pose: VmPose, rl: number, it: GunItem) {
+  if (live(g) && isIron(it.family)) { gunView(g, pose, it, (g as any).lampDt || 1 / 60); return; }   // its own model and animations (src/loot/gunview.ts)
   const key = FAMILY_VM[it.family], v = g.vm[key]; if (!v) return;
   if (key === 'scatter') { const cd = it.cd, pump = g.fireCd > 0 ? Math.sin(Math.min(1, (cd - g.fireCd) / (cd * .8)) * Math.PI) : 0; pose(v, 0, 0, rl * .12 + g.ads * .16); v.userData.mag.position.z = -.42 + pump * .12 + (rl > 0 ? Math.abs(Math.sin(g.reloadT * 9)) * .1 : 0); }
   else { const m = v.userData.mag; if (v.userData.magY === undefined) v.userData.magY = m.position.y; const long = key === 'long'; pose(v, g.ads, 0, rl * .14 + (long && g.fireCd > 0 ? Math.sin(Math.min(1, 1 - g.fireCd / it.cd) * Math.PI) * .05 * (1 - g.ads * .6) : 0)); m.position.y = v.userData.magY - (rl > .5 ? (rl - .5) * .5 : 0); }
@@ -169,7 +178,7 @@ function tickCard(g: Game, L: LootState, S: Show) {
   if (own) card.stats = own.stats;
   const out = full ? (held ? held : itemOf(slots[0])) : null;
   c.style.setProperty('--gc', G.color); c.className = `lootcard g${gi}`;
-  c.innerHTML = `<div class="lch"><div class="lcg c">${esc(G.name)} · ${esc(card.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gi, G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))}</div></div>`
+  c.innerHTML = `<div class="lch"><div class="lcg c">${esc(G.name)} · ${esc(card.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gi, G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))}</div></div>${gunPic(d.code, 300, 92)}`
     + `<div class="lcd"><b class="d">${esc(dps.value)}</b><span class="c">damage a second</span>${dps.delta === 0 ? '' : `<i class="${dps.good ? 'up' : 'dn'}">${dps.good ? '&#9650;' : '&#9660;'} ${esc(dps.deltaText)}</i>`}</div>`
     + `<div class="lcs">${statRows(card.stats)}</div>`
     + (it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : '')
@@ -183,13 +192,20 @@ function tickCard(g: Game, L: LootState, S: Show) {
 export function rackDetail(code: number, extra = ''): string {
   if (!code) return `<div class="rd none c">Pick a gun</div>`;
   const it = itemOf(code), d = describe(it, STOCK[it.family]), G = GRADES[gradeOf(code)];
-  return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(code), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div><div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div>${extra}</div>`;
+  return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(code), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div>${gunPic(code, 300, 92)}<div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div>${extra}</div>`;
 }
 /** A rack card (one place of the rack's grid): grade stripe, short name, grade and tricks. `tag` goes before the grade (Bringing, Brought). */
 export function rackCard(code: number, i: number, sel: boolean, tag = '', empty = ''): string {
   if (!code) return `<div class="rc empty${sel ? ' sel' : ''}" data-i="${i}"><span class="c">${esc(empty)}</span></div>`;
   const it = itemOf(code), G = GRADES[gradeOf(code)];
-  return `<div class="rc${sel ? ' sel' : ''}${tag ? ' tagged' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i><b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${esc(tag)}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
+  return `<div class="rc${sel ? ' sel' : ''}${tag ? ' tagged' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i>${gunPic(code, 120, 34)}<b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${esc(tag)}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
+}
+/** The drawn side-on picture of an Ironhold gun (src/loot/gunkit.ts gunIcon), '' for a Tuning or a Graft. Kept by code and size. */
+const PICS = new Map<string, string>();
+function gunPic(code: number, w: number, h: number): string {
+  if (!isIron(itemOf(code).family)) return ''; const k = `${code}|${w}`; let p = PICS.get(k);
+  if (p === undefined) { p = `<div class="gunpic">${gunIcon(code, undefined, w, h)}</div>`; PICS.set(k, p); if (PICS.size > 400) PICS.delete(PICS.keys().next().value!); }
+  return p;
 }
 /** The short name a slot shows: a One-off's own name, else its family. */
 const shortName = (it: Item) => it.grade === 'oneoff' ? it.name : familyWord(it.family);
@@ -218,7 +234,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
     if (!code) return `<div class="rc empty${L.rackSel === i ? ' sel' : ''}" data-i="${i}"><span class="c">${empty}</span></div>`;
     const it = itemOf(code), G = GRADES[gradeOf(code)], wrong = !canHold(me.kind, it);
     const tag = i < PANEL.held ? ((c as any).brought?.[i] ? 'Brought' : '') : '';
-    return `<div class="rc${L.rackSel === i ? ' sel' : ''}${wrong ? ' wrong' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i><b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${tag}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
+    return `<div class="rc${L.rackSel === i ? ' sel' : ''}${wrong ? ' wrong' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i>${gunPic(code, 120, 34)}<b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${tag}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
   };
   const held = [0, 1].map(i => card(i, c.slots[i], 'Empty hand')).join('');
   let grid = ''; for (let i = 0; i < cap; i++) grid += card(PANEL.held + i, items[i]?.code || 0, '');
@@ -241,10 +257,45 @@ export function foundLabel(g: Game): string {
   const cd = g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready', c = me.kind === 'linesman' ? ` · <span class="k">C</span> Grenade ${cd}` : me.kind === 'patch' ? ` · <span class="k">C</span> Patch-up ${cd}` : '';
   return `<b style="color:${colorOf(it.code)}">${esc(it.name)}</b>${it.burst > 1 ? ' · burst' : ''}${c}`;
 }
+// ---------------------------------------------------------------- a found gun in another body's hands
+/** Each Ironhold figure's own gun parts (assets/mesh/<kind>.bin): hidden while its body carries a found gun, which takes their place. */
+const FIG_GUN = new Set(['receiver', 'shroud', 'barrel', 'barrels', 'brake', 'magazine', 'drum', 'grip', 'stock', 'sights', 'scope', 'scopeglass2', 'mounts', 'foreend', 'bands', 'pump', 'rail']);
+/** Where the found gun sits in a figure's arms group: its scale against the figure, and the figure's own grip (where the gun's grip goes). */
+export const CARRY_LOOK = { scale: .92, turn: Math.PI };
+interface Carried { code: number; kind: string; arms: THREE.Object3D; mine: THREE.Group; hid: THREE.Object3D[] }
+const CARRIED = new WeakMap<Game, Map<number, Carried>>();
+/** Arms without their gun, and the found gun in their hands, for a figure kind and a gun code: made once and copied. */
+const ARMS_TPL = new Map<string, { arms: THREE.Group; grip: THREE.Vector3 } | null>();
+function armsOf(kind: string) {
+  if (ARMS_TPL.has(kind)) return ARMS_TPL.get(kind)!;
+  const fig = figure(kind), src = fig?.groups.arms; let out: { arms: THREE.Group; grip: THREE.Vector3 } | null = null;
+  if (src) { const arms = new THREE.Group(), box = new THREE.Box3(), grip = new THREE.Vector3(); let gripped = false;
+    for (const c of src.children) { const m = c as THREE.Mesh; if (!m.isMesh) continue; if (FIG_GUN.has(m.name)) { if (m.name === 'grip') { m.geometry.computeBoundingBox(); box.copy(m.geometry.boundingBox!); box.getCenter(grip); gripped = true; } continue; } const k = m.clone(); k.userData.shared = true; arms.add(k); }
+    if (gripped) out = { arms, grip }; }
+  ARMS_TPL.set(kind, out); return out;
+}
+/** Once a drawn frame: every body a player drives that carries a found Ironhold gun shows that gun (the simpler model) in place of its own. */
+function tickCarried(g: Game, L: LootState, S: Show) {
+  void S; let map = CARRIED.get(g); if (!map) CARRIED.set(g, map = new Map());
+  const seen = new Set<number>();
+  for (const u of g.units) {
+    if (!u.alive || (!u.pilot && u !== g.me) || !u.rig?.arms) continue; const it = heldItem(g, u); if (!it || it.kind !== 'gun' || !isIron(it.family)) continue;
+    const tpl = armsOf(u.kind); if (!tpl) continue; seen.add(u.id); let c = map.get(u.id);
+    if (c && (c.code !== it.code || c.arms !== u.rig.arms)) { undo(c); c = undefined; }
+    if (!c) { c = offDice(() => { const arms = u.rig.arms!, mine = tpl.arms.clone(), gun = heldGun(it.code), r = gunRecipe(it.code), k = CARRY_LOOK.scale;
+        gun.scale.setScalar(k); gun.rotation.y = CARRY_LOOK.turn; const gp = new THREE.Vector3(...r.at.grip).multiplyScalar(k).applyAxisAngle(new THREE.Vector3(0, 1, 0), CARRY_LOOK.turn); gun.position.copy(tpl.grip).sub(gp); mine.add(gun);
+        mine.name = 'foundarms'; arms.add(mine); return { code: it.code, kind: u.kind, arms, mine, hid: [] as THREE.Object3D[] }; }); map.set(u.id, c); }
+    // the figure's own arms and gun stay hidden (a change of detail level shows them again, so every frame)
+    for (const o of c.arms.children) if (o !== c.mine && (o as THREE.Mesh).isMesh && o.visible) { o.visible = false; c.hid.push(o); }
+  }
+  for (const [id, c] of map) if (!seen.has(id)) { undo(c); map.delete(id); }
+  void L;
+}
+function undo(c: Carried) { c.arms.remove(c.mine); for (const o of c.hid) o.visible = true; c.hid.length = 0; }
 /** Once a drawn frame, from Game.render. */
 export function lootShow(g: Game, dt: number) {
   if (!live(g)) return; const L = g.loot; if (!L) return; const S = showOf(g);
-  tickMeshes(g, L, S, dt); tickStripes(g, S);
+  tickMeshes(g, L, S, dt); tickStripes(g, S); gunFxTick(g, dt); tickCarried(g, L, S);
   const fp = !!g.me && g.me.alive && !g.cmd.on && g.phase === 'play';
   if (fp) { tickCard(g, L, S); tickSlots(g, L, S); tickRack(g, L, S); }
   else for (const e of [S.card, S.slots, S.rack]) if (e && !e.hidden) { e.hidden = true; S.cardKey = S.slotsKey = S.rackKey = ''; }

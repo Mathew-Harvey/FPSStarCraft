@@ -1,5 +1,6 @@
 // What Ironhold bodies and buildings do: the gunners' first-person controls, the Gantry's cannon and stomp, the Patch's rivets, and the
 // soldier brain the bots use for every Ironhold fighter. Shared code reaches these through the registry (src/core/registry.ts).
+import { drivenW, DRIVEN_HOOK } from '../../loot/gunkit';
 import { upK } from '../../cover';
 import * as THREE from 'three';
 import { V3, R, M, ringMat, tracerMat } from '../../gfx';
@@ -111,7 +112,7 @@ export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vec
     const d = spreadDir(dir, c0, V3());
     let hit = g.ray(eye, d, 140, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 4))) hit = g.ray(eye, d, 140, foeOf(me.team), me);
     let dist = hit ? hit.dist : 140; if (!hit && d.y < 0) dist = Math.min(dist, -eye.y / d.y);
-    const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, .16);
+    const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, drivenW('gantry') || .16); if (dist < 139) DRIVEN_HOOK.impact?.(g, 'gantry', end, d, !hit ? 'dirt' : hit.b ? g.surfOf(hit.b) : 'metal');   // the autocannon's own round (src/loot/gunfx.ts)
     const tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
     const rk = reachK(me.kind, dist, upK(g, me, end.x, end.z, tgt ? tgt.pos.y : undefined));
     if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, 22 * (hit!.head ? gun.crit ?? 1.5 : 1) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }

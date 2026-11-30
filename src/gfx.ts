@@ -437,9 +437,9 @@ void main(){
  *  fog: how much of the air's haze a body takes, against the land's 1 (first person only).
  *  accent: per side, the one bright accent every body of that side wears on its head (and a Veyl body's halo): colour `c` (linear 0..1),
  *    `k` how far the paint goes to it, `glow` how much it lights itself.
- *  edge: a body's own edge, drawn so it holds on any ground: a band `px` pixels wide (at 900 lines) inside the outline is taken lighter or
+ *  edge: a body's own edge, drawn so it holds on any ground: its ink line goes on the darker side of the outline, and a band `px` pixels wide (at 900 lines) inside the outline is taken lighter or
  *    darker, in the body's own colour, until it stands `dl` (0..1 lightness) off the ground just behind it; by `amt`, fully from `full` metres
- *    (none at half that). First person only (the post pass reads it where a body is flagged in the normal picture).
+ *    (none at half that); a lifted edge is full on the side toward the sun and the sky and `shade` of that on the side away. First person only (the post pass reads it where a body is flagged in the normal picture).
  *  shape: the far model of each kind in `kinds` ('*' all) drawn fuller by `far` times its height, its head by `head` times that (meshes.ts fatten;
  *    read once, when a far model is first unpacked).
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
@@ -452,7 +452,7 @@ export const READ = {
   ground: { from: 15, full: 25, to: 80, amt: .5 },
   shape: { far: 0, head: 1, kinds: [] as string[] },
   fog: { fig: .55 },
-  edge: { amt: 1, dl: .26, px: 3.2, full: 14 },
+  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;
@@ -620,7 +620,7 @@ export function makeSky() {
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk,uFigEdge; uniform vec2 uFigCrease; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk,uFigEdge,uFigEdge2; uniform vec2 uFigCrease; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
 float edgeAt(vec2 u, vec2 sp, float fg){
@@ -713,8 +713,11 @@ void main(){
         if(sg<0.) c2=col*k;
         else { c2=min(col*min(k,4.),vec3(1.)); float l2=lm*min(k,4.);
           // a body too dark to lift by scaling goes toward a light tint of its own colour, never toward white
-          if(l2<lt){ vec3 hb=col/max(max(col.r,max(col.g,col.b)),.004), hl=mix(hb,vec3(1.),.3); float lh=dot(hl,vec3(.3,.59,.11)); c2=mix(c2,hl,clamp((lt-l2)/max(lh-l2,.02),0.,1.)); } }
-        col=mix(col,c2,ne*on); } } }
+          if(l2<lt){ vec3 hb=col/max(max(col.r,max(col.g,col.b)),.004), hl=mix(hb,vec3(1.),.12); float lh=dot(hl,vec3(.3,.59,.11)); c2=mix(c2,hl,clamp((lt-l2)/max(lh-l2,.02),0.,1.)); } }
+        // a lifted edge is a drawn edge light: full where the surface turns toward the sun or the sky, a share of it (READ.edge.shade)
+        // on the side turned away, so it reads as light on the body and not as a ring drawn round it
+        float lw=sg>0.?mix(uFigEdge2.x,1.,smoothstep(-.2,.6,dot(nrm(vUv).xy,normalize(uSun+vec2(0.,.6))))):1.;
+        col=mix(col,c2,ne*on*lw); } } }
   col=mix(col,vec3(.05,.045,.075),min(1.,edge*.95));
   // Lights spill: lamps, visors, fire and crystals glow into the air round them, tightly and then in a wide soft halo.
   if(uGlow>0.){ vec3 gl=(texture2D(tB,vUv).rgb*1.15+texture2D(tB2,vUv).rgb*1.25+texture2D(tB3,vUv).rgb*1.25)*uGlow;
@@ -841,7 +844,7 @@ vNrm=normalize(transformedNormal);
     // the same material draws every mesh of the normal pass, so the flag is set mesh by mesh just before each is drawn
     (nm as any).onBeforeRender = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, o: THREE.Object3D) => { const m = (o as THREE.Mesh).material as THREE.Material, f = m && !Array.isArray(m) && m.userData && m.userData.fig ? 1 : 0; if (nm.uniforms.uFig.value !== f) { nm.uniforms.uFig.value = f; nm.uniformsNeedUpdate = true; } };
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uFigInk: { value: new THREE.Vector4(.75, 1.05, .9, 0) }, uFigEdge: { value: new THREE.Vector4(0, .2, 3, 14) }, uFigCrease: { value: new THREE.Vector2(15, 40) }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uFigInk: { value: new THREE.Vector4(.75, 1.05, .9, 0) }, uFigEdge: { value: new THREE.Vector4(0, .2, 3, 14) }, uFigEdge2: { value: new THREE.Vector4(.5, 0, 0, 0) }, uFigCrease: { value: new THREE.Vector2(15, 40) }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -895,7 +898,7 @@ vNrm=normalize(transformedNormal);
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
     const R = READ; S.uFigFar.value.set(R.far.start, R.far.end, R.far.amt, R.far.hatch); S.uFigBias.value = R.far.bias; S.uFigFar2.value.set(R.far2.start, R.far2.end, R.far2.bias, R.far2.amt); S.uFigRim.value.set(R.rim.near, R.rim.far, R.rim.d0, R.rim.d1);
     S.uGndBand.value.set(R.ground.from, R.ground.full, R.ground.to, R.ground.amt); for (let i = 0; i < 3; i++) { const b = R.band[i], a = R.accent[i]; FIG_BAND[i].value.set(b.l, b.k, b.sat, b.lift); FIG_ACC[i].c.value.set(a.c[0], a.c[1], a.c[2], a.k); FIG_ACC[i].g.value = a.glow; }
-    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full);
+    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full); u.uFigEdge2.value.set(R.edge.shade, 0, 0, 0);
   }
   /** Renders the scene with shadows centred on `focus`, covering `span` metres. */
   draw(scene: THREE.Scene, cam: THREE.PerspectiveCamera | THREE.OrthographicCamera, focus: THREE.Vector3, span: number, shadows = false) {

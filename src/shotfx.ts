@@ -10,6 +10,10 @@ import { sfx } from './audio';
 import type { Game } from './game';
 import type { HitFx } from './hitfx';
 
+/** Ironhold: the hook src/loot/gunfx.ts sets to draw a tracer whose width names a look of its own (src/loot/gunkit.ts IRON_W). Returns true
+ *  when it drew the shot. Set on a screen that draws; empty on the server, so nothing here runs there. */
+export const IRON_TRACE: { draw?: (fx: ShotFx, a: THREE.Vector3, b: THREE.Vector3, w: number, mine: boolean) => boolean } = {};
+
 /** The dials. Every number a person might want to tune is here. */
 /** The spent case's material: a dull brass that takes the light like the ground does and never glows (the gold it used blooms into a bright slab
  *  at arm's length). Made the first time a case flies, on dice of its own, so a match nobody plays in never makes it. */
@@ -122,6 +126,8 @@ export class ShotFx {
   /** A tracer, as Game.tracer asks for it. Bullets (tracerMat) travel; anything else is a beam drawn whole for a moment. */
   tracer(a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material, w: number) {
     if (this.off()) return; const g = this.g, len = a.distanceTo(b); if (len < .1) return;
+    // Ironhold: a found gun's family, a trick's line or a driven attack has a look of its own, named by the tracer's width (src/loot/gunfx.ts)
+    if (mat === tracerMat && IRON_TRACE.draw) { const mine = this.own(a); if (IRON_TRACE.draw(this, a, b, w, mine)) { if (!mine) this.passBy(a, b, len, 400); else this.ownTail(); return; } }
     const bullet = mat === tracerMat, heavy = bullet && w >= SHOT_FX.heavyW, mine = this.own(a), s = this.take();
     s.on = true; s.done = false; s.t = 0; s.a.copy(a); s.b.copy(b); s.len = len; s.born = g.time; s.mode = bullet ? 0 : 1; s.speed = heavy ? SHOT_FX.fast : SHOT_FX.speed; s.sl = Math.min(len, heavy ? SHOT_FX.lenFast : SHOT_FX.len); s.life = SHOT_FX.beam;
     colourOf(mat, s.u.uCol.value as THREE.Color); s.u.uW.value = bullet ? w * (heavy ? .7 : 1) : w * .8; s.u.uAlpha.value = 1; s.u.uHot.value = bullet ? 1 : .5; s.u.uTaper.value = bullet ? .3 : 1; s.u.uTip.value = bullet ? .3 : 0; (s.u.uInk.value as THREE.Color).copy(INK);
@@ -129,6 +135,17 @@ export class ShotFx {
     if (heavy) { const q = this.take(); q.on = true; q.done = false; q.t = 0; q.a.copy(a); q.b.copy(b); q.len = len; q.mode = 2; q.life = SHOT_FX.smoke; q.speed = s.speed; q.sl = len; (q.u.uCol.value as THREE.Color).setRGB(.86, .82, .76); (q.u.uInk.value as THREE.Color).setRGB(.55, .5, .46); q.u.uW.value = .025; q.u.uHot.value = 0; q.u.uTaper.value = 1; q.u.uTip.value = 0; q.u.uAlpha.value = .55; this.place(q, 0); q.m.visible = false; }
     if (mine) this.ownShot(a, b, w, bullet); else this.passBy(a, b, len, bullet ? s.speed : 0);
   }
+  // ------------------------------------------------------------ Ironhold looks (src/loot/gunfx.ts draws with these)
+  /** One streak from the pool, set up by the caller: `mode` 0 travels from a to b at `speed` with a bright head `len` long, 1 is a line drawn
+   *  whole that fades over `life` seconds, 2 is a smoke line. Colours are 0xRRGGBB. Returns false on a screen that draws nothing. */
+  streak(a: THREE.Vector3, b: THREE.Vector3, o: { mode?: number; w: number; col: number; ink?: number; speed?: number; len?: number; life?: number; hot?: number; taper?: number; tip?: number; alpha?: number }) {
+    if (this.off()) return false; const L = a.distanceTo(b); if (L < .05) return false; const s = this.take(), mode = o.mode || 0;
+    s.on = true; s.done = false; s.t = 0; s.a.copy(a); s.b.copy(b); s.len = L; s.born = this.g.time; s.mode = mode; s.speed = o.speed || SHOT_FX.speed; s.sl = mode === 0 ? Math.min(L, o.len ?? SHOT_FX.len) : L; s.life = o.life ?? SHOT_FX.beam;
+    (s.u.uCol.value as THREE.Color).setHex(o.col); (s.u.uInk.value as THREE.Color).setHex(o.ink ?? 0x1a1210); s.u.uW.value = o.w; s.u.uAlpha.value = o.alpha ?? 1; s.u.uHot.value = o.hot ?? 1; s.u.uTaper.value = o.taper ?? .3; s.u.uTip.value = o.tip ?? .3;
+    this.place(s, 0); s.m.visible = mode !== 2; return true;
+  }
+  /** The heat, smoke wisp and echo of the player's own shot, for a look drawn in src/loot/gunfx.ts (its own brass is drawn there too). */
+  private ownTail() { const g = this.g; if (g.time - this.tailT > .04) { this.tailT = g.time; this.heat += 1; sfx.tail(this.echo(), 0); } }
   /** A round going on off a metal plate: a short hot streak away from the hit along `dir`, and now and then the whine of it. */
   ricochet(p: THREE.Vector3, dir: THREE.Vector3) {
     if (this.off()) return; const s = this.take(), L = rr(5, 11);

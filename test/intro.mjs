@@ -57,17 +57,33 @@ try {
   // ...and the default film, played as for a map with no hand tuning (a new map): its landmark from MAP.mark, its lines from the two starts.
   const walks = [...pk.cards.map(b => [b, false]), [1, true], [2, true]];
   for (const [base, plain] of walks) {
-    const W = await p.evaluate(([base, plain]) => { __ore.hold(true); __ore.fly.plain = plain; __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g = __ore.game, out = { name: __ore.MAP().name + (plain ? ' (default film)' : ''), bad: [], hp: [], kind: f.c.lm.kind };
+    const W = await p.evaluate(([base, plain]) => { __ore.hold(true); __ore.fly.plain = plain; __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g = __ore.game, out = { name: __ore.MAP().name + (plain ? ' (default film)' : ''), bad: [], hp: [], lava: [], kind: f.c.lm.kind, base };
       for (let i = 1; i <= 400; i++) { f.to(i / 10); const c = f.clearance(); if (c.length) out.bad.push(f.t.toFixed(1) + ' s: ' + c.join(', '));
         if (i === 135) out.st = f.staging(); if (i === 135 || i === 180) out.hp.push(g.me ? g.me.hp / g.me.maxHp : -1);
-        if (i === 262) { const b = f.c.body2, h = f.c.eHQ; out.d2 = Math.hypot(b.pos.x - h.pos.x, b.pos.z - h.pos.z); } }
+        if (i === 262) { const b = f.c.body2, h = f.c.eHQ; out.d2 = Math.hypot(b.pos.x - h.pos.x, b.pos.z - h.pos.z); }
+        // nobody stands in or walks through lava (the Slagworks' channels)
+        for (const u of g.units) if (u.alive) for (const B of __ore.ter().bars) if (B.kind === 'lava') { const dx = B.bx - B.ax, dz = B.bz - B.az, k = Math.max(0, Math.min(1, ((u.pos.x - B.ax) * dx + (u.pos.z - B.az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(u.pos.x - B.ax - dx * k, u.pos.z - B.az - dz * k) < B.r) out.lava.push(f.t.toFixed(1) + ' s: ' + u.kind + ' ' + u.id); }
+        // the Slagworks' dive: the Charter's stencil on the furnace and the lava channel beside it both in the frame as the camera passes
+        if (i === 85 && f.c.lm.kind === 'furnace') { const s = f.c.lm.look[0], l = f.c.lm.far, B = __ore.ter().bars.find(B => B.kind === 'lava' && Math.hypot((B.ax + B.bx) / 2 - l.x, (B.az + B.bz) / 2 - l.z) < 1); let lv = false; for (let k = 0; k <= 8 && B; k++) { const x = B.ax + (B.bx - B.ax) * k / 8, z = B.az + (B.bz - B.az) * k / 8; lv = lv || f.onScreen(x, l.y, z)[2]; } out.pass = [f.onScreen(s.x, s.y, s.z)[2], lv]; }
+        // Capwood's: the fallen cap over the road ahead as the camera comes down to it
+        if (i === 70 && f.c.lm.kind === 'arch') { const a = f.c.lm.p; out.pass = [f.onScreen(a.x, a.y + 12, a.z)[2]]; } }
       f.to(40, true); f.step(1, true); out.end = f.state(); f.plain = false; return out; }, [base, plain]);
     if (plain) { check(W.kind === 'mark', `${W.name}: the dive passes the map's own landmark (${W.kind})`); check(ends(W.end), `${W.name}: the last shot frames the map (${W.end.elev.toFixed(0)} degrees, framed ${W.end.framed})`); }
+    if (!plain) { const want = { 0: 'arch', 1: 'bridge', 2: 'ring', 8: 'arch', 9: 'furnace' }[W.base]; if (want) check(W.kind === want, `${W.name}: the dive passes its landmark the tuned way (${W.kind})`); }
+    if (W.pass) check(W.pass.every(Boolean), `${W.name}: the landmark${W.kind === 'furnace' ? ' stencil and the lava channel are' : ' is'} in the frame as the dive passes it (${W.pass.join(', ')})`);
+    check(!W.lava.length, `${W.name}: nobody stands in or walks through lava (${W.lava.length}${W.lava.length ? ': ' + W.lava.slice(0, 3).join('; ') : ''})`);
     check(!W.bad.length, `${W.name}: the camera stays clear every 0.1 s of the 40 (${W.bad.length} problems${W.bad.length ? ': ' + W.bad.slice(0, 4).join('; ') : ''})`);
     check(W.st && W.st.clear >= 12 && W.st.seen >= 3, `${W.name}: from the first body's eyes at 13.5 s, ${W.st?.clear} m of open ground ahead and ${W.st?.seen} enemies in view`);
     check(W.hp[0] > .8 && W.hp[1] < .45, `${W.name}: the first body's health runs down (${W.hp.map(x => x.toFixed(2)).join(' then ')})`);
     check(W.d2 >= 18 && W.d2 <= 25, `${W.name}: the second body stands ${W.d2?.toFixed(1)} m out from the headquarters`);
   }
+  // The story's wide shot (src/introgate.ts): the last shot alone with its labels, skippable, then the job carries on on a fresh world.
+  { const w = await p.evaluate(async () => { __ore.picker.fly.stop(); __ore.pickMap(9); const f = __ore.picker.fly, g0 = __ore.game; let done = 0; const ok = f.gate.shot(9, () => { done++; });
+      const s = f.state(), name = __ore.MAP().name; await new Promise(r => setTimeout(r, 900)); f.step(Math.round(4 / (1 / 30)), true); const s2 = f.state(), nl = f.labels?.length ?? -1;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' })); await new Promise(r => setTimeout(r, 200));
+      return { ok, name, mode: s.mode, t: s.t, framed: s2.framed, elev: s2.elev, labels: nl, done, on: f.on, fresh: __ore.game !== g0 }; });
+    check(w.ok && w.mode === 'map' && w.t >= 32 && w.framed && w.labels >= 3, `the story's wide shot plays the last shot of ${w.name} with its labels (${w.mode}, ${w.t.toFixed(1)} s, framed ${w.framed}, ${w.labels} labels)`);
+    check(w.done === 1 && !w.on && w.fresh, `a key ends the wide shot and the job carries on (done ${w.done}, intro ${w.on ? 'still on' : 'off'}, fresh world ${w.fresh})`); }
   // The same intro twice is the same intro, the first one after a page load included: every piece of art the intro can make is made
   // before its first step, off its dice, so run one and run two match.
   { const p2 = await b.newPage({ viewport: { width: 1280, height: 720 } }); p2.setDefaultTimeout(600000); p2.on('pageerror', e => { console.log('[pageerror]', e.message.slice(0, 400)); fail.push('page error'); });

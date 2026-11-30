@@ -395,7 +395,7 @@ export class Flyover {
       g.units = g.units.filter(u => u.alive); g.buildings = g.buildings.filter(b => b.alive); ids.next = was; } });
   }
   /** Puts everything back: the game's own step, draw and pipeline, the HUD, and the words on screen. Safe to call twice. */
-  private pools: { puffs: any[]; bits: any[] } | null = null; private scorch0: THREE.Material[] | null = null;
+  private pools: { puffs: any[]; bits: any[] } | null = null; private scorch0: THREE.Material[] | null = null; private crat0 = new Set<THREE.Mesh>();
   private split(g: Game, on: boolean) {
     const SHOW = ['puff', 'debris', 'chunk', 'shove', 'updateChunks'] as const;
     if (!on) { if (this.pools) { g.puffs = this.pools.puffs; g.bits = this.pools.bits; (g.fx as any).g = g; for (const k of SHOW) delete (g as any)[k]; } this.pools = null; return; }
@@ -416,7 +416,7 @@ export class Flyover {
   stop() {
     const g = this.g; if (this.watch) { clearInterval(this.watch); this.watch = 0; } this.listen(false);
     if (g) this.split(g, false);
-    if (g && this.scorch0) { g.scorch.forEach((e, i) => { e.m.material = this.scorch0![i] || e.m.material; }); this.scorch0 = null; }
+    for (const b of this.crat0) b.material = M.scorch; this.crat0.clear(); if (g && this.scorch0) { g.scorch.forEach((e, i) => { e.m.material = this.scorch0![i] || e.m.material; }); this.scorch0 = null; }
     if (g) { delete (g as any).update; delete (g as any).vol; delete (g as any).damage; if (this.pipe0) g.pipe = this.pipe0; this.pipe0 = null; g.shot = null; g.cutSim = false; }
     const hud = document.getElementById('hud'); if (hud) hud.classList.remove('flyhud');
     soundOffDice(false); this.ui?.remove(); this.ui = null; this.labels = []; this.g = null; this.c = null; this.o = null; this.posed = null; this.title = null;
@@ -448,9 +448,16 @@ export class Flyover {
       if (g.staticT > 0) g.staticT = 0;
       this.fxPools(dt);
       for (const e of g.scorch) if (e.t > 0) e.m.position.y = T.h(e.m.position.x, e.m.position.z) + .06;
+      for (const c of g.craters) { const b = c.m.children[0] as THREE.Mesh | undefined; if (b && b.material === M.scorch) { b.material = SOFT_SCORCH; this.crat0.add(b); } }
+      if (this.mode === 'fall') this.clearFall();
       if (this.g) this.pose();
     } finally { Math.random = real; g.noRender = nr; if (this.c) { this.c.idN = ids.next; ids.next = idw; } }
   }
+  /** While the camera lies in the fallen body's eyes, anyone walking through that spot is eased aside (a step's worth), so the
+   *  picture never cuts inside a passing body. In the step, not the draw, so drawing or not plays the same. */
+  private clearFall() { const g = this.g!, P = this.fallPose().p, b1 = this.c?.body1;
+    for (const u of g.units) { if (!u.alive || u === b1) continue; const dx = u.pos.x - P.x, dz = u.pos.z - P.z, d = Math.hypot(dx, dz), r = UNIT[u.kind].rad + .9; if (d >= r || P.y > u.pos.y + (u.alt || 0) + UNIT[u.kind].eye + 1) continue;
+      const k = (r - d) / Math.max(d, .05), nx = d > .05 ? dx : 1, nz = d > .05 ? dz : 0; u.pos.x += nx * (d > .05 ? k : r); u.pos.z += nz * (d > .05 ? k : 0); u.obj.position.x = u.pos.x; u.obj.position.z = u.pos.z; } }
   private drawnT = 0;
   private render(dt: number) {
     const g = this.g!; this.drawnT = this.t; this.pose(); g.shot = this.posed ? { pos: this.posed.p, look: this.posed.focus, fov: this.posed.fov } : null;
@@ -526,7 +533,9 @@ export class Flyover {
       for (const u of g.units) { if (!u.alive || !isEnemy(u.team, me.team) || u.inside) continue; const dd = u.pos.distanceTo(me.pos), off = Math.abs(angDiff(g.yaw, Math.atan2(u.pos.x - me.pos.x, u.pos.z - me.pos.z))); const sc = dd + off * 14; if (dd < 46 && sc < d) { const p = V3(u.pos.x, u.pos.y + UNIT[u.kind].bodyY, u.pos.z); if (!lineClear(g, eye, p)) continue; d = sc; aim = p; } } }
     // The first body moves up with its line and strafes as it fires: forward over the open ground, side to side in bursts.
     if (me === C.body1) { const t = this.t, fw = t > 13.2 && t < 15.6 || (t > 16.4 && t < 17.0), sd = Math.floor((t - 13) / .9) % 2 ? 'KeyA' : 'KeyD';
-      for (const k of ['KeyW', 'KeyA', 'KeyD']) K.delete(k); if (fw) K.add('KeyW'); if (t > 13.6 && t < INTRO.death - 1.2) K.add(sd); }
+      // Once its line falls back it gives ground too, so the last of the fight is seen at a few strides, not nose to nose.
+      let near = 1e9; for (const u of C.armyP) if (u.alive) near = Math.min(near, u.pos.distanceTo(me.pos));
+      for (const k of ['KeyW', 'KeyA', 'KeyD', 'KeyS']) K.delete(k); if (fw && near > 11) K.add('KeyW'); if (t > INTRO.retreat && near < 9) K.add('KeyS'); if (t > 13.6 && t < INTRO.death - 1.2) K.add(sd); }
     if (aim) {
       const eye = UNIT[me.kind].eye + me.pos.y, wy = Math.atan2(aim.x - me.pos.x, aim.z - me.pos.z), wp = Math.atan2(aim.y - eye, Math.hypot(aim.x - me.pos.x, aim.z - me.pos.z)), dy = angDiff(g.yaw, wy), dp = wp - g.pitch;
       g.yaw += clamp(dy * Math.min(1, dt * 5), -2.4 * dt, 2.4 * dt); g.pitch += clamp(dp * Math.min(1, dt * 5), -1.5 * dt, 1.5 * dt);
@@ -639,7 +648,7 @@ export class Flyover {
   }
   private pois: V[] | null = null;
   /** The last shot's lens (degrees), its turn off the line between the starts (radians), the angle down to the player's start, and how far down it looks (a share of the lens). */
-  fin = { f: 60, az: .4, el: 38, pk: .38, k: 1 };
+  fin = { f: 60, az: .4, el: 38, pk: .38, k: .75 };
   private pose() {
     const g = this.g!, t = this.t, cam = g.cam, out = { p: V3(), l: V3(), f: 50 };
     if (this.mode === 'fp') { this.posed = null; this.camP.copy(cam.position); this.camL.copy(cam.position).add(V3(0, 0, -1).applyQuaternion(cam.quaternion)); this.eyeAt = null; return; }
@@ -709,7 +718,7 @@ export class Flyover {
   }
   /** Where a side starts: its headquarters, or the start the map gives it. */
   private homeOf(team: number): V { const b = this.g?.hqs(team, false)[0]; if (b) return V3(b.pos.x, T.h(b.pos.x, b.pos.z), b.pos.z); const [x, z] = homeXZ(team); return V3(x, T.h(x, z), z); }
-  private tag(u: Unit) { const el = this.ui?.querySelector('.ftag') as HTMLElement | null; if (!el) return; const mine = u.team === this.o!.P; el.querySelector('b')!.textContent = UNIT[u.kind].name; el.querySelector('span')!.textContent = `${FACTION[u.team].name} · ${mine ? 'your side' : 'their side'}`; el.classList.toggle('ffoe', !mine); setTimeout(() => el.classList.add('on'), 260); }
+  private tag(u: Unit) { const el = this.ui?.querySelector('.ftag') as HTMLElement | null; if (!el) return; const mine = u.team === this.o!.P; el.querySelector('b')!.textContent = UNIT[u.kind].name; el.querySelector('span')!.textContent = `${FACTION[u.team].name} · ${mine ? 'your side' : 'their side'}`; el.classList.toggle('ffoe', !mine); setTimeout(() => { if (this.mode === 'fp') el.classList.add('on'); }, 260); }
   private untag() { this.ui?.querySelector('.ftag')?.classList.remove('on'); }
   private wipe() { const w = this.ui?.querySelector('.fwipe') as HTMLElement | null; if (!w) return; w.classList.add('on'); void w.offsetWidth; setTimeout(() => w.classList.remove('on'), 60); }
   private paintUi() {
@@ -738,12 +747,20 @@ export class Flyover {
     // The labels on the last shot: lettered by hand, each with a leader line down to its spot, giving way to each other and to the card.
     const show = this.mode === 'map' && t > (this.mapFrom ? INTRO.card - .6 : INTRO.end + .5) && this.vpOk, ins = this.o?.inset?.() || [0, 0], used: number[][] = [], v = V3();
     const fadeIn = this.mapFrom ? smooth((t - INTRO.card + .6) / .9) : smooth((t - INTRO.end - .5) / .9);
+    // Every label's spot on screen first, so no label's lettering is put over another's spot.
+    const spots = show ? this.labels.map(L => { v.copy(L.p).applyMatrix4(this.vp); return v.z > 1 ? [-1e9, -1e9] : [(v.x * .5 + .5) * W, (-v.y * .5 + .5) * Hh]; }) : [];
     if (show) for (const L of [...this.labels].sort((a, b) => b.pri - a.pri)) {
-      v.copy(L.p).applyMatrix4(this.vp); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
-      const sx = (v.x * .5 + .5) * W, sy = (-v.y * .5 + .5) * Hh, k = L.px * dpr / 100, w = L.w * k, h = L.h * k + (L.sub ? 18 * dpr : 0), lim = [8 * dpr, 8 * dpr, W * (1 - ins[0]) - 8 * dpr, Hh * (1 - ins[1]) - 8 * dpr];
+      v.copy(L.p).applyMatrix4(this.vp); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue; const mine = spots[this.labels.indexOf(L)];
+      const sx = (v.x * .5 + .5) * W, sy = (-v.y * .5 + .5) * Hh, k = L.px * dpr / 100 * clamp(W / dpr / 1600, .62, 1.2), w = L.w * k, h = L.h * k + (L.sub ? 18 * dpr : 0), lim = [8 * dpr, 8 * dpr, W * (1 - ins[0]) - 8 * dpr, Hh * (1 - ins[1]) - 8 * dpr];
+      // The first place round the spot that is on screen, clear of the card and of the other labels and their spots; the starts and
+      // the landmark are not left out for want of room, they take the first place clear of other lettering at least.
       let box: number[] | null = null;
-      for (const [ox, oy] of [[0, -1], [.9, -.8], [-.9, -.8], [0, -1.8], [1.5, -1.4], [-1.5, -1.4], [0, 1.2], [1.1, .9], [-1.1, .9], [2, -.4], [-2, -.4], [0, -2.6], [2.2, -2.2], [-2.2, -2.2], [0, 2.2]]) { const cx = sx + ox * Math.max(w * .55, 60 * dpr), by = sy + oy * 62 * dpr; const r = [cx - w / 2, by - h, cx + w / 2, by];
-        if (r[0] < lim[0] || r[1] < lim[1] || r[2] > lim[2] || r[3] > lim[3]) continue; if (used.some(u => r[0] < u[2] + 6 && r[2] > u[0] - 6 && r[1] < u[3] + 5 && r[3] > u[1] - 5)) continue; box = r; break; }
+      const OFF = [[0, -1], [.9, -.8], [-.9, -.8], [0, -1.8], [1.5, -1.4], [-1.5, -1.4], [0, 1.2], [1.1, .9], [-1.1, .9], [2, -.4], [-2, -.4], [0, -2.6], [2.2, -2.2], [-2.2, -2.2], [0, 2.2], [1.6, 1.8], [-1.6, 1.8], [2.8, -1], [-2.8, -1], [0, -3.4]];
+      for (let pass = 0; pass < (L.pri >= 2 ? 3 : 1) && !box; pass++) for (const [ox, oy] of OFF) { const cx = sx + ox * Math.max(w * .55, 60 * dpr), by = sy + oy * 62 * dpr; let r = [cx - w / 2, by - h, cx + w / 2, by];
+        // slid sideways back onto the free part of the frame, if it hangs over an edge (the leader line still finds its spot)
+        if (r[0] < lim[0]) r = [lim[0], r[1], lim[0] + w, r[3]]; if (r[2] > lim[2]) r = [lim[2] - w, r[1], lim[2], r[3]];
+        if (r[0] < lim[0] || r[1] < lim[1] || r[2] > lim[2] || r[3] > lim[3]) continue; const m = pass < 2 ? 1 : .3; if (used.some(u => r[0] < u[2] + 14 * dpr * m && r[2] > u[0] - 14 * dpr * m && r[1] < u[3] + 10 * dpr * m && r[3] > u[1] - 10 * dpr * m)) continue;
+        if (pass === 0 && spots.some(q => q !== mine && q[0] > r[0] - 12 * dpr && q[0] < r[2] + 12 * dpr && q[1] > r[1] - 12 * dpr && q[1] < r[3] + 12 * dpr)) continue; box = r; break; }
       if (!box) continue; used.push(box, [sx - 6, sy - 6, sx + 6, sy + 6]);
       const lx = (box[0] + box[2]) / 2, ly = oyBelow(box, sy) ? box[1] - 4 * dpr : box[3] + 4 * dpr;
       c.save(); c.globalAlpha = fadeIn; c.lineCap = 'round';

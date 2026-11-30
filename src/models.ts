@@ -15,7 +15,7 @@ export const gloamB = (k: string, anim: ((t: number) => void)[]) => bake(GLOAM_B
 import { lathe, hard, spl, capsule, rbox, blob, nub, rod, blade, tube, plate, rrect, ring, shard, slab, warp, crag, boulder } from './sculpt';
 import { figure } from './meshes';
 import { buildTerrain } from './terrain-art';
-import { near as nearGround, h as groundH, keepZones } from './terrain';
+import { near as nearGround, h as groundH, keepZones, TER } from './terrain';
 import { themeWorld, type Pending } from './theme-art';
 export { brighten } from './terrain-art';
 
@@ -670,7 +670,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + .8; mk(shard(.2, 1.3, 5, .28), M.vC, [Math.cos(a) * 3, .4, Math.sin(a) * 3], 0, [R(-.4, .4), 0, R(-.4, .4)], g); } });
   for (const [x, z] of [[-20, -15], [22, -5], [10, 25], [-24, 11], [-6, 27], [20, -21]].map(([a, b]) => veylPt(a, b))) prop('veyl', GL ? 'Stalk stand' : 'Reed stand', x, z, 2.4, 9, 140, {}, g => { for (let k = 0; k < 6; k++) { const h = R(5, 11), rx = x + R(-2, 2), rz = z + R(-2, 2), lean = R(-.6, .6); const tz = rz + R(-.5, .5); mk(tube([[rx, 0, rz], [rx + lean * .2, h * .5, (rz + tz) / 2], [rx + lean, h, tz]], [.12, .09, .04], 6), (GL ? M.gB : M.vL), 0, 0, 0, g); mk(shard(.13, .8, 4, .35), (GL ? M.gS : M.teal), [rx + lean, h + .1, tz], 0, 0, g); } });
   if (MAP.set) storySet(MAP.set, prop, w, scene, anim);
-  if (extra === 'rigs' && MAP.set !== 'drill') chargeRigs(prop, scene, anim);
+  if (extra === 'rigs' && MAP.set !== 'drill') chargeRigs(prop, scene, anim, props);
   if (!GL) { mk(G.hexT, M.indigoL, [OUTPOST.x, .06, OUTPOST.z], [11, .12, 11], 0, w); mk(G.torusF, M.teal, [OUTPOST.x, .16, OUTPOST.z], [4.6, 4.6, .6], [Math.PI / 2, 0, 0], w); } mk(G.torusF, GL ? M.gD : M.mag, [OUTPOST.x, .16, OUTPOST.z], [2.2, 2.2, .6], [Math.PI / 2, 0, 0], w);
   buildTerrain(prop, w, anim);
   // Set dressing: the litter of a working frontier. Dry scrub, loose stones, scrap, old bones and spoil heaps, none of it in anybody's way.
@@ -769,11 +769,26 @@ function storySet(set: 'crack' | 'stone' | 'drill', prop: PropFn, w: THREE.Group
 }
 /** Three Deep Charge rigs, each on one of the ore fields after the first, 10 m short of it on the yard side. The drill site has them, and so does
  *  any map a story job asks for them on (Mission.props). */
-function chargeRigs(prop: PropFn, scene: THREE.Scene, anim: ((t: number) => void)[]) {
+function chargeRigs(prop: PropFn, scene: THREE.Scene, anim: ((t: number) => void)[], clear?: Prop[]) {
   const sites = (MAP.sites || []).slice(1, 4);
-  sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1, x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
+  sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1; let x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
+    if (clear) [x, z] = rigSpot(sx0, sz0, clear);
     prop('metal', 'Deep Charge rig', x, z, 2.4, 6, 2200, { solid: true, stages: 1 }, g => { mk(can(1.8, 4.2, .2), M.steelD, [x, 2.1, z], 0, 0, g); for (const y of [1, 2.4, 3.8]) mk(ring(1.85, .14, 1, 28), M.red, [x, y, z], 0, [Math.PI / 2, 0, 0], g); mk(G.box, M.hazard, [x, 4.6, z], [2.6, .6, 2.6], 0, g); for (let k = 0; k < 3; k++) { const a = k * 2.1; beam([x + Math.cos(a) * 1.8, 0, z + Math.sin(a) * 1.8], [x + Math.cos(a) * 4, 0, z + Math.sin(a) * 4], .16, M.rubber, g); } });
     const lamp = mk(G.sph, M.red, [x, 5.4, z], [.6, .6, .6], 0, scene); anim.push(t => { lamp.visible = Math.sin(t * 5 + i) > 0; }); });
+}
+/** On a map not built for the rigs, a spot by an ore field that keeps a rig clear of the lava and the ways over it, the road and the flank
+ *  path, and the solid props already standing. The first spot that fits, from 10 m toward the yard outward; the plain spot if none does. */
+function rigSpot(sx: number, sz: number, props: Prop[]): [number, number] {
+  const seg = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
+  const line = (pts: number[][], x: number, z: number) => { let d = Infinity; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, seg(x, z, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1])); return d; };
+  const bars = TER.bars, gaps: number[][] = [], lines = new Map<number, typeof bars>(); for (const B of bars) lines.set(B.line, [...(lines.get(B.line) || []), B]);
+  for (const bs of lines.values()) for (let k = 0; k + 1 < bs.length; k++) if (bs[k + 1].i - bs[k].i > 1) gaps.push([(bs[k].bx + bs[k + 1].ax) / 2, (bs[k].bz + bs[k + 1].az) / 2]);
+  const road = [[0, 0], roadPt(ROAD.len, 0)], flank = [[0, 0], ...[...MAP.flank].reverse(), MAP.out];
+  const ok = (x: number, z: number) => bars.every(b => seg(x, z, b.ax, b.az, b.bx, b.bz) > b.r + 10) && gaps.every(q => Math.hypot(q[0] - x, q[1] - z) > 28)
+    && line(road, x, z) > 14 && line(flank, x, z) > 14 && props.every(q => !q.solid || Math.hypot(q.x - x, q.z - z) > q.r + 7);
+  const l = Math.hypot(sx, sz) || 1, a0 = Math.atan2(-sz / l, -sx / l);
+  for (let r = 10; r <= 34; r += 4) for (let k = 0; k < 16; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r; if (ok(x, z)) return [x, z]; }
+  return [sx - sx / l * 10, sz - sz / l * 10];
 }
 export { V3 };
 

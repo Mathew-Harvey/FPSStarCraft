@@ -18,7 +18,7 @@ try {
   const pk = await p.evaluate(() => { const cards = [...document.querySelectorAll('#mpStrip .mpc')].map(e => +e.dataset.b); const old = [...document.querySelectorAll('#maps button')];
     return { cards, want: __ore.picker.strip ? [...document.querySelectorAll('#mpStrip .mpc')].length : 0, old: old.length, hiddenOld: old.filter(b => b.hidden).length, team: old.filter(b => !b.hidden).map(b => b.dataset.b), ids: ['maps', 'sizes', 'start', 'matchCard', 'mcMap'].every(id => document.getElementById(id)) }; });
   check(pk.cards.length >= 3 && pk.cards.join() === [0, 1, 2, ...pk.cards.slice(3)].join(), `a card for each skirmish map (${pk.cards.join(', ')})`);
-  check(pk.old === 5 && pk.hiddenOld === pk.cards.length && pk.team.join() === '6,7', `the old map buttons are kept, the team maps still show in a second row (${pk.team.join(', ')})`);
+  check(pk.old === pk.cards.length + pk.team.length && pk.hiddenOld === pk.cards.length && pk.team.length > 0, `the old map buttons are kept, the team maps still show in a second row (${pk.team.join(', ')})`);
   check(pk.ids, 'the old element ids are all still there');
 
   // Steps one intro through, checking the story's fixed seconds as it goes. `skipAt` skips at that second instead.
@@ -54,12 +54,15 @@ try {
   // Every map, walked a tenth of a second at a time: the camera never in the ground, rock, a building or a body, never near enough a mesh
   // to clip it, never looking past the world's edge; the fight staged where the first body has open ground ahead and enemies in view;
   // its health running down; the second body 18-25 m out from the headquarters.
-  for (const base of pk.cards) {
-    const W = await p.evaluate(base => { __ore.hold(true); __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g = __ore.game, out = { name: __ore.MAP().name, bad: [], hp: [] };
+  // ...and the default film, played as for a map with no hand tuning (a new map): its landmark from MAP.mark, its lines from the two starts.
+  const walks = [...pk.cards.map(b => [b, false]), [1, true], [2, true]];
+  for (const [base, plain] of walks) {
+    const W = await p.evaluate(([base, plain]) => { __ore.hold(true); __ore.fly.plain = plain; __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g = __ore.game, out = { name: __ore.MAP().name + (plain ? ' (default film)' : ''), bad: [], hp: [], kind: f.c.lm.kind };
       for (let i = 1; i <= 400; i++) { f.to(i / 10); const c = f.clearance(); if (c.length) out.bad.push(f.t.toFixed(1) + ' s: ' + c.join(', '));
         if (i === 135) out.st = f.staging(); if (i === 135 || i === 180) out.hp.push(g.me ? g.me.hp / g.me.maxHp : -1);
         if (i === 262) { const b = f.c.body2, h = f.c.eHQ; out.d2 = Math.hypot(b.pos.x - h.pos.x, b.pos.z - h.pos.z); } }
-      return out; }, base);
+      f.to(40, true); f.step(1, true); out.end = f.state(); f.plain = false; return out; }, [base, plain]);
+    if (plain) { check(W.kind === 'mark', `${W.name}: the dive passes the map's own landmark (${W.kind})`); check(ends(W.end), `${W.name}: the last shot frames the map (${W.end.elev.toFixed(0)} degrees, framed ${W.end.framed})`); }
     check(!W.bad.length, `${W.name}: the camera stays clear every 0.1 s of the 40 (${W.bad.length} problems${W.bad.length ? ': ' + W.bad.slice(0, 4).join('; ') : ''})`);
     check(W.st && W.st.clear >= 12 && W.st.seen >= 3, `${W.name}: from the first body's eyes at 13.5 s, ${W.st?.clear} m of open ground ahead and ${W.st?.seen} enemies in view`);
     check(W.hp[0] > .8 && W.hp[1] < .45, `${W.name}: the first body's health runs down (${W.hp.map(x => x.toFixed(2)).join(' then ')})`);

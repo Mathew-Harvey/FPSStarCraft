@@ -6,7 +6,7 @@
 //   MAPS=0,1      only these map bases     FPS=15   frames a second for the videos (0: no video)     VIDEO=1024x576   the videos' size     PAIR=you,foe   the sides (#sides, #foes button numbers)
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync, mkdirSync, rmSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdirSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
@@ -25,7 +25,9 @@ try {
   const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); p.setDefaultTimeout(0);
   p.on('pageerror', e => log('[pageerror]', e.message.slice(0, 400)));
   await p.goto(url); await p.waitForFunction('window.__ore && __ore.game && __ore.picker');
-  await p.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } }); await p.reload(); await p.waitForFunction('window.__ore && __ore.game && __ore.picker');
+  // Picture quality High: left on Auto, the game lowers its render scale and drops anti-aliasing on a slow (software) renderer, and the
+  // pictures come out stair-stepped. The film itself never changes the render scale.
+  await p.evaluate(() => { try { localStorage.clear(); localStorage.setItem('ore-else', JSON.stringify({ q: 3 })); } catch { /* none */ } }); await p.reload(); await p.waitForFunction('window.__ore && __ore.game && __ore.picker');
   // The floating words animate with CSS: still pictures want them where they land.
   await p.addStyleTag({ content: '#feed div{animation:none!important} #fly *{transition:none!important}' });
   const bases = await p.evaluate(() => __ore.picker.strip.querySelectorAll('.mpc').length ? [...__ore.picker.strip.querySelectorAll('.mpc')].map(e => +e.dataset.b) : []);
@@ -51,14 +53,17 @@ try {
       await p.evaluate(() => __ore.hold(true));
     }
     await p.evaluate(() => { __ore.fly.to(40, false); __ore.hold(false); }); await p.waitForTimeout(1500); await p.screenshot({ path: join(OUT, `${s}-card.jpg`), type: 'jpeg', quality: 88 });
-    const st = await p.evaluate(() => __ore.fly.state()); log(s, JSON.stringify(st));
+    const st = await p.evaluate(() => __ore.fly.state()); log(s, JSON.stringify(st)); log(s, 'drawn at', await p.evaluate(() => `${__ore.pipe.w}x${__ore.pipe.h} for a ${innerWidth}x${innerHeight} page`));
     try { execFileSync('python3', [join(root, 'tools/intro/sheet.py'), OUT, s]); log(`${s}-sheet.jpg`); } catch (e) { log('no contact sheet:', e.message.slice(0, 200)); }
     // The video: the same intro again (it plays the same every time), FPS frames a second at a smaller size, each drawn in the call that
     // steps to it (the loop's way costs three draws a frame). A frame that comes out black is replaced by the one before it.
     if (FPS > 0 && ffmpeg) {
       const frames = join(OUT, `.frames-${s}`); rmSync(frames, { recursive: true, force: true }); mkdirSync(frames, { recursive: true });
       await p.setViewportSize({ width: VW, height: VH }); await begin(m); await settle(); await p.evaluate(() => __ore.hold(true));
-      for (let i = 0; i <= 40 * FPS; i++) { await p.evaluate(t => __ore.fly.to(t, true), i / FPS); await p.screenshot({ path: join(frames, `f${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 86 }); if (i % 75 === 0) log(s, 'video', i); }
+      const flashes = [];
+      for (let i = 0; i <= 40 * FPS; i++) { flashes.push(await p.evaluate(t => { __ore.fly.to(t, true); const q = __ore.pipe; return +Math.max(q.flashK || 0, q.flash || 0).toFixed(3); }, i / FPS)); await p.screenshot({ path: join(frames, `f${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 86 }); if (i % 75 === 0) log(s, 'video', i); }
+      // How bright the lightning or the white flash of a cut was in each frame, so the patch count can leave those frames' white out.
+      writeFileSync(join(frames, 'flash.json'), JSON.stringify(flashes));
       log(s, execFileSync('python3', [join(root, 'tools/intro/blobs.py'), frames]).toString().trim());
       log(s, execFileSync('python3', [join(root, 'tools/intro/unblack.py'), frames]).toString().trim());
       execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', join(frames, 'f%04d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', join(OUT, `${s}.mp4`)]);

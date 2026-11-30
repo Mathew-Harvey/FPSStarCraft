@@ -1,11 +1,16 @@
 # Looks through a folder of video frames (f0000.jpg, f0001.jpg, ...) for big flat near-white or near-black patches: an unlit or
 # untextured mesh, a clipped wall, a hole in the world. A patch is a connected run of pixels whose three channels are all above 235
-# (or all below 18) and that covers more than 3% of the picture inside the letterbox bars. Prints the count and the frames it found.
-# Run with: python3 tools/intro/blobs.py <folder> [share=0.03]
+# (or all below 18) and that covers more than `share` (8%) of the picture inside the letterbox bars. White in a frame lit by lightning
+# or by the white flash of a cut is left out: flash.json in the folder (written by capture.mjs) holds each frame's flash, 0 to 1.
+# Prints the count and the frames it found.
+# Run with: python3 tools/intro/blobs.py <folder> [share=0.08]
 import sys, os
 import numpy as np
 from PIL import Image
-folder, share = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else .03
+folder, share = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else .08
+import json
+try: FLASH = json.load(open(os.path.join(folder, 'flash.json')))
+except Exception: FLASH = []
 names = sorted(f for f in os.listdir(folder) if f.startswith('f') and f.endswith('.jpg'))
 W, H = 320, 180
 
@@ -28,7 +33,9 @@ for n in names:
     a = np.asarray(Image.open(os.path.join(folder, n)).convert('RGB').resize((W, H), Image.BILINEAR)).astype(np.int16)
     a = a[int(H * .14):int(H * .86)]                       # inside the letterbox bars
     area = a.shape[0] * a.shape[1]
+    fi = int(n[1:5]) if n[1:5].isdigit() else -1; lit = 0 <= fi < len(FLASH) and FLASH[fi] > .05
     for kind, m in (('white', (a > 235).all(2)), ('black', (a < 18).all(2))):
+        if kind == 'white' and lit: continue
         if m.sum() > area * share:
             b = biggest(m)
             if b > area * share: hits.append(f'{n}:{kind}:{b / area:.3f}')

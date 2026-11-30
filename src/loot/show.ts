@@ -142,7 +142,7 @@ export function ownAttackCard(kind: string, it: Item, now: Item | null): { dps: 
   const mv = ARMS[kind]?.[0]; if (!mv || it.kind === 'gun' || !canHold(kind, it) || !(mv.every > 0)) return null;
   const k = (x: Item | null) => x && x.kind !== 'gun' ? { d: x.dmgMul, r: x.rateMul, a: x.reachMul, c: x.crit } : { d: 1, r: 1, a: 1, c: DRIVE_WEAK };
   const A = k(it), B = k(now), f = (x: number, n = 1) => String(Math.round(x * 10 ** n) / 10 ** n);
-  const line = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean): StatLine => { const delta = Math.round((a - b) * 1e4) / 1e4; return { key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }; };
+  const line = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean): StatLine => { let delta = Math.round((a - b) * 1e4) / 1e4; if (delta !== 0 && (show(a) === show(b) || !/[1-9]/.test(show(Math.abs(delta))))) delta = 0; return { key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }; };
   const per = (m: typeof A) => mv.hit * m.d * mv.one / (mv.every / m.r);
   const stats = [line('dmg', 'Hit', mv.hit * A.d, mv.hit * B.d, x => f(x), true), line('rate', 'Every', mv.every / A.r, mv.every / B.r, x => `${f(x, 2)} s`, false),
     line('crit', 'Weak point', A.c, B.c, x => `x${f(x, 2)}`, true), line('reachMul', 'Reach', mv.range * A.a, mv.range * B.a, x => `${f(x)} m`, true)];

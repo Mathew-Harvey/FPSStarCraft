@@ -352,7 +352,9 @@ export function describe(item: Item, other: Item = STOCK[item.family]): Card {
   const G = item.grade === 'stock' ? STOCK_GRADE : GRADES[gradeIndex(item.grade)];
   const stats: StatLine[] = [];
   const add = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean, signed = (x: number) => show(Math.abs(x))) => {
-    const delta = fix(a - b, 4); stats.push({ key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + signed(delta), good: delta === 0 || (delta > 0) === higherGood });
+    // a change too small to show (both read the same, or the change itself rounds to nothing, like 600 rpm against 600.3) counts as none
+    let delta = fix(a - b, 4); if (delta !== 0 && (show(a) === show(b) || !/[1-9]/.test(signed(delta)))) delta = 0;
+    stats.push({ key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + signed(delta), good: delta === 0 || (delta > 0) === higherGood });
   };
   add('dps', 'Damage per second', dps(item), dps(other), f1, true);
   if (item.kind === 'gun' && other.kind === 'gun') {

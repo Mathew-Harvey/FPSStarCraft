@@ -72,6 +72,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const c = describe(makeItem(itemCode({ family: 'rifle', grade: 'prize', seed: 3 })));
   const dl = c.stats.find(s => s.key === 'dps')!, cdl = c.stats.find(s => s.key === 'cd')!;
   check(dl.delta > 0 && dl.good && (cdl.delta === 0 || cdl.good === cdl.delta < 0) && c.tricks.length === 1, `describe gives deltas with good flags and trick lines (${c.title}: dps ${dl.value} ${dl.deltaText}, cd ${cdl.value} ${cdl.deltaText})`);
+  // a change that rounds to nothing on the card (Fire rate 600 rpm against 600.3) shows no arrow: delta 0, no text
+  let zeroShown = 0, lines = 0; for (const f of FAMILIES) for (const g of GRADES) for (let s = 0; s < 60; s++) for (const st of describe(makeItem(itemCode({ family: f, grade: g.id, seed: s }))).stats) { lines++; if (st.delta !== 0 && !/[1-9]/.test(st.deltaText)) zeroShown++; }
+  check(zeroShown === 0, `no card line shows a change of zero with an arrow (${zeroShown} of ${lines} lines)`);
   const ct = describe(makeItem(itemCode({ family: 'edge', grade: 'fitted', seed: 3 })));
   check(ct.kind === 'Tuning' && ct.stats.some(s => s.key === 'rateMul') && describe(makeItem(itemCode({ family: 'fang', grade: 'issue', seed: 1 }))).kind === 'Graft', 'Veyl drops are Tunings, Gloam drops are Grafts, with multiplier lines');
 }

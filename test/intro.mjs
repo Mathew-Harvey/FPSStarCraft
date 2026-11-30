@@ -38,7 +38,9 @@ try {
     f.to(19); log.d19 = f.state(); f.to(32); log.d32 = f.state(); f.to(40, true); f.step(1, true); log.end = f.state();
     return log;
   }, [base, you, foe, skipAt, draw, SHOTS]);
-  const ends = s => s.mode === 'map' && s.discIn && s.camY - s.ground > 150 && s.card;
+  // The last shot: three-quarter on from behind and above the player's start, every place it names in the free part of the frame, the
+  // horizon along the top, the map card up.
+  const ends = s => s.mode === 'map' && s.framed && s.horizon > .45 && s.horizon < .95 && s.elev >= 35 && s.elev <= 45 && s.card;
 
   for (const base of pk.cards) {
     const L = await run(base, 0, 0);
@@ -47,12 +49,30 @@ try {
     check(L.fp1?.[0] === 'fp' && L.fp1[1] && L.fp2?.[0] === 'fp' && L.fp2[1], `${L.name}: the camera rides the first body at 13 s and the second at 26 s`);
     check(!L.d19.body1Alive, `${L.name}: the first body is dead by 19 s`);
     check(!L.d32.hqAlive, `${L.name}: their headquarters is down by 32 s`);
-    check(ends(L.end), `${L.name}: the camera ends high over the map with the whole disc in frame and the map card up (${L.end.camY.toFixed(0)} m, disc ${L.end.discIn})`);
+    check(ends(L.end), `${L.name}: the last shot looks down on the player's start at ${L.end.elev.toFixed(0)} degrees, frames every place it names (${L.end.framed}), horizon at ${L.end.horizon.toFixed(2)}, map card up`);
   }
-  // The same intro twice is the same intro. (The first one on a page can differ in small ways: some art is made the first time it is
-  // needed, and making it throws world dice. Every one after that is the same, and the outcome is fixed either way.)
-  const twice = await p.evaluate(() => { const one = () => { __ore.picker.clearSeen(); __ore.picker.choose(0); const f = __ore.fly; f.held = true; f.to(31); const g = __ore.game; return g.units.filter(u => u.alive).map(u => `${u.kind}${u.pos.x.toFixed(2)},${u.pos.z.toFixed(2)},${u.hp.toFixed(1)}`).sort().join('|'); }; one(); return one() === one(); });
-  check(twice, 'the same map and sides play the same intro every time');
+  // Every map, walked a tenth of a second at a time: the camera never in the ground, rock, a building or a body, never near enough a mesh
+  // to clip it, never looking past the world's edge; the fight staged where the first body has open ground ahead and enemies in view;
+  // its health running down; the second body 18-25 m out from the headquarters.
+  for (const base of pk.cards) {
+    const W = await p.evaluate(base => { __ore.hold(true); __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g = __ore.game, out = { name: __ore.MAP().name, bad: [], hp: [] };
+      for (let i = 1; i <= 400; i++) { f.to(i / 10); const c = f.clearance(); if (c.length) out.bad.push(f.t.toFixed(1) + ' s: ' + c.join(', '));
+        if (i === 135) out.st = f.staging(); if (i === 135 || i === 180) out.hp.push(g.me ? g.me.hp / g.me.maxHp : -1);
+        if (i === 262) { const b = f.c.body2, h = f.c.eHQ; out.d2 = Math.hypot(b.pos.x - h.pos.x, b.pos.z - h.pos.z); } }
+      return out; }, base);
+    check(!W.bad.length, `${W.name}: the camera stays clear every 0.1 s of the 40 (${W.bad.length} problems${W.bad.length ? ': ' + W.bad.slice(0, 4).join('; ') : ''})`);
+    check(W.st && W.st.clear >= 12 && W.st.seen >= 3, `${W.name}: from the first body's eyes at 13.5 s, ${W.st?.clear} m of open ground ahead and ${W.st?.seen} enemies in view`);
+    check(W.hp[0] > .8 && W.hp[1] < .45, `${W.name}: the first body's health runs down (${W.hp.map(x => x.toFixed(2)).join(' then ')})`);
+    check(W.d2 >= 18 && W.d2 <= 25, `${W.name}: the second body stands ${W.d2?.toFixed(1)} m out from the headquarters`);
+  }
+  // The same intro twice is the same intro, the first one after a page load included: every piece of art the intro can make is made
+  // before its first step, off its dice, so run one and run two match.
+  { const p2 = await b.newPage({ viewport: { width: 1280, height: 720 } }); p2.setDefaultTimeout(600000); p2.on('pageerror', e => { console.log('[pageerror]', e.message.slice(0, 400)); fail.push('page error'); });
+    await p2.goto(page); await p2.waitForFunction('window.__ore && __ore.game && __ore.picker');
+    const twice = await p2.evaluate(() => { __ore.hold(true); const one = () => { __ore.picker.clearSeen(); __ore.picker.choose(0); const f = __ore.fly; f.held = true; f.to(31); const g = __ore.game;
+      return [...g.units.filter(u => u.alive).map(u => `${u.kind}${u.pos.x.toFixed(2)},${u.pos.z.toFixed(2)},${u.hp.toFixed(1)}`).sort(), ...g.buildings.map(b => `${b.kind}${b.alive}${b.hp.toFixed(0)}`).sort()].join('|'); };
+      const a = one(), c = one(); return a === c; });
+    check(twice, 'the first intro after a page load and the second are the same intro'); await p2.close(); }
 
   // Skipping lands on the last shot from any shot, on a clean world.
   for (let i = 0; i < 7; i++) {

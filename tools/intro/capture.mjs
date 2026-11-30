@@ -33,7 +33,7 @@ try {
   // The Maps screen, with each card's picture taken from the game.
   await p.evaluate(([you, foe]) => { __ore.hold(true); document.querySelectorAll('#sides button')[you].click(); document.querySelectorAll('#foes button')[foe].click(); }, PAIR);
   await p.evaluate(() => (document.querySelector('#fHome .plate[data-to="skirm"]'))?.click());
-  log('pictures:', await p.evaluate(() => __ore.picker.pictures(true)));
+  log('pictures taken in the browser (maps with no assets/menu picture):', await p.evaluate(() => __ore.picker.pictures()));
   await p.evaluate(() => { __ore.hold(false); }); await p.waitForTimeout(1500); await p.evaluate(() => { const s = document.getElementById('mpStrip'); s?.scrollIntoView({ block: 'center' }); });
   await p.waitForTimeout(800); await p.screenshot({ path: join(OUT, 'picker.jpg'), type: 'jpeg', quality: 88 }); log('picker.jpg');
   const settle = () => p.evaluate(() => { __ore.hold(false); return new Promise(r => { let n = 12; const f = () => --n ? requestAnimationFrame(f) : r(); requestAnimationFrame(f); }); }).then(() => p.waitForTimeout(500));

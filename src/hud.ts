@@ -24,6 +24,17 @@ interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number
 /** Hit feedback dials: how long rapid hits on one body keep adding to one number, how near (m) two hits must land to count as one body,
  *  how long weak-point hits keep climbing the bell and how many steps it climbs, and how long the kill mark holds. */
 export const HITS = { merge: .6, near: 1.6, chain: 3, steps: 6, killHold: .35 };
+// ---- slim HUD (stage 7): settings and dials
+/** HUD settings from Options (src/main.ts): the HUD's size (1 is the size it was laid out at), the margin kept clear inside each screen edge
+ *  (a share of the screen height, 0 to .08), when the key hints show ('always', 'first' = the first minutes of the first matches and when a
+ *  new key becomes useful, 'never'), how many matches this player has played past `SLIM.counts` seconds, and what to call when that grows. */
+export const HUDSET = { scale: 1, safe: 0, hints: 'first' as 'always' | 'first' | 'never', matches: 0, onCount: null as null | (() => void) };
+/** Slim first person HUD dials, in seconds of match time: how long the banner and objectives stay open after they change (and at the start),
+ *  how long the body's name shows after a swap, the minutes and number of matches the key hints show for, how long they come back when a new
+ *  key becomes useful, how long a match must run to count, and how long the screen-edge note shows when the cursor is freed and when it turns
+ *  the view (and how many times a match). */
+export const SLIM = { open: 6, name: 3, hintMins: 3, hintMatches: 3, newHint: 8, counts: 120, edge: 5, edgeAgain: 2.5, edgeTimes: 3 };
+// ---- end slim HUD
 
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -57,8 +68,8 @@ export class Hud {
   /** The smallest screen, in HUD pixels, the HUD is laid out for. Touch screens use a smaller one so the text is big enough to read. */
   fit: [number, number] = [1280, 900];
   setSize(w: number, h: number, x = 0, y = 0) {
-    this.scale = Math.min(h / this.fit[1], w / this.fit[0]); this.W = w / this.scale; this.H = h / this.scale;
-    const s = this.root.style; s.width = this.W + 'px'; s.height = this.H + 'px'; s.transform = `scale(${this.scale})`; s.left = x + 'px'; s.top = y + 'px';
+    this.scale = Math.min(h / this.fit[1], w / this.fit[0]) * HUDSET.scale; this.W = w / this.scale; this.H = h / this.scale;   // slim HUD (stage 7): times the Options HUD size
+    const s = this.root.style; s.setProperty('--sa', (HUDSET.safe * this.H).toFixed(1) + 'px'); s.width = this.W + 'px'; s.height = this.H + 'px'; s.transform = `scale(${this.scale})`; s.left = x + 'px'; s.top = y + 'px';
   }
   show(on: boolean) { this.root.hidden = !on; }
   /** Changes the names of the keys printed in prompts, and redraws every prompt with them. */
@@ -175,7 +186,7 @@ export class Hud {
     // The driven body's abilities: key, name, and what stops it now (energy or the wait).
     { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0);
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
-        return `<div class="${why ? 'off' : ''}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
+        return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
     try { this.endCard(g); } catch (e) { console.warn('end card', e); }
     const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); { const ot = g.overtime(); this.set('clock', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` + (ot > 0 ? `<small>Overtime · buildings take +${Math.round(ot * 100)}%</small>` : ''), true); this.cls('clock', 'clock d out' + (ot > 0 ? ' ot' : '')); }
@@ -217,7 +228,7 @@ export class Hud {
     if (co) { this.set('callKeys', co.keys.map(k => `<span><b>${k[0]}</b>${k[1]}</span>`).join(''), true); this.set('callWho', co.who); this.set('callText', co.text, true); this.img('callImg', F.lead); this.$('callTm').style.width = Math.max(0, co.t / co.dur * 100) + '%'; }
     const cnt = S.plan?.phase === 'count'; this.vis('count', !!cnt); if (cnt) { this.set('countN', (fac(side) === 2 ? 'SWARM IN ' : fac(side) ? 'SING IN ' : 'GO IN ') + Math.ceil(S.plan!.t)); this.set('countL', S.plan!.label); }
     const raid = !side && !g.eco && D.raidIn < 15 && g.stones().length > 0 && !co && !cnt; this.vis('raid', raid); if (raid) this.set('raid', `Raid in ${Math.max(0, Math.ceil(D.raidIn))} · ${D.raidDir === 'north' ? capW(MAP.flankName) : capW(MAP.road)}`);
-    const objs = D.objectives(), teach = g.story ? true : !(objs[0].done && objs[1].done && objs[2].done) && g.time < 600; this.vis('objs', teach && !building && !C.map); if (teach) this.set('objs', `<h6>${g.story ? g.story.tag + ' · ' + g.story.name : fac(side) ? 'First verse' : 'First shift'}</h6>` + objs.map(o => `<div class="${o.done ? 'dn' : ''}">${o.text}</div>`).join(''), true);
+    const objs = D.objectives(), teach = g.story ? true : !(objs[0].done && objs[1].done && objs[2].done) && g.time < 600; this.vis('objs', teach && !building && !C.map); if (teach) this.set('objs', `<h6>${g.story ? g.story.tag + ' · ' + g.story.name : fac(side) ? 'First verse' : 'First shift'}</h6>` + objs.map((o, i) => `<div class="${o.done ? 'dn' : i === objs.findIndex(x => !x.done) ? 'nx' : ''}">${o.text}</div>`).join(''), true);
     let boss: Unit | null = null; for (const u of g.units) if (u.alive && (u.kind === 'warden' || u.kind === 'gantry') && u.team !== side && u.pos.distanceTo(me.pos) < 70) { boss = u; break; }
     this.vis('boss', !!boss && !co && !cnt && !raid); if (boss) { this.$('bossHp').style.width = (boss.hp / boss.maxHp * 100).toFixed(1) + '%'; this.$('bossSh').style.width = (boss.shield / boss.maxShield * 100).toFixed(1) + '%'; }
     // jump cards
@@ -278,9 +289,41 @@ export class Hud {
       const far = Math.max(.3, Math.min(1, 15 / Math.max(1, cam.position.distanceTo(q)))); f.bump = Math.max(0, f.bump - dt * 6);
       const pop = (k < .15 ? .6 + k / .15 * .6 : 1.2 - Math.min(1, (k - .15) * 2) * .2) * far * (1 + f.bump * .25 + Math.min(.4, (f.n - 1) * .06)); f.el.style.opacity = k > .7 ? ((1 - k) / .3).toFixed(2) : '1'; f.el.style.transform = `translate(${V.x.toFixed(1)}px,${V.y.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)}) rotate(-6deg)`;
     }
+    this.slim(g, cv);   // slim HUD (stage 7)
     // minimap
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
   }
+
+  // ---- slim HUD (stage 7): what the first person HUD shows, and when. Sizes and places are in src/style.css under "slim HUD".
+  /** Set by src/main.ts each frame: 0 while the mouse is captured, 1 while the cursor is free (holding it at a screen edge turns the view), 2 while it is turning the view. */
+  edge = 0;
+  private sl = { g: null as Game | null, t: 0, open: 0, name: 0, me: -1, key: '', hint: 0, seen: new Set<string>(), seeded: false, m0: 0, counted: false, edge: 0, edgeT: -1, edgeN: 0 };
+  private flag(name: string, on: boolean) { const k = 'f:' + name, v = on ? '1' : '0'; if (this.cache.get(k) === v) return; this.cache.set(k, v); this.root.classList.toggle(name, on); }
+  /** Whether the key hints row is showing (src/main.ts and the tests read it). */
+  hintsShown = false;
+  private slim(g: Game, cv: boolean) {
+    const S = this.sl, t = g.time, me = g.me!;
+    // a new match (or one started again): everything opens once, the name shows, the hints start over
+    if (S.g !== g || t < S.t - 1) { S.g = g; S.open = t + SLIM.open; S.name = t + SLIM.name; S.me = me.id; S.key = ''; S.hint = 0; S.seen.clear(); S.seeded = false; S.m0 = HUDSET.matches; S.counted = false; S.edge = 0; S.edgeT = -1; S.edgeN = 0; }
+    S.t = t;
+    if (!S.counted && t > SLIM.counts && !this.root.classList.contains('p2')) { S.counted = true; HUDSET.matches++; HUDSET.onCount?.(); }
+    if (me.id !== S.me) { S.me = me.id; S.name = t + SLIM.name; }
+    // The banner and the objectives open for a few seconds when what they say changes, and while the Show HUD key is held.
+    const D = g.dir, pb = D.side(g.myTeam).playbook, key = pb.name + pb.idx + '|' + D.objectives().map(o => o.text + (o.done ? '+' : '')).join('|');
+    if (key !== S.key) { if (S.key) S.open = Math.max(S.open, t + SLIM.open); S.key = key; }
+    const hold = !cv && g.keys.has('KeyU'), open = hold || t < S.open;
+    // Key hints: always, never, or in the first minutes of the first matches and for a while after a key that was not in the row joins it.
+    const keys = (this.cache.get('hint') || '').match(/class="k">[^<]+/g) || []; let fresh = false;
+    for (const k of keys) if (!S.seen.has(k)) { S.seen.add(k); fresh = true; }
+    if (fresh && S.seeded) S.hint = t + SLIM.newHint; if (keys.length) S.seeded = true;
+    const mode = HUDSET.hints, hints = hold || mode === 'always' || (mode === 'first' && ((S.m0 < SLIM.hintMatches && t < SLIM.hintMins * 60) || t < S.hint));
+    this.hintsShown = hints && !cv;
+    // The screen-edge note: when the cursor is first freed, and again briefly when the edge starts turning the view (a few times a match).
+    if (this.edge && !S.edge) S.edgeT = t + SLIM.edge; if (this.edge === 2 && S.edge !== 2 && S.edgeN < SLIM.edgeTimes && t > S.edgeT) { S.edgeN++; S.edgeT = t + SLIM.edgeAgain; } S.edge = this.edge;
+    this.vis('edgeNote', !!this.edge && t < S.edgeT);
+    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
+  }
+  // ---- end slim HUD
 
   private crew(g: Game) {
     const el = this.$('crew'); if (!g.net) { if (!el.hidden) el.hidden = true; return; }

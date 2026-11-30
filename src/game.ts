@@ -68,7 +68,7 @@ import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/l
 import { hitBody } from './weak';
 import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
 import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
-import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
+import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun, vmFit } from './gunplay';
 import { sideDrive, resetSide } from './sides/drive';
 import { sideView, sideFrame } from './sides/show';
 import { KINDS, STYLE, MOVED } from './sides/table';
@@ -129,6 +129,12 @@ export class Game {
   /** The driven body's feet above the ground (a jump or a climb) and how far it is crouched, 0 to 1 (src/moveplay.ts). */ footY = 0; crouchK = 0;
   /** The cover kit laid on this match (src/cover.ts), or null: only a match a person plays in has any. */ cover: CoverState | null = null;
   /** Options: the field of view across a 16:9 screen (degrees) and what the mouse speed is multiplied by when fully aimed (src/gunplay.ts). */ fovH = 100; adsSens = 1;
+  // ---- slim HUD (stage 7): the view model's own field of view
+  /** Options: how big the view model is drawn (0 small, 1 normal, 2 large; VMFOV in src/gunplay.ts). In a match a person plays, the view models are
+   *  moved into `vmBox` on the camera, which is stretched each frame so they are drawn as if by a camera with the view model's own field of view.
+   *  The box is made only then (src/gunplay.ts vmFit): making a three.js object draws from Math.random, which tools/sim.ts seeds. */
+  vmSize = 1; vmBox: THREE.Group | null = null;
+  // ---- end slim HUD
   ammo = 24; reloadT = 0; fireCd = 0; recoil = 0; ads = 0; brace = false; nadeCd = 0; bashCd = 0; bashT = 0; mineT = 0; bob = 0; prompt = ''; swayX = 0; swayY = 0; sens = 1;
   tab = false; tabSel = 0; tabList: { label: string; task: string; unit: Unit; hp: number; alert: boolean }[] = [];
   keys = new Set<string>(); pressed = new Set<string>(); mdx = 0; mdy = 0; lmb = false; rmb = false; /** The middle button is held: it slides the camera in the command view. */ mmb = false; wheel = 0;
@@ -1281,6 +1287,7 @@ export class Game {
         if (found && found.kind === 'gun') foundView(this, pose, rl, found); else (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
         if (KINDS[me.kind] && !(found && found.kind === 'gun')) sideView(this, dt);   // the Veyl and Gloam weapon's own motion and glow (src/sides/show.ts)
       }
+      if (!this.evq) vmFit(this, cam, fv);   // slim HUD (stage 7): the view model drawn with its own field of view, for show
     }
     sideFrame(this, dt);   // thrown globs in the air and the brace's arc guide (src/sides/show.ts), for show
     if (this.loot) lootShow(this, dt);   // drops on the ground, the pick-up card, the slots and the rack panel (src/loot/show.ts)

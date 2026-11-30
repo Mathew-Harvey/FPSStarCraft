@@ -196,6 +196,22 @@ export function vmPose(g: Game): VmPose {
 /** The vertical field of view (degrees) that gives `h` degrees across a 16:9 screen. The default 100 is the 68 the game has always used. */
 export const vfov = (h: number) => 2 * Math.atan(Math.tan(h * Math.PI / 360) * 9 / 16) * 180 / Math.PI;
 /** Limits of the Options slider (degrees across). */
-export const FOV = { min: 70, max: 105, def: 100 };
+export const FOV = { min: 70, max: 120, def: 100 };
+// ---- slim HUD (stage 7): the view model's own field of view
+/** The view model's own field of view (degrees across a 16:9 screen) for each Options size: small, normal, large (large is the size the gun
+ *  was always drawn at, with the default field of view of 100). A wider one draws the gun smaller. `off` moves the gun right and down (metres in front of the eye, shrinking to nothing as the gun comes up to aim). */
+export const VMFOV = { size: [118, 108, 100], off: [[.02, -.03], [.008, -.014], [0, 0]] as [number, number][] };
+/** Stretches the box the view models hang in (g.vmBox) across and up by the ratio of the camera's field of view to the view model's own, so
+ *  the gun is drawn as a camera with the view model's field of view would draw it: a wide field of view no longer pulls it long and thin.
+ *  Sprinting, a hop, aiming and recoil widen or narrow the view model's field of view by as much as they do the camera's. For show only: it runs
+ *  only for a body a person drives, never on the server. */
+export function vmFit(g: Game, cam: THREE.PerspectiveCamera, fv: number) {
+  const i = Math.max(0, Math.min(2, g.vmSize | 0)), own = g.fitFov(vfov(VMFOV.size[i])), f = Math.max(5, Math.min(150, cam.fov - g.fitFov(fv) + own));
+  const k = Math.tan(cam.fov * Math.PI / 360) / Math.tan(f * Math.PI / 360), o = VMFOV.off[i], a = 1 - Math.min(1, g.ads);
+  let box = g.vmBox; if (!box) { box = g.vmBox = new THREE.Group(); g.cam.add(box); }
+  for (const key in g.vm) if (g.vm[key].parent !== box) box.add(g.vm[key]);   // view models made later (src/factions/veyl/look/wire.ts) hang on the camera until here
+  box.scale.set(k, k, 1); box.position.set(o[0] * k * a, o[1] * k * a, 0);
+}
+// ---- end slim HUD
 /** A cone of half-angle `c` (radians) on a screen `h` pixels tall drawn with vertical field of view `fov` (degrees): its radius in pixels. */
 export const conePx = (c: number, fov: number, h: number) => Math.tan(c) / Math.tan(fov * Math.PI / 360) * h / 2;

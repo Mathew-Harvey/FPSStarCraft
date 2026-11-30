@@ -10,11 +10,10 @@ import { h as groundH } from '../terrain';
 import { offDice, toonMaterial, heldMaterial, M, L_VM } from '../gfx';
 import { sfx } from '../audio';
 import { UNIT, isWorker } from '../data';
-import { GRADES, STOCK, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
+import { GRADES, STOCK, FAMILY_SIDE, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
 import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, type Drop, type LootState } from './play';
 import { PANEL, rackKeyText, refuseWords } from './input';
-import { ARMS } from '../net-arms';
-import { DRIVE_WEAK } from '../weak';
+import { KINDS, STYLE } from '../sides/table';
 
 /** Every look of the drops, in one place. */
 export const LOOT_LOOK = {
@@ -60,15 +59,22 @@ function familyModel(f: Family): THREE.Group {
     box(.09, .14, .7, M.gunm, 0, 0, .02); can(.022, .9, M.gunB, 0, .02, -.75); can(.042, .42, M.gunB, 0, .13, -.08); box(.06, .14, .12, M.pS, 0, -.13, -.02); box(.08, .16, .3, M.lea, 0, -.02, .46); box(.07, .2, .1, M.lea, 0, -.13, .22);
   } else if (f === 'pistol') {
     box(.085, .12, .34, M.pW || M.gunm, 0, .02, -.08); can(.028, .14, M.gunB, 0, .03, -.3); box(.07, .2, .1, M.lea, 0, -.12, .04); box(.06, .025, .2, M.pR || M.pY, 0, .088, -.06);
-  } else if (f === 'edge' || f === 'reed') {
-    // a Tuning: a singing crystal on a shell collar
-    const c = new THREE.Mesh(new THREE.OctahedronGeometry(.16, 0), M.crys || M.teal); c.scale.set(f === 'edge' ? .6 : .45, f === 'edge' ? 2.2 : 1.5, .6); g.add(c);
+  } else if (FAMILY_SIDE[f] === 1) {
+    // a Tuning: a singing crystal on a shell collar, shaped by its family (a long blade, a short reed, a bow's arc, a bell, two pipes)
+    const crys = (sx: number, sy: number, x = 0, y = 0, rz = 0) => { const c = new THREE.Mesh(new THREE.OctahedronGeometry(.16, 0), M.crys || M.teal); c.scale.set(sx, sy, .6); c.position.set(x, y, 0); c.rotation.z = rz; g.add(c); return c; };
+    if (f === 'edge') crys(.6, 2.2); else if (f === 'reed') crys(.45, 1.5);
+    else if (f === 'bow') { crys(.35, 1.1); for (const s of [-1, 1]) crys(.25, 1.2, s * .14, .05, s * .5); }
+    else if (f === 'chime') { const b = new THREE.Mesh(new THREE.ConeGeometry(.15, .26, 8, 1, true), M.crys || M.teal); b.position.y = .06; g.add(b); crys(.3, .5, 0, -.05); }
+    else for (const s of [-1, 1]) crys(.28, 1.4, s * .07, s * .04);
     const r = new THREE.Mesh(new THREE.TorusGeometry(.13, .03, 6, 16), M.vG || M.teal); r.rotation.x = Math.PI / 2; r.position.y = -.12; g.add(r);
   } else {
-    // a Graft: a curled horn or a bundle of quills on a fleshy knot
+    // a Graft: a fleshy knot with its family's part (a fang, a tusk, quills, a gland sac, a bulging sac with a spout)
     const k = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), M.gH || M.gS); g.add(k);
-    if (f === 'fang') { const t = new THREE.Mesh(new THREE.ConeGeometry(.07, .42, 6), M.gS || M.gH); t.position.y = .24; t.rotation.z = .35; g.add(t); }
-    else for (const a of [-.35, 0, .35]) { const q = new THREE.Mesh(new THREE.ConeGeometry(.025, .4, 5), M.gS || M.gH); q.position.set(Math.sin(a) * .12, .2, 0); q.rotation.z = -a; g.add(q); }
+    const cone = (r: number, l: number, x: number, y: number, rz: number) => { const t = new THREE.Mesh(new THREE.ConeGeometry(r, l, 6), M.gS || M.gH); t.position.set(x, y, 0); t.rotation.z = rz; g.add(t); };
+    if (f === 'fang') cone(.07, .42, 0, .24, .35);
+    else if (f === 'tusk') for (const s of [-1, 1]) cone(.06, .5, s * .1, .2, -s * .6);
+    else if (f === 'quill') for (const a of [-.35, 0, .35]) cone(.025, .4, Math.sin(a) * .12, .2, -a);
+    else { const b = new THREE.Mesh(new THREE.SphereGeometry(f === 'sac' ? .16 : .11, 8, 6), M.gS || M.gH); b.position.set(0, .15, 0); b.scale.set(1, f === 'sac' ? 1.2 : 1.5, 1); g.add(b); cone(.04, .14, 0, f === 'sac' ? .36 : .33, 0); }
   }
   return g;
 }
@@ -135,24 +141,21 @@ function compareWith(g: Game, it: Item): { other: Item; label: string } {
   if (it.kind === 'gun' && own) return { other: STOCK[own], label: `your ${STOCK[own].name}` };
   return { other: STOCK[it.family], label: `a stock ${familyWord(it.family)}` };
 }
-/** A Tuning or Graft's card for the body that would carry it: the body's own first attack (src/net-arms.ts ARMS) with the item's damage, speed,
- *  reach and weak point on it, against the same attack as it is now (bare, or with the Tuning or Graft drawn now). Null when the body has
- *  no attack of its own to put it on, or cannot hold it. */
+/** A Tuning or Graft's card for the body that would carry it: the body's own attack with the item's numbers on it (src/loot/items.ts sideRows:
+ *  hit, time between uses, resonance or gland, vent or refill, timing window, focus spread, weak point, reach), against the same attack as it is
+ *  now (bare, or with the Tuning or Graft drawn now). Null when the body cannot hold it. */
 export function ownAttackCard(kind: string, it: Item, now: Item | null): { dps: StatLine; stats: StatLine[]; label: string } | null {
-  const mv = ARMS[kind]?.[0]; if (!mv || it.kind === 'gun' || !canHold(kind, it) || !(mv.every > 0)) return null;
-  const k = (x: Item | null) => x && x.kind !== 'gun' ? { d: x.dmgMul, r: x.rateMul, a: x.reachMul, c: x.crit } : { d: 1, r: 1, a: 1, c: DRIVE_WEAK };
-  const A = k(it), B = k(now), f = (x: number, n = 1) => String(Math.round(x * 10 ** n) / 10 ** n);
-  const line = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean): StatLine => { const delta = Math.round((a - b) * 1e4) / 1e4; return { key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }; };
-  const per = (m: typeof A) => mv.hit * m.d * mv.one / (mv.every / m.r);
-  const stats = [line('dmg', 'Hit', mv.hit * A.d, mv.hit * B.d, x => f(x), true), line('rate', 'Every', mv.every / A.r, mv.every / B.r, x => `${f(x, 2)} s`, false),
-    line('crit', 'Weak point', A.c, B.c, x => `x${f(x, 2)}`, true), line('reachMul', 'Reach', mv.range * A.a, mv.range * B.a, x => `${f(x)} m`, true)];
-  const name = `${UNIT[kind as keyof typeof UNIT]?.name || 'body'}'s ${mv.name}`;
-  return { dps: line('dps', 'Damage per second', per(A), per(B), x => f(x), true), stats, label: now && now.kind !== 'gun' ? `your ${name} with the ${now.name}` : `your ${name}, bare` };
+  if (it.kind === 'gun' || !canHold(kind, it) || !KINDS[kind]) return null;
+  const base = now && now.kind !== 'gun' && now.family === it.family ? now : STOCK[it.family], card = describe(it, base, kind);
+  const name = `${UNIT[kind as keyof typeof UNIT]?.name || 'body'}'s ${STYLE[KINDS[kind].style].name.toLowerCase()}`;
+  return { dps: card.stats.find(s => s.key === 'dps')!, stats: card.stats.filter(s => s.key !== 'dps'), label: base !== STOCK[it.family] ? `your ${name} with the ${base.name}` : `your ${name}, bare` };
 }
 /** The lines a card shows, in order: the ones a player weighs first. */
-const CARD_KEYS = ['dmg', 'pellets', 'burst', 'rate', 'mag', 'reload', 'crit', 'dmgMul', 'rateMul', 'reachMul'];
+const CARD_KEYS = ['dmg', 'pellets', 'burst', 'rate', 'mag', 'reload', 'crit'];
+/** A Tuning or Graft's lines (every one of them; its card has no fire rate or pellets). */
+const SIDE_KEYS = ['dmg', 'cd', 'mag', 'reload', 'win', 'spread', 'crit', 'reach'];
 function statRows(stats: StatLine[]): string {
-  return CARD_KEYS.map(k => stats.find(s => s.key === k)).filter(Boolean).map(s => {
+  return (stats.some(s => s.key === 'win') ? SIDE_KEYS : CARD_KEYS).map(k => stats.find(s => s.key === k)).filter(Boolean).map(s => {
     const arrow = s!.delta === 0 ? '<i class="eq">=</i>' : s!.good ? `<i class="up">&#9650; ${esc(s!.deltaText)}</i>` : `<i class="dn">&#9660; ${esc(s!.deltaText)}</i>`;
     return `<div class="lr"><span>${esc(s!.label)}</span><b>${esc(s!.value)}</b>${arrow}</div>`;
   }).join('');

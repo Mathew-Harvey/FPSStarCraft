@@ -14,6 +14,7 @@ import { canHit } from '../core/combat';
 import { KINDS, STYLE, RES, BEAM, BOLT, PULSE, CHAIN, LUNGE, POUNCE, SLAM, GLAND, THROW, MOVED, type Style } from './table';
 import { STOCK, sideStats, type TuneItem } from '../loot/items';
 import { heldItem } from '../loot/play';
+import { abilitiesOf } from '../core/ability';
 import { cone, spreadDir, punch } from '../gunplay';
 import { leap, leaping, moveState } from '../moveplay';
 import { airK } from '../factions/veyl/units';
@@ -363,6 +364,7 @@ export function sideLine(g: Game): { n: string; l: string } {
   const rmb = S.rmb === 'focus' ? 'Focus' : S.rmb === 'brace' ? 'Brace' : S.rmb === 'lunge' ? 'Lunge' : S.rmb === 'pounce' ? 'Pounce (hold)' : 'Charge', moved = MOVED[me.kind];
   const n = S.pool === 'heat' ? (s.lock > 0 ? '<small>Overheated</small>' : s.vent >= 0 ? '<small>Venting · R</small>' : `${Math.round(s.heat * 100)}<small>% heat</small>`)
     : S.pool === 'gland' ? (s.rest > 0 || s.dry ? '<small>Gland resting</small>' : `${Math.round(s.gland * 100)}<small>% gland</small>`) : s.leapOn ? '<small>Leaping</small>' : s.moveCd > 0 ? `<small>${rmb} ${s.moveCd.toFixed(1)}s</small>` : '<small>Ready</small>';
-  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ' · <span class="k">R</span> Vent, R again in the window' : ''}${moved ? ` · <span class="k">${moved.label}</span> old right-click ability` : ''}`;
+  const ab = moved ? abilitiesOf(me.kind).find(a => { const h = a.hotkey.startsWith('Mouse') || a.hotkey.startsWith('Key') ? a.hotkey : 'Key' + a.hotkey; return h === moved.from; }) : null;
+  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ' · <span class="k">R</span> Vent' : ''}${moved && ab ? ` · <span class="k">${moved.label}</span> ${ab.name}` : ''}`;
   return { n, l };
 }

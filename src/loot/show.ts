@@ -19,6 +19,8 @@ import { KINDS, STYLE } from '../sides/table';
 export const LOOT_LOOK = {
   /** How big the gun on the ground is against its view model, how high it floats, how far it bobs (m) and how fast it bobs and turns. */
   scale: 1.15, height: .55, bob: .08, bobHz: .35, spin: 1.1,
+  /** A Tuning or Graft: drawn this much larger than its model, floating higher, bobbing further and turning slower than a gun. */
+  sideScale: 3.4, sideHeight: 1.4, sideBob: .14, sideSpin: .6,
   /** The beam: how tall, how wide at the foot and at the top (m), and how bright, by grade (Issue to One-off). */
   beamH: [2.2, 2.8, 3.4, 4.4, 5.6], beamR: [.11, .26], beamA: [.5, .6, .7, .85, 1],
   /** The ring on the ground: radius (m) and how bright; the soft disc inside it. */
@@ -47,7 +49,7 @@ LOOT_SHOW.landed = (g: Game, d: Drop) => { if (!live(g)) return; const v = g.vol
 
 // ---------------------------------------------------------------- the meshes
 /** A small toy of each family, from plain shapes in the game's own materials. */
-function familyModel(f: Family): THREE.Group {
+export function familyModel(f: Family): THREE.Group {
   const g = new THREE.Group(), box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
   const can = (r: number, l: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 10), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
   if (f === 'rifle' || f === 'burst') {
@@ -60,22 +62,26 @@ function familyModel(f: Family): THREE.Group {
   } else if (f === 'pistol') {
     box(.085, .12, .34, M.pW || M.gunm, 0, .02, -.08); can(.028, .14, M.gunB, 0, .03, -.3); box(.07, .2, .1, M.lea, 0, -.12, .04); box(.06, .025, .2, M.pR || M.pY, 0, .088, -.06);
   } else if (FAMILY_SIDE[f] === 1) {
-    // a Tuning: a singing crystal on a shell collar, shaped by its family (a long blade, a short reed, a bow's arc, a bell, two pipes)
-    const crys = (sx: number, sy: number, x = 0, y = 0, rz = 0) => { const c = new THREE.Mesh(new THREE.OctahedronGeometry(.16, 0), M.crys || M.teal); c.scale.set(sx, sy, .6); c.position.set(x, y, 0); c.rotation.z = rz; g.add(c); return c; };
-    if (f === 'edge') crys(.6, 2.2); else if (f === 'reed') crys(.45, 1.5);
-    else if (f === 'bow') { crys(.35, 1.1); for (const s of [-1, 1]) crys(.25, 1.2, s * .14, .05, s * .5); }
-    else if (f === 'chime') { const b = new THREE.Mesh(new THREE.ConeGeometry(.15, .26, 8, 1, true), M.crys || M.teal); b.position.y = .06; g.add(b); crys(.3, .5, 0, -.05); }
-    else for (const s of [-1, 1]) crys(.28, 1.4, s * .07, s * .04);
-    const r = new THREE.Mesh(new THREE.TorusGeometry(.13, .03, 6, 16), M.vG || M.teal); r.rotation.x = Math.PI / 2; r.position.y = -.12; g.add(r);
+    // A Tuning: singing crystal on a shell collar. Each family has its own outline, so that it reads at 15 m as it turns:
+    // Edge a sword (long blade and cross guard), Reed a tube under a round lens, Bow an arc with its string, Chime a bell under an arch, Pipe two tall pipes with lit tops.
+    const C = M.crys || M.teal, S = M.vG || M.teal, add = (o: THREE.Mesh, x = 0, y = 0, z = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.z = rz; g.add(o); return o; };
+    if (f === 'edge') { const bl = add(new THREE.Mesh(new THREE.OctahedronGeometry(.1, 0), C), 0, .08); bl.scale.set(.7, 3.2, .35); add(new THREE.Mesh(new THREE.BoxGeometry(.34, .05, .07), S), 0, -.2); add(new THREE.Mesh(new THREE.BoxGeometry(.05, .12, .05), S), 0, -.28); }
+    else if (f === 'reed') { add(new THREE.Mesh(new THREE.CylinderGeometry(.035, .05, .4, 8), S), 0, -.08); const l = add(new THREE.Mesh(new THREE.TorusGeometry(.13, .035, 8, 20), C), 0, .2); l.rotation.y = 0; add(new THREE.Mesh(new THREE.CircleGeometry(.1, 16), M.teal || C), 0, .2); }
+    else if (f === 'bow') { add(new THREE.Mesh(new THREE.TorusGeometry(.3, .035, 6, 24, Math.PI), C), -.08, 0, 0, -Math.PI / 2); add(new THREE.Mesh(new THREE.BoxGeometry(.015, .6, .015), S), -.08, 0); const n = add(new THREE.Mesh(new THREE.OctahedronGeometry(.06, 0), S), .05, 0); n.scale.set(3, .6, .6); }
+    else if (f === 'chime') { add(new THREE.Mesh(new THREE.CylinderGeometry(.07, .2, .26, 12, 1, true), C), 0, -.06); add(new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 6), S), 0, -.2); add(new THREE.Mesh(new THREE.TorusGeometry(.12, .025, 6, 16, Math.PI), S), 0, .1); }
+    else for (const s of [-1, 1]) { add(new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, s < 0 ? .56 : .44, 8), C), s * .08, s < 0 ? 0 : -.06); add(new THREE.Mesh(new THREE.SphereGeometry(.06, 8, 6), M.teal || C), s * .08, s < 0 ? .3 : .18); add(new THREE.Mesh(new THREE.BoxGeometry(.26, .05, .06), S), 0, -.18); }
   } else {
-    // a Graft: a fleshy knot with its family's part (a fang, a tusk, quills, a gland sac, a bulging sac with a spout)
-    const k = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), M.gH || M.gS); g.add(k);
-    const cone = (r: number, l: number, x: number, y: number, rz: number) => { const t = new THREE.Mesh(new THREE.ConeGeometry(r, l, 6), M.gS || M.gH); t.position.set(x, y, 0); t.rotation.z = rz; g.add(t); };
-    if (f === 'fang') cone(.07, .42, 0, .24, .35);
-    else if (f === 'tusk') for (const s of [-1, 1]) cone(.06, .5, s * .1, .2, -s * .6);
-    else if (f === 'quill') for (const a of [-.35, 0, .35]) cone(.025, .4, Math.sin(a) * .12, .2, -a);
-    else { const b = new THREE.Mesh(new THREE.SphereGeometry(f === 'sac' ? .16 : .11, 8, 6), M.gS || M.gH); b.position.set(0, .15, 0); b.scale.set(1, f === 'sac' ? 1.2 : 1.5, 1); g.add(b); cone(.04, .14, 0, f === 'sac' ? .36 : .33, 0); }
+    // A Graft: a fleshy knot grown into its family's part, each with its own outline: Fang one great curved tooth, Tusk two long horns curving up,
+    // Quill a fan of five spines, Gland a flask-shaped sac with a long spout, Sac a big lumpy ball ringed with pods.
+    const H = M.gH || M.gS, B = M.gS || M.gH, add = (o: THREE.Mesh, x = 0, y = 0, rz = 0) => { o.position.set(x, y, 0); o.rotation.z = rz; g.add(o); return o; };
+    if (f === 'fang') { add(new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), H), 0, -.22); const t = add(new THREE.Mesh(new THREE.ConeGeometry(.12, .5, 6), B), .04, .06, -.25); t.scale.z = .6; }
+    else if (f === 'tusk') { add(new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), H), 0, -.22); for (const s of [-1, 1]) { const t = add(new THREE.Mesh(new THREE.TorusGeometry(.2, .04, 6, 14, Math.PI * .55), B), s * .2, -.2, s < 0 ? Math.PI * .45 : 0); if (s < 0) t.rotation.y = Math.PI; } }
+    else if (f === 'quill') { add(new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), H), 0, -.24); for (const a of [-.9, -.45, 0, .45, .9]) add(new THREE.Mesh(new THREE.ConeGeometry(.022, .5, 5), B), Math.sin(a) * .25, -.24 + Math.cos(a) * .25, -a); }
+    else if (f === 'gland') { const b = add(new THREE.Mesh(new THREE.SphereGeometry(.16, 10, 8), B), 0, -.12); b.scale.set(1, 1.15, 1); add(new THREE.Mesh(new THREE.CylinderGeometry(.03, .05, .3, 6), H), 0, .18); add(new THREE.Mesh(new THREE.TorusGeometry(.045, .015, 5, 10), H), 0, .33); }
+    else { add(new THREE.Mesh(new THREE.DodecahedronGeometry(.2, 0), B), 0, 0); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; add(new THREE.Mesh(new THREE.SphereGeometry(.07, 7, 5), H), Math.cos(a) * .25, Math.sin(a) * .25); } }
   }
+  // A Tuning or Graft is smaller than a gun by nature: it is drawn much larger and stands upright, so its outline reads at 15 m.
+  if (FAMILY_SIDE[f] !== 0) g.scale.setScalar(LOOT_LOOK.sideScale);
   return g;
 }
 const MODELS = new Map<Family, THREE.Group>();
@@ -88,14 +94,15 @@ const glow = (fs: string, color: string, a: number, extra: Record<string, THREE.
 function dropMesh(d: Drop): THREE.Group {
   const it = itemOf(d.code), gi = gradeOf(d.code), color = colorOf(d.code), L = LOOT_LOOK, root = new THREE.Group();
   let tpl = MODELS.get(it.family); if (!tpl) MODELS.set(it.family, tpl = familyModel(it.family));
-  const gun = tpl.clone(); gun.scale.setScalar(L.scale); gun.rotation.z = .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = L.height; root.add(spin);
-  // a band of the grade's colour round the gun, so its grade reads on the gun itself too
-  const band = new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 })); band.position.set(0, 0, -.1); gun.add(band);
+  const side = FAMILY_SIDE[it.family] !== 0, gun = tpl.clone(); gun.scale.multiplyScalar(L.scale); gun.rotation.z = side ? 0 : .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = side ? L.sideHeight : L.height; root.add(spin);
+  // a band of the grade's colour round the gun (on a Tuning or Graft, a ring round its foot), so its grade reads on the thing itself too
+  const band = side ? new THREE.Mesh(new THREE.TorusGeometry(.13, .03, 6, 18), toonMaterial(null, { color, emis: .85, hatch: 0 })) : new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 }));
+  if (side) { band.rotation.x = Math.PI / 2; band.position.set(0, -.3, 0); } else band.position.set(0, 0, -.1); gun.add(band);
   const h = L.beamH[gi] * (d.big ? 1.25 : 1), beam = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[1], L.beamR[0], h, 16, 1, true), glow(BEAM_FS, color, L.beamA[gi]));
   beam.position.y = h / 2; root.add(beam);
   const core = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[0] * .35, L.beamR[0] * .25, h * .8, 8, 1, true), glow(BEAM_FS, '#ffffff', L.beamA[gi] * .55)); core.position.y = h * .4; root.add(core);
   const ring = new THREE.Mesh(new THREE.PlaneGeometry(L.ringR * 2, L.ringR * 2), glow(RING_FS, color, L.ringA, { uDisc: { value: L.discA } })); ring.rotation.x = -Math.PI / 2; ring.position.y = .05; root.add(ring);
-  root.userData = { spin, beam, core, ring, base: [L.beamA[gi], L.beamA[gi] * .55, L.ringA] };
+  root.userData = { spin, beam, core, ring, side, base: [L.beamA[gi], L.beamA[gi] * .55, L.ringA] };
   root.position.set(d.x, 0, d.z); return root;
 }
 function tickMeshes(g: Game, L: LootState, S: Show, dt: number) {
@@ -104,7 +111,7 @@ function tickMeshes(g: Game, L: LootState, S: Show, dt: number) {
     seen.add(d.id); let m = S.meshes.get(d.id);
     if (!m) { m = offDice(() => dropMesh(d)); m.position.y = Math.max(0, groundH(d.x, d.z)); S.meshes.set(d.id, m); g.scene.add(m); }
     const u = m.userData, k = d.t < LOOT_LOOK.blinkT ? (Math.sin(t * (6 + (LOOT_LOOK.blinkT - d.t) * 2)) > -.2 ? 1 : .25) * Math.min(1, d.t / .6) : 1, near = L.look === d.id ? 1.35 : 1;
-    u.spin.rotation.y += dt * LOOT_LOOK.spin; u.spin.position.y = LOOT_LOOK.height + Math.sin(t * Math.PI * 2 * LOOT_LOOK.bobHz + d.id) * LOOT_LOOK.bob;
+    const LL = LOOT_LOOK; u.spin.rotation.y += dt * (u.side ? LL.sideSpin : LL.spin); u.spin.position.y = (u.side ? LL.sideHeight : LL.height) + Math.sin(t * Math.PI * 2 * LL.bobHz + d.id) * (u.side ? LL.sideBob : LL.bob);
     u.beam.material.uniforms.uA.value = u.base[0] * k * near; u.core.material.uniforms.uA.value = u.base[1] * k * near; u.ring.material.uniforms.uA.value = u.base[2] * k * near;
     u.spin.visible = k > .3 || d.t > .6;
   }

@@ -39,6 +39,8 @@ export class TouchPad {
   private cmdMode: '' | 'order' | 'box' = '';
   /** Frames left before a tap's held left button is let go: the game has to see it down for one update, then up. */
   private relN = 0;
+  /** When the dash button was last tapped (game time): a second tap soon after is the jump. */
+  private dashT = -9;
   /** Two fingers on the ground in the command view: how far apart they were when the zoom last stepped. */
   private pinch = 0;
 
@@ -54,7 +56,7 @@ export class TouchPad {
       </div>`;
     parent.appendChild(r);
     this.stickBase = r.querySelector('.tstick') as HTMLElement; this.stickNub = this.stickBase.firstElementChild as HTMLElement; this.ctx = r.querySelector('.tctx') as HTMLElement;
-    const keys: Record<string, [string, boolean?, boolean?]> = { pause: ['pause'], up: ['up'], cbox: ['cbox'], corder: ['corder'], carmy: ['F2'], cidle: ['F1'], cmap: ['KeyM'], qm: ['KeyG'], squad: ['KeyV'], send: ['Mouse1'], scout: ['KeyH'], ping: ['KeyB'], say: ['say'], tool: ['tool'], back: ['KeyQ'], fire: ['Mouse0', true, true], aim: ['Mouse2', true, true], dash: ['Space'], abil: ['KeyC'], reload: ['KeyR'], jump: ['jump'], prev: ['wheel-'], next: ['wheel+'] };
+    const keys: Record<string, [string, boolean?, boolean?]> = { pause: ['pause'], up: ['up'], cbox: ['cbox'], corder: ['corder'], carmy: ['F2'], cidle: ['F1'], cmap: ['KeyM'], qm: ['KeyG'], squad: ['KeyV'], send: ['Mouse1'], scout: ['KeyH'], ping: ['KeyB'], say: ['say'], tool: ['tool'], back: ['KeyQ'], fire: ['Mouse0', true, true], aim: ['Mouse2', true, true], dash: ['dash'], abil: ['KeyC'], reload: ['KeyR'], jump: ['jump'], prev: ['wheel-'], next: ['wheel+'] };
     r.querySelectorAll('button[data-b]').forEach(e => { const el = e as HTMLButtonElement, id = el.dataset.b!, k = keys[id]; this.btns[id] = { id, el, key: k[0], held: k[1], look: k[2] }; });
     r.addEventListener('pointerdown', e => this.down(e)); r.addEventListener('pointermove', e => this.move(e));
     r.addEventListener('pointerup', e => this.up(e)); r.addEventListener('pointercancel', e => this.up(e)); r.addEventListener('lostpointercapture', e => this.up(e));
@@ -79,6 +81,8 @@ export class TouchPad {
       case 'corder': this.cmdMode = this.cmdMode === 'order' ? '' : 'order'; return;
       case 'say': this.act.chat(); return;
       case 'tool': g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); return;
+      // Dash, and a second tap within 0.3 s is the jump: there is no room on the pad for a button of its own.
+      case 'dash': { const now = g.time; if (g.cmd.on) return; g.pressed.add(now - this.dashT < .3 ? 'Space' : 'AltLeft'); this.dashT = now; return; }
       case 'jump': if (g.tab) { g.keys.delete('Tab'); this.held.delete('Tab'); } else this.hold('Tab', true); return;
       case 'wheel-': g.wheel = -1; return;
       case 'wheel+': g.wheel = 1; return;

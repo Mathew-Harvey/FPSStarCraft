@@ -28,7 +28,8 @@ import { defineAbilities, abilitiesOf, useAbility } from './core/ability';
 import { artGate, artSoon } from './artgate';
 import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
-import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, type Layout } from './keys';
+import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, KEYS_VER, type Layout } from './keys';
+import { FOV } from './gunplay';
 import { PORTRAIT as VEYL_PORTRAIT } from './factions/veyl/look/figures';
 
 THREE.ColorManagement.enabled = false;
@@ -190,8 +191,10 @@ let net: Net | null = null;
 let gfxI = 0, cbOn = false, optsOpen = false, fpsOn = false, fpsN = 0, fpsT = 0, fpsWorst = 0;
 let vars: string[] = [];   // match variants switched on for skirmishes (src/career.ts)
 let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, curX = .5, moved = false;
-try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id)); if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl); } catch (e) { /* storage is optional */ }
-const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, k: KB.fp, kc: KB.cmd, kl: KB.layout, tp: touchPref })); } catch (e) { /* storage is optional */ } };
+/** Options: the field of view across a 16:9 screen, in degrees, and the mouse speed while aimed down the sights, as a multiple (src/gunplay.ts). */
+let fovH = FOV.def, adsSens = 1;
+try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id)); if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; } catch (e) { /* storage is optional */ }
+const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, k: KB.fp, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref })); } catch (e) { /* storage is optional */ } };
 jobI = Math.min(camp, STORY_JOBS - 1);
 const jobOpen = (i: number) => i < STORY_JOBS ? i <= camp : camp >= (MISSIONS[i].opens || 0);
 const jobDone = (i: number) => i < STORY_JOBS ? i < camp : !!(sideDone & (1 << (i - STORY_JOBS)));
@@ -255,13 +258,16 @@ addEventListener('keydown', e => {
   if (game.net && !split && game.phase === 'play' && code === 'Enter') { e.preventDefault(); game.keys.clear(); chat.hidden = false; chat.focus(); return; }
   // Ctrl and a number keeps a control group, Ctrl+A picks the army, F1 and F2 pick idle workers and the army: the browser's own uses of those keys are held back during play.
   const rts = (e.ctrlKey && (/^Digit\d$/.test(e.code) || e.code === 'KeyA')) || e.code === 'F1' || e.code === 'F2' || (game.cmd.on && cmdBound(e.code));
-  if (live()) { if ((!e.ctrlKey && !e.metaKey && e.code !== 'Escape' && !/^F\d/.test(e.code)) || rts) e.preventDefault(); if (!e.repeat) game.pressed.add(code); game.keys.add(code); }
+  // Left Ctrl is the crouch in first person: while it is held the browser's own Ctrl shortcuts are held back too (all but Ctrl+W, Ctrl+T and
+  // Ctrl+N, which a page cannot stop; Options says so).
+  const crouchCtrl = e.ctrlKey && !game.cmd.on && fk('ControlLeft') === 'ControlLeft';
+  if (live()) { if ((!e.ctrlKey && !e.metaKey && e.code !== 'Escape' && !/^F\d/.test(e.code)) || rts || crouchCtrl) e.preventDefault(); if (!e.repeat) game.pressed.add(code); game.keys.add(code); }
   if (e.code === 'Escape' && freeMouse) { if (game.phase === 'play' || game.phase === 'card') pause(); else if (game.phase === 'paused') resume(); }
 });
 addEventListener('keyup', e => { const k = split && game2 && logical(e.code) === e.code ? P2KEYS[e.code] : ''; if (k && game2) { if (k === 'Mouse0') game2.lmb = false; else if (k === 'Mouse2') game2.rmb = false; else if (k.startsWith('Look')) look2.delete(k); else game2.keys.delete(k); if (!padTwo) return; } game.keys.delete(logical(e.code)); game.keys.delete(e.code); });
 addEventListener('blur', () => { game.keys.clear(); game.lmb = game.rmb = game.mmb = false; if (game2) { game2.keys.clear(); game2.lmb = game2.rmb = false; } look2.clear(); });
-canvas.addEventListener('mousedown', e => { if (!live()) return; e.preventDefault(); game.pressed.add('Mouse' + e.button); if (e.button === 0) game.lmb = true; if (e.button === 2) game.rmb = true; if (e.button === 1) game.mmb = true; if (!locked() && !freeMouse) lock(); });
-addEventListener('mouseup', e => { if (e.button === 0) game.lmb = false; if (e.button === 2) game.rmb = false; if (e.button === 1) game.mmb = false; });
+canvas.addEventListener('mousedown', e => { if (!live()) return; e.preventDefault(); game.pressed.add('Mouse' + e.button); if (e.button >= 3 && !game.cmd.on) { const k = logical('Mouse' + e.button); game.keys.add(k); game.pressed.add(k); } if (e.button === 0) game.lmb = true; if (e.button === 2) game.rmb = true; if (e.button === 1) game.mmb = true; if (!locked() && !freeMouse) lock(); });
+addEventListener('mouseup', e => { if (e.button >= 3) { game.keys.delete(logical('Mouse' + e.button)); game.keys.delete('Mouse' + e.button); if (live()) e.preventDefault(); } if (e.button === 0) game.lmb = false; if (e.button === 2) game.rmb = false; if (e.button === 1) game.mmb = false; });
 addEventListener('mousemove', e => { curX = e.clientX / innerWidth; if (e.movementX || e.movementY) moved = true; if (live() && (locked() || freeMouse)) { game.mdx += e.movementX || 0; game.mdy += e.movementY || 0; } });
 addEventListener('wheel', e => { if (live()) { game.wheel = Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -321,13 +327,15 @@ function quit() { if (net && game.net === net) { net.send({ t: 'leave' }); net.i
 $('quit').addEventListener('click', quit);
 // ---- split screen
 /** Player two without a controller: the right-hand side of the keyboard. Values are the keys the game code listens for. */
-const P2KEYS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', KeyI: 'LookU', KeyK: 'LookD', KeyJ: 'LookL', KeyL: 'LookR', KeyO: 'Mouse0', KeyP: 'Mouse2', KeyH: 'KeyE', KeyN: 'KeyR', KeyM: 'KeyC', Semicolon: 'KeyF', Quote: 'Tab', Comma: 'Wheel-', Period: 'Wheel+', Slash: 'Tool', ShiftRight: 'ShiftLeft', ControlRight: 'Space', Digit8: 'KeyT', Digit9: 'KeyY', Digit0: 'KeyU', Backspace: 'KeyQ', Backslash: 'Mouse1', Minus: 'KeyV', BracketLeft: 'KeyZ', BracketRight: 'KeyX' };
+const P2KEYS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', KeyI: 'LookU', KeyK: 'LookD', KeyJ: 'LookL', KeyL: 'LookR', KeyO: 'Mouse0', KeyP: 'Mouse2', KeyH: 'KeyE', KeyN: 'KeyR', KeyM: 'KeyC', Semicolon: 'KeyF', Quote: 'Tab', Comma: 'Wheel-', Period: 'Wheel+', Slash: 'Tool', ShiftRight: 'ShiftLeft', ControlRight: 'Space', AltRight: 'AltLeft', Digit8: 'KeyT', Digit9: 'KeyY', Digit0: 'KeyU', Backspace: 'KeyQ', Backslash: 'Mouse1', Minus: 'KeyV', BracketLeft: 'KeyZ', BracketRight: 'KeyX' };
 const PADKEYS: Record<string, string> = { E: 'Y', R: 'X', C: 'B', F: 'RB', Tab: 'LB', Space: 'A', RMB: 'LT', T: '◄', Y: '▲', U: '►', Q: '▼', Z: '▲', X: '▼', V: 'Back', B: 'R3', MMB: 'R3' };
 const KBDKEYS: Record<string, string> = { E: 'H', R: 'N', C: 'M', F: ';', Tab: "'", Space: 'R Ctrl', RMB: 'P', T: '8', Y: '9', U: '0', Q: 'Bksp', MMB: '\\', V: '-', Z: '[', X: ']' };
 const look2 = new Set<string>();
 /** True once player two has a controller. Until then the keyboard fallback is live. */
 let padTwo = false, padBlocked = false, p2Seen = false, p2Hint = 0;
 const padViewT = [0, 0], padViewDone = [false, false];
+/** When each controller's A (jump) was last pressed: a second press within 0.3 s is the dash. */
+const padA = [-9, -9];
 const padHeld: Set<string>[] = [new Set(), new Set()], padWas: boolean[][] = [[], []], padRun = [false, false], padFire = [[false, false], [false, false]];
 function pads(): Gamepad[] { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(p => !!p && p.connected && p.buttons.length >= 10) as Gamepad[]; } catch (e) { padBlocked = true; return []; } }
 /** Turns one controller into the keys and mouse movement the game already understands. */
@@ -361,7 +369,7 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     g.mdx += rx * (.35 + .65 * Math.abs(rx)) * 1500 * dt; g.mdy += ry * (.35 + .65 * Math.abs(ry)) * 1000 * dt;
     const f = padFire[slot], rt = down(7), lt = down(6);
     if (rt !== f[0]) { f[0] = rt; g.lmb = rt; if (rt) g.pressed.add('Mouse0'); } if (lt !== f[1]) { f[1] = lt; g.rmb = lt; if (lt) g.pressed.add('Mouse2'); }
-    tap(0, 'Space'); tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); tap(11, 'Mouse1'); if (g.net && hit(11)) g.pressed.add('KeyB');
+    if (hit(0)) { const now = g.time; g.pressed.add(now - padA[slot] < .3 ? 'AltLeft' : 'Space'); padA[slot] = now; } tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); tap(11, 'Mouse1'); if (g.net && hit(11)) g.pressed.add('KeyB');
     hold('Tab', down(4));
     // the D-pad does whatever the screen is offering
     const pr = g.prompt || '', train = /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)), call = !!g.dir.side(g.myTeam).callout;
@@ -628,8 +636,8 @@ const glowFor = () => gfxI === 1 || (gfxI === 0 && quality < .6) ? 0 : 1;
 const aaFor = () => gfxI === 1 || (gfxI === 0 && quality < 1) ? 0 : 4;
 function applyOpts() { document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; pipe.shadowEvery = gfxI === 1 ? 3 : 1; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; pipe.w = 0; hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : Object.keys(KB.fp).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); resize(); }
 /** On a touch screen the HUD names the on-screen buttons instead of keys. */
-const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Jump', Tab: 'Jump', Space: 'Dash', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
-function syncOpts() { sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
+const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Jump', Tab: 'Jump', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
+function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
 /** Which set of keys Options is showing: first person, or the command view. */
 let keySet: 'fp' | 'cmd' = 'cmd';
 const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid'];
@@ -645,11 +653,18 @@ layoutB.forEach((b, i) => b.addEventListener('click', () => { KB.layout = LAYOUT
 sens2.addEventListener('input', () => { sens = +sens2.value; game.sens = sens; pad.sens = sens; save(); syncOpts(); }); vol2.addEventListener('input', () => { vol = +vol2.value; setVolume(vol); save(); syncOpts(); });
 sensEl.addEventListener('input', syncOpts); volEl.addEventListener('input', syncOpts);
 mus2.addEventListener('change', () => { mus = mus2.checked; setMusic(mus); save(); syncOpts(); });
+const fovEl = $('fovH') as HTMLInputElement, adsEl = $('adsSens') as HTMLInputElement; fovEl.min = String(FOV.min); fovEl.max = String(FOV.max);
+fovEl.addEventListener('input', () => { fovH = +fovEl.value; save(); syncOpts(); }); adsEl.addEventListener('input', () => { adsSens = +adsEl.value; save(); syncOpts(); });
 cbEl.addEventListener('change', () => { cbOn = cbEl.checked; save(); applyOpts(); });
 const fpsEl = $('fpsOn') as HTMLInputElement; fpsEl.checked = fpsOn; $('fps').hidden = !fpsOn; fpsEl.addEventListener('change', () => { fpsOn = fpsEl.checked; $('fps').hidden = !fpsOn; save(); });
 gfxB.forEach((b, i) => b.addEventListener('click', () => { gfxI = i; quality = 1; save(); syncOpts(); applyOpts(); }));
 $('keys').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b) return; const a = keySet + ':' + (b.dataset.a || ''); rebinding = rebinding === a ? '' : a; showKeys(); });
 $('keysReset').addEventListener('click', () => { const m = KB[keySet]; for (const k of Object.keys(m)) delete m[k]; if (keySet === 'cmd') KB.layout = 'name'; rebinding = ''; save(); showKeys(); applyOpts(); });
+// A first-person binding can also be given one of the mouse's side buttons.
+addEventListener('mousedown', e => {
+  if (!rebinding || !rebinding.startsWith('fp:') || e.button < 3) return; e.preventDefault(); e.stopImmediatePropagation();
+  rebind('fp', rebinding.slice(3), 'Mouse' + e.button); save(); rebinding = ''; showKeys(); applyOpts();
+}, true);
 addEventListener('keydown', e => {
   if (!rebinding) return; e.preventDefault(); e.stopImmediatePropagation();
   if (e.code !== 'Escape') { const i = rebinding.indexOf(':'), set = rebinding.slice(0, i) as 'fp' | 'cmd'; rebind(set, rebinding.slice(i + 1), e.code); save(); }
@@ -669,7 +684,7 @@ function frame(now: number) {
   // The first frame's time stamp can be earlier than the moment this script set `last` (a long boot), which made dt about -18 s:
   // the screen flash and shake then grew instead of fading (to about 46) and whitened the first frames of a match.
   frameMs += (Math.min(1000, now - last) - frameMs) * .2; pumpIcons();
-  const dt = Math.max(0, (now - last) / 1000); last = now; watchFrame(game, dt); if (still) { game.noRender = true; if (game2) game2.noRender = true; }
+  const dt = Math.max(0, (now - last) / 1000); last = now; watchFrame(game, dt); game.fovH = fovH; game.adsSens = adsSens; if (game2) { game2.fovH = fovH; game2.adsSens = adsSens; } if (still) { game.noRender = true; if (game2) game2.noRender = true; }
   // Without mouse capture, holding the cursor near a screen edge turns the view.
   pad.frame(); if (touchOn) document.body.classList.toggle('playing', live());
   if (freeMouse && !touchOn && moved && live() && !game.tab) { const ex = curX < .1 ? (curX - .1) / .1 : curX > .9 ? (curX - .9) / .1 : 0; game.mdx += ex * 900 * dt; }

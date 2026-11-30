@@ -6,9 +6,13 @@
 /** One binding: what it is for (`id`), the words on the Options button, the key it starts on, and which heading it goes under. */
 export interface Bind { id: string; label: string; def: string; grp: string }
 
-/** First person. The id of each is the key it starts on (older saves store them that way). */
+/** First person. The id of each is the key it starts on (older saves store them that way). Space was the dash until key set 2: it is the
+ *  jump now, and the dash is on Left Alt (loadKeys moves an old save's dash binding over). Crouch has two keys, Left Ctrl and the mouse's
+ *  side button (Mouse3), so a player who finds Ctrl awkward (Ctrl+W closes a browser tab, and the browser does not let a page stop that)
+ *  can crouch on the mouse instead. */
 export const FP_BINDS: Bind[] = ([
-  ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Dash'], ['Tab', 'Jump wheel'], ['KeyF', 'Jump to target'],
+  ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Jump up'], ['AltLeft', 'Dash'], ['ControlLeft', 'Crouch (sprinting: slide)'], ['Mouse3', 'Crouch, second key'],
+  ['Tab', 'Jump wheel'], ['KeyF', 'Jump to target'],
   ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill'], ['Digit2', 'Build'],
   ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
   ['KeyN', 'Command view'], ['KeyM', 'Map'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
@@ -77,8 +81,13 @@ export function rebind(set: 'fp' | 'cmd', id: string, code: string) {
   if (other) { if (was === other.def) delete map[other.id]; else map[other.id] = was; }
   if (code === def(id)) delete map[id]; else map[id] = code;
 }
-/** Reads saved bindings, keeping only ones for actions that still exist. */
-export function loadKeys(fp: any, cmd: any, layout: any) {
+/** Which key set a save was made with: 2 put the jump on Space, the dash on Left Alt and crouch on Left Ctrl. */
+export const KEYS_VER = 2;
+/** Reads saved bindings, keeping only ones for actions that still exist. A save from before key set 2 had the dash under the id 'Space': that
+ *  binding moves to the dash's new id, and an action that had taken Space in a swap with the dash takes Left Alt instead (the dash's new
+ *  key), so every key still does one thing and Space is the jump. */
+export function loadKeys(fp: any, cmd: any, layout: any, ver?: any) {
+  if (fp && typeof fp === 'object' && !(ver >= 2)) { const o: Record<string, any> = {}; for (const k in fp) { const v = fp[k] === 'Space' ? 'AltLeft' : fp[k]; o[k === 'Space' ? 'AltLeft' : k] = v; } fp = o; }
   if (fp && typeof fp === 'object') for (const b of FP_BINDS) if (typeof fp[b.id] === 'string' && fp[b.id] !== b.def) KB.fp[b.id] = fp[b.id];
   if (cmd && typeof cmd === 'object') for (const b of CMD_BINDS) if (typeof cmd[b.id] === 'string' && cmd[b.id] !== b.def) KB.cmd[b.id] = cmd[b.id];
   if (layout === 'grid' || layout === 'name') KB.layout = layout;
@@ -87,7 +96,7 @@ export function loadKeys(fp: any, cmd: any, layout: any) {
 export function logical(code: string) { for (const a in KB.fp) if (KB.fp[a] === code) return a; return KB.fp[code] ? 'Unbound' : code; }
 /** A key as a player reads it. */
 export const keyText = (code: string) => code.replace(/^Key|^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R Shift').replace('ControlLeft', 'Ctrl').replace('ControlRight', 'R Ctrl')
-  .replace('AltLeft', 'Alt').replace(/^Arrow/, '').replace(/^Numpad/, 'Num ').replace('Backquote', '`').replace('Backspace', '⌫ Back').replace('Delete', 'Del').replace('Comma', ',').replace('Period', '.').replace('Slash', '/');
+  .replace('AltLeft', 'Alt').replace('Mouse3', 'Mouse back').replace('Mouse4', 'Mouse fwd').replace(/^Arrow/, '').replace(/^Numpad/, 'Num ').replace('Backquote', '`').replace('Backspace', '⌫ Back').replace('Delete', 'Del').replace('Comma', ',').replace('Period', '.').replace('Slash', '/');
 /** A first-person key sent by a touch button or a controller while the command view is up, as the command view's key for the same thing
  *  ('' when that key means something else up there, such as H, which holds position from above). */
 export function upKey(code: string): string {

@@ -61,10 +61,11 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 @keyframes slide{from{transform:translateX(-40px) skewX(-7deg);opacity:0}}
 
 /* crosshair */
-.cross{left:50%;top:50%;width:0;height:0}
+/* --g is the gun's spread on screen in px (src/hud.ts): each line starts that far from the middle and is 11px long */
+.cross{left:50%;top:50%;width:0;height:0;--g:5px;--l:11px}
 .cross::before,.cross::after{content:"";position:absolute;background:#fff;border:2px solid var(--ink)}
-.cross::before{left:-16px;top:-3px;width:32px;height:6px;clip-path:polygon(0 0,34% 0,34% 100%,66% 100%,66% 0,100% 0,100% 100%,0 100%)}
-.cross::after{left:-3px;top:-16px;width:6px;height:32px;clip-path:polygon(0 0,100% 0,100% 34%,0 34%,0 66%,100% 66%,100% 100%,0 100%)}
+.cross::before{left:calc(-1 * (var(--g) + var(--l)));top:-3px;width:calc(2 * (var(--g) + var(--l)));height:6px;clip-path:polygon(0 0,var(--l) 0,var(--l) 100%,calc(100% - var(--l)) 100%,calc(100% - var(--l)) 0,100% 0,100% 100%,0 100%)}
+.cross::after{left:-3px;top:calc(-1 * (var(--g) + var(--l)));width:6px;height:calc(2 * (var(--g) + var(--l)));clip-path:polygon(0 0,100% 0,100% var(--l),0 var(--l),0 calc(100% - var(--l)),100% calc(100% - var(--l)),100% 100%,0 100%)}
 .hitm{left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;opacity:0;background:
   linear-gradient(45deg,transparent 46%,var(--paper) 46% 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,var(--paper) 46% 54%,transparent 54%);
   -webkit-mask:radial-gradient(circle,transparent 9px,#000 10px);mask:radial-gradient(circle,transparent 9px,#000 10px)}
@@ -151,9 +152,10 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .boss .bar.sh{top:48px;height:10px}.boss .bar.sh i{background:var(--teal)}
 .hurtdir{left:50%;top:50%;width:0;height:0;opacity:0}
 .hurtdir i{position:absolute;left:-90px;top:-250px;width:180px;height:44px;background:radial-gradient(ellipse at 50% 100%,transparent 55%,var(--red) 58%,transparent 72%)}
-.cross.ring::before{left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;background:none;border:4px solid #fff;outline:2px solid var(--ink);clip-path:none}
+.cross.ring::before{left:calc(-1 * max(10px, var(--g)) - 4px);top:calc(-1 * max(10px, var(--g)) - 4px);width:calc(2 * max(10px, var(--g)) + 8px);height:calc(2 * max(10px, var(--g)) + 8px);border-radius:50%;background:none;border:4px solid #fff;outline:2px solid var(--ink);clip-path:none}
 .cross.ring::after{left:-3px;top:-3px;width:6px;height:6px;clip-path:none}
-.cross.dot::before{display:none}.cross.dot::after{left:-3px;top:-3px;width:6px;height:6px;clip-path:none;border-radius:50%}
+/* aimed through iron sights: the sight is the mark; the lines come back, thinner, only when the spread is wider than the sight */
+.cross.sight::before,.cross.sight::after{display:none}.cross.sight.wide::before,.cross.sight.wide::after{display:block;opacity:.55}
 .build .rows small{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
 .build .rows div.on small{color:#5b430a}
 .build .rows div{align-items:center}

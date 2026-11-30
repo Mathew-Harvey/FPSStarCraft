@@ -463,25 +463,30 @@ export function vmRifle() {
   const mag = grp('mag', g, [0, -.17, -.04]); put(rbox(.062, .25, .115, .02), M.pS, mag, 0, [.25, 0, 0]); put(rbox(.07, .04, .125, .012), M.pD, mag, [0, -.12, -.03], [.25, 0, 0]);
   put(rbox(.072, .2, .095, .03), M.lea, g, [0, -.14, .2], [-.3, 0, 0]); put(ring(.045, .01), M.nD, g, [0, -.1, .1], [0, H2, 0]);
   put(rbox(.085, .14, .26, .035), M.lea, g, [0, -.01, .43]); put(rbox(.095, .165, .04, .015), M.rib, g, [0, -.01, .565]);
-  put(rbox(.04, .028, .4, .01), M.pS, g, [0, .09, -.04]); put(ring(.05, .012), M.nD, g, [0, .15, -.2]); put(rbox(.03, .05, .05, .01), M.pS, g, [0, .11, -.2]); put(rbox(.05, .06, .04, .012), M.pS, g, [0, .105, .15]);
-  put(rbox(.014, .055, .014, .004), M.visor, g, [0, .105, -.44]); put(rbox(.035, .03, .03, .008), M.pS, g, [0, .085, -.44]);
+  // Iron sights on one line at y .15 (the aimed pose puts the eye on it): a thin ghost ring at the back on a low block, and a thin post
+  // with a bright face at the front on its own block. The eye looks through the ring, so the middle of the view stays clear.
+  // (The same parts as the old sights, five boxes and one ring in the same three materials: a bot match builds these models too, and
+  // three.js draws Math.random ids for every part, two for a box and one for a ring, so a different mix would change a match nobody plays in.)
+  put(rbox(.04, .028, .4, .01), M.pS, g, [0, .09, -.04]); put(rbox(.018, .02, .04, .006), M.pS, g, [0, .108, -.26]); put(rbox(.005, .032, .005, .0015), M.visor, g, [0, .132, -.26]);
+  put(rbox(.06, .016, .026, .005), M.pS, g, [0, .108, .14]); put(ring(.029, .0045), M.nD, g, [0, .15, .14]); put(rbox(.035, .03, .03, .008), M.pS, g, [0, .085, -.44]);
   put(rbox(.012, .06, .22, .004), M.haz, g, [.052, 0, .02]); put(tube([[.055, -.03, .16], [.075, -.06, 0], [.066, -.02, -.14]], .012, 6), M.rib, g);
   vmArm(g, [-.01, -.15, .2], [.14, -.36, .66], M.fab, M.leaB); vmArm(g, [-.04, -.1, -.26], [-.34, -.34, .1], M.fab, M.leaB);
   const flash = vmFlash(g, [0, .02, -.95], 1);
-  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.27, -.24, -.5, .02, .08, 0]; g.userData.ads = [0, -.127, -.36, 0, 0, 0];
+  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.27, -.24, -.5, .02, .08, 0]; g.userData.ads = [0, -.15, -.33, 0, 0, 0];
   return g;
 }
 export function vmScatter() {
   const g = new THREE.Group();
   put(rbox(.135, .175, .5, .04), M.gunm, g, [0, 0, .05]); put(rbox(.15, .12, .22, .035), M.pO, g, [0, -.01, -.02]);
   for (const sx of [-1, 1]) { put(can(.044, .64), M.gunB, g, [sx * .046, .03, -.5], [H2, 0, 0]); put(ring(.042, .014), M.nS, g, [sx * .046, .03, -.81]); put(ring(.044, .01), M.nD, g, [sx * .046, .03, -.3]); }
-  put(rbox(.03, .03, .5, .008), M.pS, g, [0, .085, -.45]); put(blob(.03, .04, .03), M.visor, g, [0, .11, -.78]);
+  // a low flat rib down the barrels with a small bead at the muzzle end: the aimed pose sights along the rib, over the bead
+  put(rbox(.03, .014, .56, .004), M.pS, g, [0, .078, -.48]); put(blob(.012, .014, .012), M.visor, g, [0, .092, -.77]);
   const pump = grp('mag', g, [0, -.07, -.42]); put(rbox(.155, .1, .26, .04), M.lea, pump); for (const z of [-.08, 0, .08]) put(rbox(.16, .105, .025, .008), M.rib, pump, [0, 0, z]);
   put(rbox(.08, .2, .1, .03), M.lea, g, [0, -.14, .22], [-.3, 0, 0]); put(rbox(.1, .15, .3, .04), M.fabT, g, [0, -.02, .42]); put(rbox(.012, .08, .3, .004), M.haz, g, [.07, 0, .05]);
   for (let i = 0; i < 3; i++) put(can(.022, .07), M.tank, g, [-.075, .02, .0 + i * .06], [0, 0, 0]);
   vmArm(g, [-.01, -.15, .22], [.14, -.36, .66], M.fab, M.leaB, M.bD); vmArm(pump, [-.02, -.05, 0], [-.34, -.3, .4], M.fab, M.leaB, M.bD);
   const flash = vmFlash(g, [0, .03, -1.0], 1.7);
-  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = pump; g.userData.rest = [.25, -.25, -.5, .02, .1, 0];
+  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = pump; g.userData.rest = [.25, -.25, -.5, .02, .1, 0]; g.userData.ads = [0, -.1, -.34, 0, 0, 0];
   return g;
 }
 /** The Longshot's rifle: long barrel, fat scope. */
@@ -502,13 +507,16 @@ export function vmLong() {
 /** The Patch's rivet pistol. */
 export function vmPistol() {
   const g = new THREE.Group();
-  put(rbox(.085, .12, .34, .028), M.pW, g, [0, .02, -.08]); put(rbox(.06, .025, .2, .008), M.pR, g, [0, .088, -.06]); put(can(.028, .14), M.gunB, g, [0, .03, -.3], [H2, 0, 0]); put(ring(.026, .01), M.nS, g, [0, .03, -.37]);
-  put(can(.03, .12), M.tankT, g, [0, -.035, -.16], [H2, 0, 0]); put(rbox(.03, .03, .03, .008), M.pS, g, [0, .095, .06]);
+  put(rbox(.085, .12, .34, .028), M.pW, g, [0, .02, -.08]); put(rbox(.06, .025, .2, .008), M.pR, g, [0, .088, -.06]); put(can(.028, .14), M.gunB, g, [0, .03, -.3], [H2, 0, 0]); put(rbox(.05, .05, .02, .012), M.nS, g, [0, .03, -.37]);   /* a square collar where a ring was: see the sights below */
+  put(can(.03, .12), M.tankT, g, [0, -.035, -.16], [H2, 0, 0]); // sights on one line at y .12: a small open ring at the back sat on the slide, and a bright post at the front (the teal strip, moved up).
+  // The ring and the muzzle's square collar trade shapes with the old rear block and muzzle ring, so the model takes as many Math.random ids
+  // as before (see the rifle).
+  put(ring(.016, .004), M.pS, g, [0, .12, .06]);
   const mag = grp('mag', g, [0, -.12, .04]); put(rbox(.07, .2, .1, .028), M.lea, mag, 0, [-.2, 0, 0]);
-  put(rbox(.012, .05, .12, .004), M.teal, g, [.046, .02, -.02]); put(ring(.04, .009), M.nD, g, [0, -.06, -.03], [0, H2, 0]);
+  put(rbox(.006, .02, .014, .002), M.teal, g, [0, .108, -.16]); put(ring(.04, .009), M.nD, g, [0, -.06, -.03], [0, H2, 0]);
   vmArm(g, [0, -.14, .08], [.16, -.36, .6], M.fab, M.leaB, M.bW);
   const flash = vmFlash(g, [0, .03, -.5], .7);
-  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.24, -.22, -.52, .02, .06, 0]; g.userData.ads = [0, -.105, -.42, 0, 0, 0];
+  bake(g); setLayer(g, L_VM); setLayer(flash, L_FX); g.userData.flash = flash; g.userData.mag = mag; g.userData.rest = [.24, -.22, -.52, .02, .06, 0]; g.userData.ads = [0, -.12, -.4, 0, 0, 0];
   return g;
 }
 /** What a player sees as a Veyl body: a long shell arm ending in a singing crystal blade. */

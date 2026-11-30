@@ -65,6 +65,9 @@ const YARD_SEAMS = [[17, -15, 9, 1.2], [21, -10, 7, 1.0], [23, -18, 8, 1.3], [15
 export const beamMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, depthWrite: false });
 // Lamp colours, and where each kind of building and body carries its lamps.
 import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/lamps';
+import { hitBody } from './weak';
+import { CROUCH_K, moveBody, eyeOf, crouchHeld, resetMove } from './moveplay';
+import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */
 const bubbleMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -115,6 +118,8 @@ export class Game {
   // the player
   me: Unit | null = null; lastBody: Unit | null = null; yaw = 0; pitch = 0; jumpCd = 0; seenKinds = new Set<string>(); cardT = 0; staticT = 0;
   tool = 1; buildSel = 0; buildRot = false; placeOK = false; placePos = V3(); ghost: Record<string, THREE.Group> = {}; ghostBad: Record<string, THREE.Group> = {};
+  /** The driven body's feet above the ground (a jump or a climb) and how far it is crouched, 0 to 1 (src/moveplay.ts). */ footY = 0; crouchK = 0;
+  /** Options: the field of view across a 16:9 screen (degrees) and what the mouse speed is multiplied by when fully aimed (src/gunplay.ts). */ fovH = 100; adsSens = 1;
   ammo = 24; reloadT = 0; fireCd = 0; recoil = 0; ads = 0; brace = false; nadeCd = 0; bashCd = 0; bashT = 0; mineT = 0; bob = 0; prompt = ''; swayX = 0; swayY = 0; sens = 1;
   tab = false; tabSel = 0; tabList: { label: string; task: string; unit: Unit; hp: number; alert: boolean }[] = [];
   keys = new Set<string>(); pressed = new Set<string>(); mdx = 0; mdy = 0; lmb = false; rmb = false; /** The middle button is held: it slides the camera in the command view. */ mmb = false; wheel = 0;
@@ -365,7 +370,7 @@ export class Game {
         else { p.z += Math.sign(dz || 1) * pz; if (ai) p.x += (Math.abs(gx - b.pos.x) < ex && (gz - b.pos.z) * dz < 0 ? Math.sign(dx || 1) : Math.sign(gx - p.x || 1)) * .07; }
       }
     }
-    for (const s of this.spires) { const dx = p.x - s.x, dz = p.z - s.z, m = s.r + r; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = Math.hypot(dx, dz); if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); if (ai) { const tx = -dz / d, tz = dx / d, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } } }
+    for (const s of this.spires) { if (!ai && p.y + this.footY >= s.h) continue; /* the driven body jumping over it (src/moveplay.ts) */ const dx = p.x - s.x, dz = p.z - s.z, m = s.r + r; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = Math.hypot(dx, dz); if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); if (ai) { const tx = -dz / d, tz = dx / d, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } } }
     for (const o of this.ores) { if (o.amount <= 0) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz), m = 1.7; if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); } }
     // The edge of the world: a circle around the middle of the map, inside the ring of mesas. It moves with the map, so the far end of Glass Flats stays reachable.
     const [ox, oz] = MAP.mid!, cx = p.x - ox, cz = p.z - oz, cd = Math.hypot(cx, cz), lim = MAP.rad!; if (cd > lim) { p.x = ox + cx / cd * lim; p.z = oz + cz / cd * lim; }
@@ -606,12 +611,12 @@ export class Game {
     let best = max, hit: Hit | null = null;
     const sphere = (cx: number, cy: number, cz: number, r: number) => { const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz; const b = ox * d.x + oy * d.y + oz * d.z, c = ox * ox + oy * oy + oz * oz - r * r, disc = b * b - c; if (disc < 0) return -1; const t = -b - Math.sqrt(disc); return t > 0 ? t : -1; };
     for (const u of this.units) {
-      if (!u.alive || u === skip || (team >= 0 && u.team !== team) || u.inside) continue; const st = UNIT[u.kind], k = st.rad / .66, al = u.alt || 0;
+      if (!u.alive || u === skip || (team >= 0 && u.team !== team) || u.inside) continue; const al = u.alt || 0;
       if (u.status || UNIT[u.kind].cloak) { if (!seenBy(this, this.myTeam, u)) continue; }
       const ox = u.pos.x - o.x, oz = u.pos.z - o.z, along = ox * d.x + oz * d.z; if (along < -3 || along > best + 3) continue;
-      let t = sphere(u.pos.x, st.headY + al + u.pos.y, u.pos.z, .46 * k); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t, head: true }; }
-      t = sphere(u.pos.x, st.bodyY + al + u.pos.y, u.pos.z, st.rad); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t }; }
-      t = sphere(u.pos.x, st.bodyY * .35 + al + u.pos.y, u.pos.z, st.rad * .7); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t }; }
+      // weak point, chest and legs (src/weak.ts); the driven body's own shapes rise with its jump and sink with its crouch
+      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : 0), squash: me ? 1 - CROUCH_K * this.crouchK : 1 });
+      if (hb && hb.t < best) { best = hb.t; hit = hb.part === 'weak' ? { unit: u, dist: hb.t, head: true, part: 'weak' } : { unit: u, dist: hb.t, part: hb.part }; }
     }
     for (const b of this.buildings) {
       if (!b.alive || (team >= 0 && b.team !== team)) continue;
@@ -640,7 +645,7 @@ export class Game {
     if (!u.alive || (u === this.me && !force)) return; if (!force && this.jumpCd > 0) { sfx.deny(); return; }
     if (this.net) { if (u.pilot && u.pilot !== this.net.id) { sfx.deny(); this.feed('Signal', `${this.names[u.pilot] || 'Someone'} is already in that body.`, 'al'); return; } this.net.cmd('bd', u.id); u.pilot = this.net.id; this.possT = this.time; if (this.me && this.me !== u) this.me.pilot = 0; }
     const old = this.me; if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
-    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0;
+    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this);
     this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0;
     if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle';
     // Ore a worker is carrying stays in its pack until it is walked to a base. Banking it on the jump let a player drill a pack full, hop out and
@@ -743,25 +748,26 @@ export class Game {
     // A job that locks weapons: the trigger, the grenade or ability key and the ability wheel do nothing. Walking and dashing still work.
     if (this.story?.noFire && !isWorker(me.kind)) { if (this.lmb && P.has('Mouse0')) this.feed(fac(this.myTeam) ? FACTION[this.myTeam].voice : 'Quartermaster', 'Weapons are locked for this job. Walk.', 'al'); this.lmb = false; P.delete('Mouse0'); P.delete('KeyC'); K.delete('KeyC'); }
     const aiming = !!gun && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming;
-    this.ads += ((aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
-    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(me.kind).shot?.sens ?? .2));
-    this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens));
+    adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
+    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
+    { const p0 = this.pitch, y0 = this.yaw; this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens)); aimInput(this, this.pitch - p0, this.yaw - y0); }
     this.swayX += (-this.mdx * .0006 - this.swayX) * Math.min(1, dt * 10); this.swayY += (this.mdy * .0006 - this.swayY) * Math.min(1, dt * 10);
     let fx = 0, fz = 0; if (K.has('KeyW')) fz += 1; if (K.has('KeyS')) fz -= 1; if (K.has('KeyD')) fx += 1; if (K.has('KeyA')) fx -= 1;
-    const sprint = K.has('ShiftLeft') && fz > 0 && !aiming; me.moving = false;
-    if (fx || fz) { const l = Math.hypot(fx, fz), sp = me.speed * this.pace(me) * (sprint ? 1.5 : aiming ? .55 : 1) * dt / l, s = Math.sin(this.yaw), c = Math.cos(this.yaw); me.pos.x += (s * fz - c * fx) * sp; me.pos.z += (c * fz + s * fx) * sp; me.moving = true; this.bob += dt * (sprint ? 13 : 9.5); this.collide(me, me.pos.x, me.pos.z); }
+    const sprint = K.has('ShiftLeft') && fz > 0 && !aiming; me.moving = false; if (sprint && this.reloadT > 0) this.cancelReload();
+    // on foot: speed that builds and dies away, jump, crouch, slide and climb (src/moveplay.ts); a flier moves as it always has
+    if (!me.air) moveBody(this, me, fx, fz, sprint, aiming, P, K, dt); else if (fx || fz) { const l = Math.hypot(fx, fz), sp = me.speed * this.pace(me) * (sprint ? 1.5 : aiming ? .55 : 1) * dt / l, s = Math.sin(this.yaw), c = Math.cos(this.yaw); me.pos.x += (s * fz - c * fx) * sp; me.pos.z += (c * fz + s * fx) * sp; me.moving = true; this.bob += dt * (sprint ? 13 : 9.5); this.collide(me, me.pos.x, me.pos.z); }
     if (me.hp < me.maxHp && this.time - me.lastHit > 6) me.hp = Math.min(me.maxHp, me.hp + me.maxHp * .05 * dt);
     if (this.kick > 0) { const r = Math.min(this.kick, dt * (.05 + this.kick * 4)); this.kick -= r; this.pitch -= r; }
     if (me.moving) { const ph = Math.floor(this.bob / Math.PI); if (ph !== this.stepPhase) { this.stepPhase = ph; const stepK = unitRule(me.kind).step ?? 1; sfx.step(stepK > 0, stepK > 1); if (stepK > 1) this.shake = Math.max(this.shake, .22); if (sprint) this.puff(TMP.set(me.pos.x, .1, me.pos.z), 1, .35, M.dust, .3, .6); } }
     this.hopCd = Math.max(0, this.hopCd - dt);
     if (me.air) flyKeys(this, me, K, dt);
-    else if (P.has('Space') && this.hopCd <= 0 && !this.brace) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(fx, fz); let dx = s, dz = c; if (l) { dx = (s * fz - c * fx) / l; dz = (c * fz + s * fx) / l; } this.hopX = dx; this.hopZ = dz; this.hopT = .17; this.hopCd = 1.4; sfx.dash(.8); this.puff(TMP.set(me.pos.x, .15, me.pos.z), 3, .5, M.dust, .3, 1); }
+    else if (P.has('AltLeft') && this.hopCd <= 0 && !this.brace) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(fx, fz); let dx = s, dz = c; if (l) { dx = (s * fz - c * fx) / l; dz = (c * fz + s * fx) / l; } this.hopX = dx; this.hopZ = dz; this.hopT = .17; this.hopCd = 1.4; sfx.dash(.8); this.puff(TMP.set(me.pos.x, .15, me.pos.z), 3, .5, M.dust, .3, 1); }
     if (this.hopT > 0) { this.hopT -= dt; const v = (unitRule(me.kind).hop ?? 19) * dt; me.pos.x += this.hopX * v; me.pos.z += this.hopZ * v; me.moving = true; this.collide(me, me.pos.x, me.pos.z); }
     me.yaw = this.yaw; me.pitch = this.pitch;
     if (this.net && me.carrying > 0) { const hq = this.nearHQ(me.pos.x, me.pos.z, me.team); if (hq && this.distToBox(hq, me.pos.x, me.pos.z) < 2.6) this.bank(me); }
     this.bloom = Math.max(0, this.bloom - dt * (this.fireCd > -.12 ? .25 : 3.2)); this.salvoCd = Math.max(0, this.salvoCd - dt);
-    this.fireCd -= dt; this.recoil = Math.max(0, this.recoil - dt * 6); this.nadeCd = Math.max(0, this.nadeCd - dt); this.bashCd = Math.max(0, this.bashCd - dt); this.bashT = Math.max(0, this.bashT - dt);
-    const eye = V3(me.pos.x, UNIT[me.kind].eye + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
+    aimTick(this, dt); this.fireCd -= dt; this.recoil = Math.max(0, this.recoil - dt * 6); this.nadeCd = Math.max(0, this.nadeCd - dt); this.bashCd = Math.max(0, this.bashCd - dt); this.bashT = Math.max(0, this.bashT - dt);
+    const eye = V3(me.pos.x, eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
     this.prompt = '';
     if (this.net && P.has('KeyB')) { const pp = V3(); if (!this.groundPoint(pp, 400)) pp.set(me.pos.x + dir.x * 40, 0, me.pos.z + dir.z * 40); this.net.cmd('pg', Math.round(pp.x), Math.round(pp.z)); }
     if (P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }
@@ -1219,17 +1225,14 @@ export class Game {
     }
     if (me) {
       if (me.alive) this.bodyLayer(me, true);
-      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3, fovT = (this.hopT > 0 ? 82 : sprint ? 75 : 68) - this.ads * (unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
+      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH), fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
       const bobY = me.moving ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03;
-      cam.position.set(me.pos.x + R(-sh, sh), UNIT[me.kind].eye + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + this.recoil * .012, this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt);
+      if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
+      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - eyeDip(this) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt);
       const intro = this.introT > 0 ? 1 - this.introT / 1.8 : 1;
-      if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (68 - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
+      if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {
-        const pose = (g: THREE.Group, k: number, kick: number, dip: number) => {
-          const a = g.userData.rest, b = g.userData.ads || a, mv = me.moving ? 1 - k * .8 : 0; g.visible = true;
-          g.position.set(a[0] + (b[0] - a[0]) * k + Math.cos(this.bob) * .008 * mv + this.swayX, a[1] + (b[1] - a[1]) * k + Math.sin(this.bob * 2) * .006 * mv - dip - this.drawT * .9 + this.swayY, a[2] + (b[2] - a[2]) * k + kick);
-          g.rotation.set(a[3] + (b[3] - a[3]) * k + kick * 1.6 - dip * 2.4 - this.drawT * 1.6 + this.swayY * 2, a[4] + (b[4] - a[4]) * k - this.swayX * 2, a[5] + (b[5] - a[5]) * k + dip * 1.2);
-        };
+        const pose = vmPose(this);   // rest and aimed poses, bob, sway and the springs (src/gunplay.ts)
         const gun = unitRule(me.kind).gun, rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0;
         (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
       }
@@ -1275,6 +1278,8 @@ export class Game {
   }
   /** Split screen halves are very wide or very tall. This keeps the view from stretching in the first and from feeling boxed in in the second. */
   fitFov(fov: number) { const a = this.pipe.w / this.pipe.h; return a > 2.6 ? 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 2.6 / a) * 180 / Math.PI : a < 1.2 ? fov + 9 : fov; }
+  /** Stops a reload part way (sprinting does, and a weapon swap will): the magazine keeps what it had. */
+  cancelReload() { this.reloadT = 0; }
   weapon() { const me = this.me; return me && unitRule(me.kind).gun ? unitRule(me.kind).gun : null; }
 }
 export { UNIT, BLD, BUILDABLE, OUTPOST };

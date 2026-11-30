@@ -25,10 +25,10 @@ const WORKER = [M('drill', 3.6, 10, 1, .25), M('drill kick', 3.6, 22, 6, 1.1, fa
 /** Every attack a driven body can make, by kind. */
 export const ARMS: Record<string, Move[]> = {
   rigger: WORKER, tender: WORKER, grazer: WORKER,
-  linesman: [M('rifle', 150, 15, 1, .12, true), M('grenade', 70, 75, 10, 5, false)],
+  linesman: [M('rifle', 150, 15.4, 1, .12, true), M('grenade', 70, 75, 10, 5, false)],
   breacher: [M('scattergun', 34, 16.2, 9, .78, true, undefined, 9), M('shield bash', 3.4, 24, 6, .9)],
   gantry: [M('autocannon', 140, 34, 1, .36, true), M('autocannon burst', 143, 14, 6, .36), M('shell salvo', 110, 70, 16, 7), M('stomp', 6.5, 46, 10, 6, false, 60)],
-  longshot: [M('long rifle', 150, 150, 3, 1.15, true)],
+  longshot: [M('long rifle', 150, 150.8, 3, 1.15, true)],
   patch: [M('rivet pistol', 150, 12, 1, .2, true)],
   cantor: [M('blade', 3, 28, 6, .6, false, 14), M('whirl', 3.8, 24, 10, 6)],
   lancer: [M('note', 70, 40, 1, 1.15, true), M('held note', 80, 55, 4, 7, true, 40)],
@@ -39,17 +39,19 @@ export const ARMS: Record<string, Move[]> = {
   mulcher: [M('tusk sweep', 4.4, 34, 6, 1.4, false, 27.2), M('charge', 4, 45, 10, 6)],
   // Ironhold's new kinds (stream B, src/factions/ironhold): the driven gun's reach and hit, fired every Weapon.cd. Abilities (mines,
   // satchels, cloaks, loading) are cast on the server, so they never report a hit. Bodies with no gun of their own have no row to fit.
+  // The aimed guns (kit.ts driveGun) do twice their hit on a weak point (src/weak.ts), so their rows hold twice the bot's hit on a body and the
+  // old hit on a building.
   hauldrone: WORKER,
-  sapper: [M('carbine', 16, 6, 1, .16, true)],
+  sapper: [M('carbine', 16, 12, 1, .16, true, 6)],
   dustbike: [M('flame spout', 9, 13, 6, .245, false, 8)],
-  piledriver: [M('pile gun', 18, 15, 1, .88, true, 12)],
+  piledriver: [M('pile gun', 18, 30, 1, .88, true, 12)],
   piledriverset: [M('pile shell', 30, 42, 1, 2.24, false, 50.4), M('pile shell blast', 32.6, 21, 10, 2.24)],
-  flakkite: [M('sky rockets', 13, 18, 1, .78, true)],
-  flakwalker: [M('short gun', 8, 12, 1, .35, true)],
-  gadfly: [M('twin guns', 7.5, 24, 1, .75, true)],
-  claimbarge: [M('gun decks', 10, 8, 1, .25, true)],
-  gantryflak: [M('flak shells', 22, 14, 1, .56, true)],
-  staketurret: [M('stake gun', 7, 8, 1, .4, true)],
+  flakkite: [M('sky rockets', 13, 36, 1, .78, true, 18)],
+  flakwalker: [M('short gun', 8, 24, 1, .35, true, 12)],
+  gadfly: [M('twin guns', 7.5, 48, 1, .75, true, 24)],
+  claimbarge: [M('gun decks', 10, 16, 1, .25, true, 8)],
+  gantryflak: [M('flak shells', 22, 28, 1, .56, true, 14)],
+  staketurret: [M('stake gun', 7, 16, 1, .4, true, 8)],
   hopper: [], surveyor: [], shaftmine: [],
 };
 /** A kind with no row here, whose unit definition gives its driven attack (reach, hit, rate: see UnitDef): one aimed attack from those. */

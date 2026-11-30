@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { V3, R, M, ringMat, tracerMat } from '../../gfx';
 import { sfx } from '../../audio';
+import { cone, punch, spreadDir } from '../../gunplay';
 import { sees } from '../../terrain';
 import type { Game } from '../../game';
 import { TMP } from '../../game';
@@ -20,17 +21,20 @@ import './look/yard2';   // stream E's second wave of buildings
 import './show';        // stream E's figures and effects, wired to these rules
 import './arms';
 
-export const GUNS: Record<string, Weapon> = { linesman: { name: 'Rifle', mag: 24, cd: .12, reload: 1.5 }, breacher: { name: 'Scattergun', mag: 6, cd: .78, reload: 2.1 }, gantry: { name: 'Autocannon', mag: 12, cd: .36, reload: 2.4 }, longshot: { name: 'Long Rifle', mag: 5, cd: 1.15, reload: 2.4 }, patch: { name: 'Rivet Pistol', mag: 14, cd: .2, reload: 1.3 } };
+export const GUNS: Record<string, Weapon> = { linesman: { name: 'Rifle', mag: 24, cd: .12, reload: 1.5 }, breacher: { name: 'Scattergun', mag: 6, cd: .78, reload: 2.1, crit: 1.5 }, gantry: { name: 'Autocannon', mag: 12, cd: .36, reload: 2.4, crit: 1.5 }, longshot: { name: 'Long Rifle', mag: 5, cd: 1.15, reload: 2.4 }, patch: { name: 'Rivet Pistol', mag: 14, cd: .2, reload: 1.3 } };
 /** How far a driven gun hits for full damage, and where its shot is spent (stream L, cheese pass). The aimed guns reached 150 m and the
  *  Autocannon 140 m while bot guns reach 10 to 44 m, so a player could stand off and shoot a base to pieces from where nothing could
  *  answer: a driven Linesman won 18 of 18 against bots by doing just that. Full damage out to the first number, none past the second. */
 export const REACH: Record<string, [number, number]> = { linesman: [28, 45], patch: [22, 40], longshot: [50, 80], gantry: [30, 50] };
 export const reachK = (kind: string, dist: number) => { const r = REACH[kind]; return !r || dist <= r[0] ? 1 : dist >= r[1] ? 0 : 1 - (dist - r[0]) / (r[1] - r[0]); };
-/** Tuning for the aimed, single-bullet guns. */
+/** Tuning for the aimed, single-bullet guns. `crit` multiplies the body damage on a weak-point hit (src/weak.ts), and `head` is that
+ *  product. The spread, recoil pattern and aim-down-sights time are in src/gunplay.ts (AIM); `sp`, `adsK` and `kick` are the old cone and
+ *  climb, kept for anything that still reads them. */
+const shot = (s: Omit<Shot, 'head'>): Shot => ({ ...s, head: +(s.body * s.crit).toFixed(2) });
 export const SHOT: Record<string, Shot> = {
-  linesman: { vm: 'rifle', body: 7, head: 15, bld: 4, sp: .011, adsK: .75, zoom: 24, sens: .45, kick: .007 },
-  longshot: { vm: 'long', body: 58, head: 150, bld: 14, sp: .05, adsK: .995, zoom: 50, sens: .78, kick: .03 },
-  patch: { vm: 'pistol', body: 6, head: 12, bld: 3, sp: .014, adsK: .6, zoom: 10, sens: .25, kick: .006 },
+  linesman: shot({ vm: 'rifle', body: 7, crit: 2.2, bld: 4, sp: .011, adsK: .75, zoom: 24, sens: .45, kick: .007 }),
+  longshot: shot({ vm: 'long', body: 58, crit: 2.6, bld: 14, sp: .05, adsK: .995, zoom: 50, sens: .78, kick: .03 }),
+  patch: shot({ vm: 'pistol', body: 6, crit: 2, bld: 3, sp: .014, adsK: .6, zoom: 10, sens: .25, kick: .006 }),
 };
 
 export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
@@ -49,20 +53,20 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
     g.fireCd = gun.cd / fireRate(g, me); g.ammo--; flash.visible = true; flash.rotation.z = R(0, 3); const mul = mulOf(g, me);
     const muzzle = V3(); flash.getWorldPosition(muzzle);
     if (heavy) {
-      g.recoil = 1; g.pitch = Math.min(1.45, g.pitch + .03); g.kick += .024; g.shake = Math.min(1, g.shake + .35); sfx.scatter(); const pay = g.payback; g.payback = 0; g.bloom = 1; if (pay > .3) { g.shake = 1; sfx.clang(); g.hud.damage(V3().copy(eye).addScaledVector(dir, 3), 'PAYBACK!', 'crit'); } let hits = 0, total = 0, last: Unit | Building | null = null, crit = false;
+      const crit = gun.crit ?? 1.5, c0 = cone(g); g.recoil = 1; punch(g); g.shake = Math.min(1, g.shake + .35); sfx.scatter(); const pay = g.payback; g.payback = 0; g.bloom = 1; if (pay > .3) { g.shake = 1; sfx.clang(); g.hud.damage(V3().copy(eye).addScaledVector(dir, 3), 'PAYBACK!', 'crit'); } let hits = 0, total = 0, last: Unit | Building | null = null, weak = false;
       g.quiet = true;
       for (let i = 0; i < 9; i++) {
-        const d = V3().copy(dir); d.x += R(-.075, .075); d.y += R(-.05, .05); d.z += R(-.075, .075); d.normalize();
+        const d = spreadDir(dir, c0, V3());   // each pellet somewhere in the cone (src/gunplay.ts)
         let hit = g.ray(eye, d, 34, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 3))) hit = g.ray(eye, d, 34, foeOf(me.team), me);
         const dist = hit ? hit.dist : 34, end = V3().copy(eye).addScaledVector(d, dist); if (i % 2 === 0) g.tracer(muzzle, end);
         const fall = dist < 10 ? 1 : Math.max(.3, 1 - (dist - 10) / 24), tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
-        if (tgt) { const dm = (hit!.head ? 9 : 6) * fall * mul * (1 + pay * .8) + tagBonus(tgt, 'plated', 6 / 9) * mul; total += dm; hits++; last = tgt; crit = crit || !!hit!.head; g.fx.aim(end, d); g.damage(tgt, dm, me); hobble(g, me, tgt); if (!isUnit(tgt) && i % 3 === 0) g.fx.surface(end, d, g.surfOf(tgt), .8); } else g.impact(eye, d, hit, end, 6 * fall * mul);
+        if (tgt) { const dm = 6 * (hit!.head ? crit : 1) * fall * mul * (1 + pay * .8) + tagBonus(tgt, 'plated', 6 / 9) * mul; total += dm; hits++; last = tgt; weak = weak || !!hit!.head; g.fx.aim(end, d); g.damage(tgt, dm, me, !!hit!.head); hobble(g, me, tgt); if (!isUnit(tgt) && i % 3 === 0) g.fx.surface(end, d, g.surfOf(tgt), .8); } else g.impact(eye, d, hit, end, 6 * fall * mul);
       }
       g.quiet = false;
-      if (last) { g.hud.hitmark(crit); sfx.hit(); g.hud.damage(V3(last.pos.x, (isUnit(last) ? UNIT[last.kind].headY : last.h * .6) + .4, last.pos.z), String(Math.round(total)), hits >= 7 ? 'crit' : ''); }
+      if (last) { g.hud.hitmark(weak); sfx.hit(); g.hud.damage(V3(last.pos.x, (isUnit(last) ? UNIT[last.kind].headY : last.h * .6) + .4, last.pos.z), String(Math.round(total)), hits >= 7 ? 'crit' : ''); }
     } else {
-      const long = me.kind === 'longshot'; g.recoil = Math.min(1, g.recoil + (long ? 1 : .35)); { const k = S.kick * (1 - g.ads * .5); g.pitch = Math.min(1.45, g.pitch + k); g.kick += k * .8; g.yaw += R(-.0025, .0025); } g.shake = Math.min(1, g.shake + (long ? .4 : .1)); { const low = Math.max(0, 1 - g.ammo / Math.max(1, gun.mag / 4)); long ? sfx.sniper() : me.kind === 'patch' ? sfx.pistol(low) : sfx.rifle(low); }
-      const sp = S.sp * (1 - g.ads * S.adsK) * (me.moving ? 1.6 : 1) * (1 + g.bloom * (long ? 0 : 1.2)), d = V3().copy(dir); g.bloom = Math.min(1, g.bloom + (long ? 1 : me.kind === 'patch' ? .2 : .1)); d.x += R(-sp, sp); d.y += R(-sp, sp); d.z += R(-sp, sp); d.normalize();
+      const long = me.kind === 'longshot'; g.recoil = Math.min(1, g.recoil + (long ? 1 : .35)); const c0 = cone(g); punch(g); /* the shot goes where the gun points now; then the pattern lifts it (src/gunplay.ts) */ g.shake = Math.min(1, g.shake + (long ? .4 : .1)); { const low = Math.max(0, 1 - g.ammo / Math.max(1, gun.mag / 4)); long ? sfx.sniper() : me.kind === 'patch' ? sfx.pistol(low) : sfx.rifle(low); }
+      const d = spreadDir(dir, c0, V3());
       let hit = g.ray(eye, d, 150, -1, me);
       // A Patch's rivets mend whoever they hit on their own side.
       if (me.kind === 'patch' && hit?.unit && isOwn(hit.unit.team, me.team) && hit.dist < 60) {
@@ -96,14 +100,14 @@ export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vec
   if (g.lmb && g.fireCd <= 0 && g.ammo > 0) {
     g.fireCd = gun.cd; g.ammo--; g.side = -g.side; const flash = g.side > 0 ? vm.userData.flash : vm.userData.flashL; flash.visible = true; flash.rotation.z = R(0, 3);
     const mul = mulOf(g, me), muzzle = V3(); flash.getWorldPosition(muzzle);
-    g.recoil = 1; g.pitch = Math.min(1.45, g.pitch + .012); g.kick += .01; g.shake = Math.min(1, g.shake + .22); g.bloom = Math.min(1, g.bloom + .3); sfx.cannon();
-    const sp = .012, d = V3().copy(dir); d.x += R(-sp, sp); d.y += R(-sp, sp); d.z += R(-sp, sp); d.normalize();
+    const c0 = cone(g); g.recoil = 1; punch(g); g.shake = Math.min(1, g.shake + .22); g.bloom = Math.min(1, g.bloom + .3); sfx.cannon();
+    const d = spreadDir(dir, c0, V3());
     let hit = g.ray(eye, d, 140, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 4))) hit = g.ray(eye, d, 140, foeOf(me.team), me);
     let dist = hit ? hit.dist : 140; if (!hit && d.y < 0) dist = Math.min(dist, -eye.y / d.y);
     const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, .16);
     const tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
     const rk = reachK(me.kind, dist);
-    if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, (hit!.head ? 34 : 22) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }
+    if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, 22 * (hit!.head ? gun.crit ?? 1.5 : 1) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }
     if (hit?.prop) g.damageProp(hit.prop, 22 * mul, me, end);
     if (dist < 139) g.burst(end, 14 * mul, 3.2, me, tgt);
   }

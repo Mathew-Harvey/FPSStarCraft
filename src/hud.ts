@@ -9,6 +9,7 @@ import { keyName, abilityWords } from './card';
 import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
+import { cone, conePx } from './gunplay';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -17,7 +18,7 @@ interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 export class Hud {
-  W = 1600; H = 900; scale = 1;
+  W = 1600; H = 900; scale = 1; /** The crosshair's gap from the middle, in HUD pixels, as last drawn. */ private crossG = 5;
   portraits: Record<string, string> = {};
   /** The map's small pictures: a kind of body, or 'b:' and a kind of building, seen from above (drawn by mapIcons in main.ts). `half` on each is half the width of ground the picture covers, in metres. */
   icons: Record<string, HTMLCanvasElement> = {};
@@ -162,8 +163,12 @@ export class Hud {
     else if (gt) { this.set('ammoN', g.chargeT > 0 ? '<small>Charging</small>' : g.vWind > 0 ? '<small>...</small>' : g.fireCd > 0 && me.kind !== 'blister' ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'snapper' ? 'Bite · <span class="k">RMB</span> Pounce ' : me.kind === 'quillback' ? 'Quill · <span class="k">RMB</span> Quill fan ' : me.kind === 'mulcher' ? 'Tusk sweep · <span class="k">RMB</span> Charge ' : 'Click to burst. You will need a new body after') + (me.kind === 'blister' ? '' : g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else if (vt) { this.set('ammoN', g.vWind > 0 ? '<small>Winding</small>' : g.fireCd > 0 ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'cantor' ? `Chorus Blades${g.combo ? ' · <b style="color:var(--yel)">Crescendo ' + g.combo + '</b>' : ''} · <span class="k">RMB</span> Whirl ` : me.kind === 'lancer' ? 'Long Note · <span class="k">RMB</span> Held Note ' : 'Ground slam · <span class="k">RMB</span> Low Note ') + (g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else { const w = g.weapon()!; this.set('ammoN', g.reloadT > 0 ? '<small>Reloading</small>' : `${g.ammo}<small> / ${w.mag}</small>`, true); this.cls('ammoN', 'n d out' + (g.ammo <= w.mag / 4 && g.reloadT <= 0 ? ' low' : '')); this.set('ammoL', me.kind === 'longshot' ? `Long Rifle · <span class="k">RMB</span> Scope` : me.kind === 'patch' ? `Rivet Pistol · shoot friends to mend · <span class="k">C</span> Patch-up ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'gantry' ? `Autocannon · <span class="k">RMB</span> Salvo ${g.salvoCd > 0 ? Math.ceil(g.salvoCd) + 's' : 'ready'} · <span class="k">C</span> Stomp ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'breacher' ? `Scattergun · <span class="k">RMB</span> Shield${g.brace ? ' up · click to bash' : ''}${g.payback > .3 ? ' · <b style="color:var(--yel)">Payback ' + Math.round(g.payback * 80) + '%</b>' : ''}` : `Rifle · <span class="k">C</span> Grenade ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}`, true); }
-    this.cls('cross', 'cross' + (me.kind === 'breacher' || me.kind === 'gantry' ? ' ring' : (me.kind === 'linesman' || me.kind === 'patch') && g.ads > .6 ? ' dot' : me.kind === 'longshot' && g.ads > .6 ? ' scope' : ''));
-    { const b = (1 + g.bloom * .9 + (me.moving ? .12 : 0)).toFixed(2); if (this.cache.get('bloom') !== b) { this.cache.set('bloom', b); this.$('cross').style.scale = b; } }
+    // The crosshair's four lines (or the ring) sit at the edge of the gun's true spread, worked out from the camera's field of view
+    // (src/gunplay.ts). Aimed through iron sights the sight is the mark: the lines only show once the spread opens wider than the sight's ring.
+    { const c = cone(g), fov = (cam as THREE.PerspectiveCamera).fov || 68, want = c >= 0 ? conePx(c, fov, this.H) : 5.4 * (1 + g.bloom * .9 + (me.moving ? .12 : 0));
+      this.crossG += (want - this.crossG) * .6; const px = this.crossG.toFixed(1), iron = (me.kind === 'linesman' || me.kind === 'patch') && g.ads > .6;
+      this.cls('cross', 'cross' + (me.kind === 'breacher' || me.kind === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : me.kind === 'longshot' && g.ads > .6 ? ' scope' : ''));
+      if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); } }
     const building = rig && g.tool === 2, blist = FACTION[me.team].builds; this.vis('build', building);
     if (building) this.set('buildRows', blist.map((k, i) => { const lock = !g.unlocked(k, me.team), miss = g.missing(k, me.team); return `<div class="${i === g.buildSel ? 'on' : ''}${lock ? ' lock' : cash < BLD[k].cost ? ' no' : ''}"><span>${BLD[k].name}<small>${lock ? (miss.length ? 'Needs ' + miss.map(n => BLD[n].name).join(' and ') : 'Not on this job') : BLD[k].blurb}</small></span><span>${lock ? 'locked' : BLD[k].cost + ' ore'}</span></div>`; }).join(''), true);
     this.vis('prompt', !!g.prompt && !building); if (g.prompt) this.set('prompt', g.prompt, true);

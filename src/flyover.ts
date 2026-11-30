@@ -66,9 +66,9 @@ export const TUNED: Record<number, Tune> = {
   // Capwood: a fallen giant's stem lies over the middle lane on root pillars; the dive goes under it like the arch of Needle's Eye.
   // Capwood: under the roof of caps all the way in, so the camera comes in low behind the first body and lifts out of it only to
   // below the caps over the road, swinging out only a little way to the side, as the trunks stand close either side of it.
-  8: { markName: 'The fallen cap', side: 1, over: [3.6, 2.6], under: true, lift: 22, wide: 5 },
+  8: { markName: 'The fallen cap', side: 1, over: [3.6, 2.6], under: true, lift: 22, wide: 5, expo: .78 },
   // The Slagworks: the cold blast furnace in the middle, the lava channel beside the road.
-  9: { markName: 'The blast furnace', side: 1 },
+  9: { markName: 'The blast furnace', side: 1, expo: .8 },
   2: { fight: .3, markName: 'The singing pillars', swing: -.2, high: 220, pass: 26, lift: 66, side: 1 },
 };
 

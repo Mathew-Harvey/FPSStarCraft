@@ -371,7 +371,10 @@ export function placeTick(id: string, k: { wind: number; rain: number; dark: num
   const rain = mk('rain', () => noiseBed('highpass', 1300, .4, .11, 300, 'lowpass', 7200)), drum = mk('drum', () => noiseBed('lowpass', 520, .6, .07, 120)), water = mk('water', () => noiseBed('bandpass', 380, 1.1, .19, 140));
   const glass = mk('glass', () => toneBed([523.25, 783.99, 1046.5, 1318.5, 1567.98], .018)), gust = mk('gust', () => noiseBed('bandpass', 900, 1.4, .05, 500));
   rain?.set(.06 * Math.min(1.2, k.rain)); drum?.set(.045 * Math.min(1.2, k.rain)); water?.set(.03 * on('storm') * (.6 + .4 * Math.min(1, k.rain)));
-  glass?.set(on('glass') * (.7 + .3 * k.dark)); gust?.set((on('canyon') * .02 + on('glass') * .012) * Math.min(2.5, k.wind));
+  glass?.set(on('glass') * (.7 + .3 * k.dark)); gust?.set((on('canyon') * .02 + on('glass') * .012 + on('slag') * .008) * Math.min(2.5, k.wind));
+  // Capwood: the low hum the caps give off, and the insects of a night wood; the Slagworks: the furnace rumbling, a drone in the iron, the lava hissing
+  if (on('capwood') || beds.hum) { const hum = mk('hum', () => toneBed([55, 82.41, 110, 164.81, 220], .02)), bugs = mk('bugs', () => noiseBed('bandpass', 4200, 6, 2.3, 900)), leaf = mk('leaf', () => noiseBed('bandpass', 700, .8, .04, 200)); hum?.set(on('capwood')); bugs?.set(.012 * on('capwood')); leaf?.set(.01 * on('capwood') * (.5 + .5 * Math.min(2, k.wind))); }
+  if (on('slag') || beds.rumble) { const rum = mk('rumble', () => noiseBed('lowpass', 85, .9, .06, 30)), drone = mk('drone', () => toneBed([41.2, 61.74, 82.41, 123.47], .022)), hiss = mk('hiss', () => noiseBed('highpass', 3800, .5, .13, 900, 'lowpass', 9000)); rum?.set(.09 * on('slag')); drone?.set(on('slag')); hiss?.set(.012 * on('slag')); }
   // events: each kind keeps its own next time
   const due = (n: string, gap: number, jit: number) => { if (bedNext[n] === undefined) bedNext[n] = now + gap * Math.random(); if (now < bedNext[n]) return false; bedNext[n] = now + gap + Math.random() * jit; return true; };
   if (on('canyon')) {
@@ -381,6 +384,23 @@ export function placeTick(id: string, k: { wind: number; rain: number; dark: num
     if (due('pump', 2.6, .15)) withPan(.35, () => { S('knock_deep', .05, { lp: 520, rate: .7 }); sub(70, 40, .3, .04); S('knock', .025, { lp: 700, rate: .6, at: .55 }); });
   }
   if (on('storm')) { if (k.flash !== lastFlash && k.flash >= 0) { lastFlash = k.flash; const far = Math.random(); thunder(far, .35 + far * 2.6); } if (due('drip', 1.4, 2.2)) withPan(Math.random() * 1.4 - .7, () => S('splash', .03, { lp: 3000, rate: 1.4 + Math.random() * .4, jit: .1 })); }
+  if (on('capwood')) {
+    // water dripping off the caps, one drop and then another
+    if (due('drip', 1.8, 2.6)) withPan(Math.random() * 1.6 - .8, () => { const f = 1300 + Math.random() * 900; pure(f, f * .55, .09, .016); if (Math.random() < .4) pure(f * 1.1, f * .6, .08, .01, .35 + Math.random() * .3); });
+    // a cap creaking as it settles, deep in the wood
+    if (due('creak', 11, 14)) withPan(Math.random() * 1.6 - .8, () => { swell(1.4, 240, 160, .012, 0, 6, .4); swell(.9, 300, 220, .008, .9, 6, .3); });
+    // something calling far off: two soft hollow notes
+    if (due('call', 16, 20)) withPan(Math.random() * 1.6 - .8, () => { pure(392, 370, .5, .012); pure(330, 311, .7, .01, .6); });
+  }
+  if (on('slag')) {
+    // the iron cooling: a run of small ticks somewhere in the works
+    if (due('tick', 3.5, 5)) { const n = 2 + Math.floor(Math.random() * 4), pan = Math.random() * 1.6 - .8; for (let i = 0; i < n; i++) withPan(pan, () => S('tink', .045 * (1 - i * .15), { lp: 5200, rate: .7 + Math.random() * .5, at: i * (.12 + Math.random() * .2), jit: .1 })); }
+    // the furnace groaning, a great slow note sliding down, and a clank from far across the yard
+    if (due('groan', 14, 16)) withPan(-.3 + Math.random() * .6, () => { sub(62, 44, 2.6, .05); swell(2.2, 180, 120, .014, .2, 5, .8); });
+    if (due('clank', 9, 12)) withPan(Math.random() * 1.6 - .8, () => { S('metal', .05, { lp: 1800, rate: .55, jit: .1 }); S('knock', .03, { lp: 900, rate: .5, at: .3 }); });
+    // a gout of steam where the lava meets something wet
+    if (due('steam', 7, 9)) withPan(Math.random() * 1.6 - .8, () => swell(1.6, 5200, 2600, .02, 0, .7, .15));
+  }
   if (on('glass')) {
     // salt cracking in the heat (or the cold): a run of tiny dry ticks
     if (due('crack', 6, 10)) { const n = 3 + Math.floor(Math.random() * 5), pan = Math.random() * 1.6 - .8; for (let i = 0; i < n; i++) withPan(pan, () => swell(.03, 5200 + Math.random() * 2000, 3000, .028 * (1 - i / n), i * (.03 + Math.random() * .06), 3, .05)); }

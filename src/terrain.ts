@@ -368,8 +368,8 @@ export function drawMap(c: CanvasRenderingContext2D, X: (x: number) => number, Z
  *  run joined back into one bar. So the gaps come in twins too, and every road and the flank cross where they need to. */
 /** A point in the frame of the two bases: `a` the share of the way from the middle toward the far base, `b` metres across (at Medium size) to the left. */
 export function framePt(a: number, b: number): [number, number] { const k = MAP.k || 1, hx = VHOME.x, hz = VHOME.z, L = Math.hypot(hx, hz) || 1, ux = hx / L, uz = hz / L; return [hx / 2 + ux * a * L / 2 - uz * b * k, hz / 2 + uz * a * L / 2 + ux * b * k]; }
-/** The spots a map keeps clear for its landmark (MapDef.keep), and their twins: [x, z, reach]. */
-export const keepZones = () => (MAP.keep || []).flatMap(([a, b, q]) => [[...framePt(a, b), q * Math.min(1.3, MAP.k || 1)], [...framePt(-a, -b), q * Math.min(1.3, MAP.k || 1)]]);
+/** The spots a map keeps clear for its landmark (MapDef.keep), and their twins: [x, z, reach]. A hidden map keeps none: a landmark halfway between the bases would say where the far one is. */
+export const keepZones = () => (MAP.hid ? [] : MAP.keep || []).flatMap(([a, b, q]) => [[...framePt(a, b), q * Math.min(1.3, MAP.k || 1)], [...framePt(-a, -b), q * Math.min(1.3, MAP.k || 1)]]);
 function laneGround(T: Terrain, segs: number[][], keep: number[][]) {
   const S = MAP.bars!, k = MAP.k || 1, hx = VHOME.x, hz = VHOME.z, L = Math.hypot(hx, hz) || 1, ux = hx / L, uz = hz / L, cx = hx / 2, cz = hz / 2, r = S.r, sites = MAP.sites || [];
   const P = framePt;

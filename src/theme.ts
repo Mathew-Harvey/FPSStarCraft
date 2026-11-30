@@ -10,7 +10,7 @@ import type { PlaceLight } from './light';
 
 type C3 = [number, number, number];
 /** A map's layout, as much of it as a theme needs to say where its landmark goes. */
-export interface ThemeMap { arch: number; hid?: boolean; set?: string; ring?: number; mid?: [number, number]; roadLen: number; roadPt: (s: number, off?: number) => [number, number] }
+export interface ThemeMap { arch: number; hid?: boolean; set?: string; ring?: number; mid?: [number, number]; roadLen: number; roadPt: (s: number, off?: number) => [number, number]; /** The spots the map keeps clear for its landmark (MapDef.keep), worked out. */ keep?: number[][] }
 export interface Theme {
   id: string; name: string;
   /** The floor: sand, earth, deep, pale, ink, road, rut and road paint; and which extra layers it paints (theme-art.ts turns these into shader defines).
@@ -74,6 +74,29 @@ export const THEMES: Record<string, Theme> = {
       clock: { start: 11.4, fast: [[14.2, 20.4, 4.5], [4.7, 10.2, 4.5]] }, weather: { pool: [['glare', .65, 'clear'], ['clear', .35]] } },
     air: { specks: 'dust', n: .45, col: [1, 1, 1], size: .8, shimmer: 1 }, bed: 'glass',
     mark: roadMid,
+  },
+  // Capwood: Gloam country, a wood of giant mushrooms at night. Caps the size of buildings with glowing gills that light the ground in teal,
+  // violet and amber pools; pale trunks; roots arching over the lanes; mist on the ground, spores drifting down, fireflies. The night never ends.
+  capwood: {
+    id: 'capwood', name: 'Capwood',
+    ground: { pal: [[.33, .37, .33], [.3, .27, .32], [.19, .2, .23], [.46, .52, .42], [.05, .03, .07], [.47, .41, .36], [.32, .27, .25], [.55, .95, .82]], feats: ['dry'] },
+    cliff: { pal: [[.46, .34, .32], [.55, .45, .4], [.38, .31, .36], [.3, .24, .27], [.38, .48, .34], [.07, .04, .08]], feats: [], rock: [.72, .8, .78] },
+    light: { tri: { amb: [.95, 1.08, .86], sun: [.74, .95, .92], fog: [.75, 1.35, 1.25], fogS: [.85, 1.2, 1.3], top: [.7, .95, 1.15], mid: [.85, 1.05, 1.2], cloud: [.7, .9, 1] }, one: { mist: 2.4, pool: 1.7, glow: 1.25, stars: .8, fogK: 1.1 },
+      clock: { start: 23.4, fast: [], fix: true }, weather: { pool: [['mist', 1]], hold: ['mist', .75] } },
+    air: { specks: 'spore', n: 2.4, col: [.62, 1, .86], size: 1.3, sat: 1.05 }, bed: 'capwood',
+    mark: m => m.arch ? m.roadPt(m.arch) : m.mid || null,
+  },
+  // The Slagworks: a dead Charter smelter on black basalt at dusk. Lava creeping down two channels, a cold blast furnace with its door still
+  // glowing, chimneys, gantries, ladle cars on rails, slag heaps; ash falling, embers over the lava, a dark red sky under a lid of smoke.
+  slag: {
+    id: 'slag', name: 'Slagworks',
+    ground: { pal: [[.27, .25, .25], [.33, .26, .23], [.15, .14, .15], [.5, .47, .44], [.04, .03, .03], [.4, .36, .33], [.22, .19, .18], [.86, .64, .22]], feats: ['line', 'dry', 'chan'],
+      chan: { col: [1, .44, .1], bank: [.13, .09, .08], w: 4.2, v: .22, glow: 1 } },
+    cliff: { pal: [[.26, .24, .26], [.36, .3, .28], [.42, .38, .36], [.19, .17, .19], [.44, .4, .37], [.04, .03, .03]], feats: [], rock: [.62, .57, .57] },
+    light: { tri: { top: [1.8, .5, .22], mid: [1.2, .62, .38], cloud: [.46, .28, .24], fog: [1.1, .66, .52], fogS: [1, .72, .5], sun: [1.04, .82, .72], amb: [1.12, .88, .82] }, one: { cover: 2.2, shaft: .7, pool: 1.5, glow: 1.3, motes: 1.4, stars: .2 },
+      clock: { start: 19.1, fast: [], fix: true }, weather: { pool: [['haze', 1]], hold: ['haze', .55] } },
+    air: { specks: 'ash', n: 2.6, col: [.44, .41, .41], size: 1.1, sat: .95 }, bed: 'slag',
+    mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,
   },
 };
 /** The theme a map uses: its own, else the one of the map it borrows its layout from, else the plain frontier. */

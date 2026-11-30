@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ART, Kit, SCENE_LAMPS, dice, type Pending } from './theme-kit';
-import { M, TX, LOOK, GROUND_PAL, CLIFF_PAL } from './gfx';
+import { M, TX, LOOK, GROUND_PAL, CLIFF_PAL, SHARED } from './gfx';
 import { MAP, type Prop } from './data';
 import { THEMES, type Theme } from './theme';
 import { PLACE } from './light';
@@ -23,7 +23,7 @@ export function applyLook(T: Theme) {
     const f = T.ground.feats; setDefs(g, { G_LINE: f.includes('line'), G_SALT: f.includes('salt'), G_WET: f.includes('wet'), G_CHAN: f.includes('chan'), G_DRY: f.includes('dry') }); }
   const cu = M.mesa?.uniforms; if (cu?.uCB) { (T.cliff.pal.length ? T.cliff.pal : CLIFF_PAL).forEach((c, i) => cu.uCB.value[i].set(c[0], c[1], c[2])); setDefs(M.mesa, { C_WET: T.cliff.feats.includes('wet') }); }
   const ru = M.rockB?.uniforms; if (ru) { if (!plainRock) plainRock = ru.uMap.value; ru.uMap.value = art?.rockTx && TX[art.rockTx] ? TX[art.rockTx] : plainRock; ru.uColor.value.setRGB(...T.cliff.rock); }
-  PLACE.on = T.id === 'frontier' ? null : T.light;
+  PLACE.on = T.id === 'frontier' ? null : T.light; SHARED.uGlwN.value = 0; SHARED.uHeatN.value = 0;   // a place's glow pools and lava heat are its art's to set (themeWorld)
   const a = T.air; LOOK.specks = a.specks; LOOK.speckN = a.n; LOOK.speckCol = a.col || null; LOOK.fall = a.fall || 0; LOOK.size = a.size || 1; LOOK.rain = a.rain || 0; LOOK.shimmer = a.shimmer || 0; LOOK.sat = a.sat || 1;
 }
 
@@ -55,3 +55,5 @@ export function themeWorld(w: THREE.Object3D, scene: THREE.Scene, anim: ((t: num
 import './theme-canyon';
 import './theme-storm';
 import './theme-glass';
+import './theme-capwood';
+import './theme-slag';

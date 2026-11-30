@@ -636,7 +636,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
     prop('crystal', 'Spilled ore', wx - 8, wz + 4, 3.5, 1.2, 80, {}, g => { for (let i = 0; i < 6; i++) mk(shard(.25, 1.1, 5, .3), M.ore, [wx - 8 + R(-4, 4), .4, wz + 4 + R(-3, 3)], [1, R(.8, 1.3), 1], [R(-1, 1), 0, R(-1, 1)], g); }); }
   // The Slagworks: the cold blast furnace beside the middle of the road, and its hot blast stoves across the road from it, standing where the ground
   // was kept clear for them (MapDef.keep). Each is one solid block that takes a long time to bring down; the theme draws them (theme-slag.ts).
-  if (MAP.bars?.kind === 'lava') { const [[fx, fz, q], [sx, sz]] = keepZones(), r = q * .62, ry = Math.atan2(sx - fx, sz - fz);
+  if (MAP.bars?.kind === 'lava' && keepZones().length) { const [[fx, fz, q], [sx, sz]] = keepZones(), r = q * .62, ry = Math.atan2(sx - fx, sz - fz);
     prop('metal', 'Blast furnace', fx, fz, r, 34, 20000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 22, 10, rnd, 3), M.steelD, [fx, 10.5, fz], 0, 0, g); note('furnace', { x: fx, z: fz, r, ry }); });
     prop('metal', 'Hot blast stoves', sx, sz, r, 28, 16000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 18, 10, rnd, 3), M.steelD, [sx, 8.5, sz], 0, 0, g); note('stoves', { x: sx, z: sz, r, ry: ry + Math.PI }); }); }
   // base dressing

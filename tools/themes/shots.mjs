@@ -11,7 +11,9 @@ import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from 'no
 import { join, resolve } from 'node:path';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const [out = 'shots', tag = 'after', maps0 = '0,1,2', shots0 = 'road,yard,command,map,mark,second'] = process.argv.slice(2);
-const dist = resolve(process.env.DIST || 'dist'), NAMES = ['needles-eye', 'switchback', 'glass-flats'];
+const dist = resolve(process.env.DIST || 'dist'), NAMES = ['needles-eye', 'switchback', 'glass-flats', , , , , , 'capwood', 'slagworks'];
+// Stage two's maps (8 and 9) keep the same shots under their own names (<map>-<shot>.jpg, any tag), at their fixed hour and weather, and their
+// second shot is a second place rather than a second hour: down the north lane in Capwood, at a bridge over the lava in the Slagworks.
 mkdirSync(out, { recursive: true });
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', webp: 'image/webp', wasm: 'application/wasm', json: 'application/json' };
 const srv = createServer((req, res) => { const p = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'play.html', f = join(dist, p); if (!f.startsWith(dist) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': TYPE[p.split('.').pop()] || 'application/octet-stream' }); res.end(readFileSync(f)); });
@@ -34,25 +36,37 @@ try {
       const mark = M.mark || (M.arch ? along(M.arch) : along((L - 66) * .5, 0));
       return { mark, dx, dz, name: M.name, theme: M.theme || '-', hour0: 12 + M.dusk * 10, along: [R.x, R.z] }; }, m);
     console.log(`map ${m} ${info.name} theme ${info.theme} mark ${info.mark.map(v => v.toFixed(1))}`);
-    const HOUR = { before: [12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10], after: [16.9, 18.1, 12.6] }[tag]?.[m] ?? info.hour0;
-    const WX = tag === 'after' ? ['haze', 'storm', 'glare'][m] : 'clear', WXK = tag === 'after' ? [.8, 1, 1][m] : 0;
+    const NEW = m >= 8, HOUR0 = NEW ? [23.4, 19.1][m - 8] : 0;
+    const HOUR = NEW ? HOUR0 : { before: [12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10], after: [16.9, 18.1, 12.6] }[tag]?.[m] ?? info.hour0;
+    const WX = NEW ? ['mist', 'haze'][m - 8] : tag === 'after' ? ['haze', 'storm', 'glare'][m] : 'clear', WXK = NEW ? [.75, .55][m - 8] : tag === 'after' ? [.8, 1, 1][m] : 0;
     const [mx, mz] = info.mark, { dx, dz } = info;
     // the road shot stands on the road 34 m short of the landmark, whether the landmark is on the road or beside it
     const sm = (mx - info.along[0]) * dx + (mz - info.along[1]) * dz, rx = info.along[0] + dx * (sm - 34) + dz * 1.2, rz = info.along[1] + dz * (sm - 34) - dx * 1.2;
+    // the new maps' own places: across the road from the landmark, down the north lane, at the bridge nearest the middle of the road
+    const extra = NEW ? await p.evaluate(m => { const M = __ore.MAP(), T = __ore.ter(), R = { x: M.roads[0][0], z: M.roads[0][1] }, E = { x: M.roads[0][2], z: M.roads[0][3] }, L = Math.hypot(E.x - R.x, E.z - R.z), dx = (E.x - R.x) / L, dz = (E.z - R.z) / L;
+      const fl = M.flank, a = fl[Math.max(0, Math.floor(fl.length / 2) - 1)], b = fl[Math.min(fl.length - 1, Math.floor(fl.length / 2))];
+      let br = null; const by = {}; for (const B of T.bars) (by[B.line] = by[B.line] || []).push(B);
+      const mid = [R.x + dx * L / 2, R.z + dz * L / 2];
+      for (const k in by) { const bs = by[k]; for (let j = 0; j + 1 < bs.length; j++) { const B = bs[j], N = bs[j + 1]; if (N.i - B.i < 2) continue; const gl = Math.hypot(N.ax - B.bx, N.az - B.bz); if (gl > 22) continue; const x = (B.bx + N.ax) / 2, z = (B.bz + N.az) / 2, d = Math.hypot(x - mid[0], z - mid[1]); if (!br || d < br.d) br = { x, z, d, ux: (N.ax - B.bx) / gl, uz: (N.az - B.bz) / gl }; } }
+      return { lane: [a, b], br }; }, m) : null;
     const views = {
       road: { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
       yard: { pos: [-15, 1.7, 21], look: [4, 3.2, -1], fov: 68 },
       // the canyon's landmark after: from the far side of the arch, looking into a low sun, so the light comes through it in shafts
       mark: tag === 'after' && m === 0 ? { pos: [mx, 2, mz], look: [mx, 6, mz], fov: 66, sun: 1, dx, dz } : tag === 'after' && m === 2 ? { pos: [mx - dx * 52 + dz * 30, 5, mz - dz * 52 - dx * 30], look: [mx, 7, mz], fov: 62 } : tag === 'after' && m === 1 ? { pos: [mx - dx * 15 - dz * 15, 9, mz - dz * 15 + dx * 15], look: [mx, 1, mz], fov: 60 } : { pos: [mx - dx * 14 + dz * 2.2, 2.0, mz - dz * 14 - dx * 2.2], look: [mx, 8.5, mz], fov: 64 },
       second: { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
+      ...(NEW ? { road: { pos: [rx, 1.7, rz], look: [mx, m === 9 ? 12 : 8, mz], fov: 68 } } : {}),
+      ...(m === 8 ? { mark: { pos: [mx - dx * 18 + dz * 8, 1.8, mz - dz * 18 - dx * 8], look: [mx - dz * 18, 9, mz + dx * 18], fov: 70 }, second: { pos: [extra.lane[0][0], 1.7, extra.lane[0][1]], look: [extra.lane[1][0], 4, extra.lane[1][1]], fov: 68 } } : {}),
+      ...(m === 9 ? { mark: { pos: [mx + (info.along[0] + dx * sm - mx) * 1.5 + dx * 14, 2.2, mz + (info.along[1] + dz * sm - mz) * 1.5 + dz * 14], look: [mx, 13, mz], fov: 66 },
+        second: extra.br ? { pos: [extra.br.x - extra.br.uz * 20 + extra.br.ux * 3, 2.2, extra.br.z + extra.br.ux * 20 + extra.br.uz * 3], look: [extra.br.x, 2.5, extra.br.z], fov: 66 } : { pos: [rx, 1.7, rz], look: [mx, 12, mz], fov: 68 } } : {}),
       ash: { pos: [-15, 1.7, 21], look: [4, 4.5, -1], fov: 68 },
       spore: { pos: [-15, 1.7, 21], look: [4, 4.5, -1], fov: 68 },
     };
     for (const s of shots0.split(',')) {
-      const file = s === 'ash' || s === 'spore' ? `${out}/specks-${s}.jpg` : `${out}/${NAMES[m]}-${tag}-${s}.jpg`;
+      const file = s === 'ash' || s === 'spore' ? `${out}/specks-${s}.jpg` : NEW ? `${out}/${NAMES[m]}-${s}.jpg` : `${out}/${NAMES[m]}-${tag}-${s}.jpg`;
       const r = await p.evaluate(async ({ s, v, mark, HOUR, WX, WXK, m, tag }) => {
         const g = __ore.game, pipe = __ore.pipe, cam = g.cam; g.phase = 'paused'; g.noRender = true; pipe.flash = 0;
-        const second = s === 'second', night = second && m !== 1;
+        const second = s === 'second' && m < 8, night = second && m !== 1;
         g.hourFix = night ? 23.2 : HOUR; g.wxFix = second && m === 1 ? (tag === 'after' ? 'storm' : 'dust') : WXK > 0 ? WX : undefined;
         const tris = () => { let n = 0; g.scene.traverse(o => { if (o.isMesh && o.visible && o.geometry) { const gg = o.geometry, c = gg.index ? gg.index.count : gg.attributes.position.count; n += c / 3 * (o.isInstancedMesh ? o.count : 1); } }); return Math.round(n); };
         let drawn = 0; const info = pipe.renderer.info; info.autoReset = false; const gl = pipe.renderer.getContext(), px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -88,7 +102,7 @@ try {
         const draw = () => { sky(); if (second && m === 1 && pipe.skyx) { const f = cam.getWorldDirection(cam.position.clone()); pipe.skyx.flashA = Math.atan2(-f.x, -f.z) + .3; } for (const f of g.anim) f(pipe.time); g.lamps(cam.position); pipe.draw(g.scene, cam, cam.position.clone().set(v.look[0], 0, v.look[2]), 120, true); };
         draw(); draw(); const T = []; for (let i = 0; i < (s === 'road' ? 4 : 1); i++) { info.reset(); const t0 = performance.now(); draw(); sync(); T.push(performance.now() - t0); drawn = info.render.triangles; }
         T.sort((a, b) => a - b); return { ms: T[T.length >> 1], drawn, world: tris(), flash: pipe.flashK, jpg: document.getElementById('c').toDataURL('image/jpeg', .9) };
-      }, { s, v: views[s] || views.road, mark: info.mark, HOUR, WX, WXK, m, tag });
+      }, { s, v: views[s] || views.road, mark: info.mark, HOUR, WX, WXK, m: m >= 8 ? 8 : m, tag });
       writeFileSync(file, Buffer.from(r.jpg.split(',')[1], 'base64')); delete r.jpg;
       report.push({ map: m, shot: s, ...r }); console.log(`${file}: frame ${r.ms.toFixed(0)} ms, ${r.drawn} triangles drawn, ${r.world} in the scene${r.flash !== undefined ? `, flash ${r.flash.toFixed(2)}` : ''}`);
     }

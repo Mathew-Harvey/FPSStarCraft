@@ -1,7 +1,7 @@
 // The battlefields: the map tables, sizes and codes, setMap (which lays out the road, the rallies and the far base for a map code), the
 // painted roads, and where the ore fields go (layoutSites). Everything else reads these through src/data.ts, which re-exports them.
 import { LAYOUT, SIDE, fac, swapEnd } from './data';
-import { layoutTerrain, MADE, PK, madeHere } from './terrain';
+import { layoutTerrain, MADE, PK, madeHere, keepZones } from './terrain';
 import { startsOf, ringSites } from './teammaps';
 import { themeOf } from './theme';
 
@@ -129,7 +129,7 @@ export function setMap(code: number) {
     MAP.road = compass(ox, oz) + ' road'; const fm = MAP.flank[Math.floor(MAP.flank.length / 2)], fn = compass(fm[0] - ox / 2, fm[1] - oz / 2); MAP.flankName = (fn + ' road' === MAP.road ? 'far' : fn) + ' ridge';
   }
   // The look: the theme this map takes, and where its landmark stands. Nothing here moves anything the rules read.
-  const TH = themeOf(B0, MAPS); MAP.theme = TH.id; MAP.mark = TH.mark({ arch: MAP.arch, hid: MAP.hid, set: MAP.set, ring: MAP.ring, mid: MAP.mid, roadLen: ROAD.len, roadPt });
+  const TH = themeOf(B0, MAPS); MAP.theme = TH.id; MAP.mark = TH.mark({ arch: MAP.arch, hid: MAP.hid, set: MAP.set, ring: MAP.ring, mid: MAP.mid, roadLen: ROAD.len, roadPt, keep: keepZones() });
   layoutSites();
 }
 /** The compass bearing of a point from the yard, as a word. East is +x and north is -z. */

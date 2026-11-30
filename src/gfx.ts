@@ -122,7 +122,7 @@ void main(){ vUv=uv*uRep;
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
-uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn; uniform vec4 uGlw[24]; uniform vec3 uGlc[24]; uniform int uGlwN; uniform vec4 uHeat[8]; uniform int uHeatN; uniform vec3 uHeatC;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -155,7 +155,7 @@ uniform vec4 uRoads[10]; uniform int uRoadN; uniform float uRoadW;
 uniform vec3 uGP[8]; uniform vec3 uSkyT,uSkyM; uniform float uTime,uSheen;
 #ifdef G_CHAN
 // Channels cut across the floor: water that runs and shows the sky, or something that glows from below. Each is a run of segments.
-uniform vec4 uChans[8]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
+uniform vec4 uChans[16]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
 #endif
 // What the ground adds on top of its lit colour (the sky seen in it), and how much of it glows of its own accord.
 vec3 gAdd=vec3(0.); float gGlow=0., gPud=0.;
@@ -243,7 +243,7 @@ vec3 groundAt(vec2 p){
     gAdd+=vec3(.5,.55,.6)*(1.-smoothstep(.0,.03+fw,abs(rr-ph*.42)))*(1.-ph)*max(pm,.3)*clamp(.03/fw,0.,1.)*.45; }
 #endif
 #ifdef G_CHAN
-  { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<8;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
+  { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<16;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
     float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2,cd))*(1.-cm);
     c=mix(c,uChanB,bank*.6); ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
     float fl=vnoise(vec2(ca*.18-uTime*uChanV,dot(p,vec2(-cdir.y,cdir.x))*2.2)), st=smoothstep(.7,.76,fl)*cm;
@@ -408,6 +408,10 @@ void main(){
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
       if(dd<r*r){ float q=1.-sqrt(dd)/r+nz*.05, nl=dot(wn,dl)*inversesqrt(dd+1e-4); pl+=uPLc[i]*(smoothstep(0.,.55,q)*.4+smoothstep(.42,.47,q)*.28+smoothstep(.72,.77,q)*.32)*(smoothstep(-.3,.2,nl)*.82+.18); } }
+    // A place's own glow (theme-art.ts), seen from anywhere on the map: pools of light under the caps of a mushroom wood, each with a hard bright
+    // heart, fading with height; and the heat off a lava channel, strongest on whatever faces down at it. None of it is on for any other place.
+    for(int i=0;i<24;i++){ if(i>=uGlwN) break; vec4 q=uGlw[i]; vec2 dq=vW.xz-q.xy; float dd=dot(dq,dq); if(dd<q.z*q.z){ float f=1.-sqrt(dd)/q.z+nz*.04; pl+=uGlc[i]*(smoothstep(0.,.7,f)*.5+smoothstep(.5,.55,f)*.3+smoothstep(.8,.84,f)*.25)*exp(-max(vW.y,0.)/q.w); } }
+    for(int i=0;i<8;i++){ if(i>=uHeatN) break; vec4 sg=uHeat[i]; vec2 ab=sg.zw-sg.xy; float al=clamp(dot(vW.xz-sg.xy,ab)/max(dot(ab,ab),1e-3),0.,1.), dh=length(vW.xz-sg.xy-ab*al); if(dh<17.){ float f=1.-dh/17.; pl+=uHeatC*f*f*(.3+.7*max(-wn.y,0.)+.25*max(0.,1.-vW.y/5.))*exp(-max(vW.y,0.)/11.); } }
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl;
 #ifdef GROUND
@@ -455,7 +459,7 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N, uGlw: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uGlc: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) }, uGlwN: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uHeatN: { value: 0 }, uHeatC: { value: V3(1, .45, .15) },
   /** The clock, for water that runs and rain that rings the puddles; and the sky overhead and part way down, for ground that shows it. */ uTime: { value: 0 }, uSkyT: { value: V3() }, uSkyM: { value: V3() } };
 /** The plain map's ground and rock colours (sand, earth, deep, pale, ink, road, rut, road paint; four rock beds, cap, ink). A theme hands its own to the same uniforms. */
 export const GROUND_PAL: [number, number, number][] = [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]];
@@ -464,7 +468,7 @@ if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** Glass: lit from inside, a bright rim, hard white glints, and the far side faintly seen through. */ glass?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || (o.glass ? THREE.DoubleSide : THREE.FrontSide), defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {}, ...(o.glass ? { transparent: true } : {}),
   });
 }

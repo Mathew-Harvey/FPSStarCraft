@@ -125,7 +125,7 @@ SIDE_SHOW.glob = (g: Game, q: Shot) => {
 };
 /** Once a drawn frame: the globs follow their shots, and a braced spitter sees where its next one will land. */
 export function sideFrame(g: Game, dt: number) {
-  if (off(g)) return; const me = g.me, S = gs(g); kitFrame(g, dt);
+  if (off(g)) return; const me = g.me, S = gs(g); kitFrame(g, dt); hidePieces(g);
   const s = me && KINDS[me.kind] ? sideState(g) : null;
   if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); const st = q.obj.userData.step; if (st) st(q.v, dt); else if (Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); }
   const sty = me && KINDS[me.kind] ? KINDS[me.kind].style : null, show = !!me && me.alive && !g.cmd.on && (sty === 'spit' || sty === 'lob' || sty === 'quill' || sty === 'spine') && g.ads > .3;
@@ -203,22 +203,31 @@ export function sideView(g: Game, dt: number) {
 }
 
 // ---------------------------------------------------------------- the family's own piece on the view model (src/sides/kit3d.ts)
-interface Held { key: string; P: Piece; drawAt: number; swapAt: number; seen: number; rmb: number; px: number; pz: number }
-const HELD = new WeakMap<THREE.Object3D, Held>();
-/** Puts the piece at the front of the view model: worked out from the view model's own box in the camera's frame, sized in camera metres. */
-function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: boolean) {
+interface Held { key: string; P: Piece; hold: THREE.Group; p0: THREE.Vector3; r0: THREE.Euler; drawAt: number; swapAt: number; seen: number; rmb: number; px: number; pz: number }
+const HELD = new WeakMap<THREE.Object3D, Held>(), HELDS = new WeakMap<Game, Held[]>();
+/** Puts the piece in front of the view model, on the camera, in camera metres: the spot is worked out once from the view model's own box in the
+ *  camera's frame and kept inside the weapon's corner of the view (so an odd box never puts it on the eye), and the piece then follows the view
+ *  model's own motion (its position and turn against where they were). */
+function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: boolean): { hold: THREE.Group; p0: THREE.Vector3; r0: THREE.Euler } {
   g.cam.updateMatrixWorld(true); v.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.cam.matrixWorld).invert(), box = new THREE.Box3(), M4 = new THREE.Matrix4(); let mask = v.layers.mask;
   v.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh || !m.geometry || m.userData.kit || (m.material as THREE.Material)?.depthTest === false) return; mask = m.layers.mask; m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!.clone().applyMatrix4(M4.multiplyMatrices(inv, m.matrixWorld))); });
   if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(.2, -.2, -.5), new THREE.Vector3(.2, .2, .3));
-  const c = box.getCenter(new THREE.Vector3()), at = new THREE.Vector3(c.x, veyl ? box.max.y - (box.max.y - box.min.y) * .2 : c.y, box.min.z + .3 * .8);
-  const ws = v.getWorldScale(new THREE.Vector3()).x || 1; v.add(root); root.position.copy(v.worldToLocal(g.cam.localToWorld(at))); root.scale.setScalar(1 / ws);
-  root.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
+  const c = box.getCenter(new THREE.Vector3()), cl = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  // the pieces are built about 0.3 m ahead of their root: the root sits that far behind the front of the view model
+  const at = new THREE.Vector3(cl(c.x, veyl ? .08 : -.05, .32), cl(veyl ? box.max.y - (box.max.y - box.min.y) * .2 : c.y, -.32, -.08), cl(box.min.z + .24, -.5, -.05));
+  const hold = new THREE.Group(); hold.position.copy(at); hold.add(root); g.cam.add(hold);
+  hold.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
+  hold.userData.at = at.clone(); return { hold, p0: v.position.clone(), r0: v.rotation.clone() };
 }
+/** Hides the pieces of view models not shown this frame (another body, a gun drawn, the command view). Called once a drawn frame. */
+function hidePieces(g: Game) { for (const o of HELDS.get(g) || []) o.hold.visible = g.time - o.seen < .05; }
 function familyPiece(g: Game, v: THREE.Object3D, veyl: boolean, dt: number) {
   const me = g.me!, it = sideItem(g); if (!it) return; const fam = it.family as SideFamily, F = FAMILY_SHOW[fam]; if (!F) return; const key = `${fam}:${it.code}:${it.grade}:${it.maker}`, t = g.time;
   let o = HELD.get(v);
-  if (!o || o.key !== key) { const swapped = !!o; if (o) o.P.root.parent?.remove(o.P.root); const P = F.piece(me.kind, it); placePiece(g, v, P.root, veyl);
-    o = { key, P, drawAt: t, swapAt: swapped ? t : -9, seen: t, rmb: 0, px: me.pos.x, pz: me.pos.z }; HELD.set(v, o); }
+  if (!o || o.key !== key) { const swapped = !!o; if (o) { o.hold.parent?.remove(o.hold); const l = HELDS.get(g); if (l) l.splice(l.indexOf(o), 1); } const P = F.piece(me.kind, it), pl = placePiece(g, v, P.root, veyl);
+    o = { key, P, ...pl, drawAt: t, swapAt: swapped ? t : -9, seen: t, rmb: 0, px: me.pos.x, pz: me.pos.z }; HELD.set(v, o); let l = HELDS.get(g); if (!l) HELDS.set(g, l = []); l.push(o); }
+  // follow the view model's own motion
+  o.hold.position.copy(o.hold.userData.at).add(v.position).sub(o.p0); o.hold.rotation.set(v.rotation.x - o.r0.x, v.rotation.y - o.r0.y, v.rotation.z - o.r0.z); o.hold.visible = true;
   if (t - o.seen > .3) o.drawAt = t;   // drawn again after being put away
   o.seen = t; const s = sideState(g), sty = KINDS[me.kind].style, C = (CHAIN as any)[sty], L = lastOf(g);
   o.rmb += ((g.rmb ? 1 : 0) - o.rmb) * Math.min(1, dt * 10);

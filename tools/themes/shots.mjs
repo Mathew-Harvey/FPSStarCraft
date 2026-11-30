@@ -44,7 +44,8 @@ try {
       yard: { pos: [-15, 1.7, 21], look: [4, 3.2, -1], fov: 68 },
       // the canyon's landmark after: from the far side of the arch, looking into a low sun, so the light comes through it in shafts
       mark: tag === 'after' && m === 0 ? { pos: [mx, 2, mz], look: [mx, 6, mz], fov: 66, sun: 1, dx, dz } : tag === 'after' && m === 2 ? { pos: [mx - dx * 52 + dz * 30, 5, mz - dz * 52 - dx * 30], look: [mx, 7, mz], fov: 62 } : tag === 'after' && m === 1 ? { pos: [mx - dx * 15 - dz * 15, 9, mz - dz * 15 + dx * 15], look: [mx, 1, mz], fov: 60 } : { pos: [mx - dx * 14 + dz * 2.2, 2.0, mz - dz * 14 - dx * 2.2], look: [mx, 8.5, mz], fov: 64 },
-      second: { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
+      // the glass night looks at the ring of pillars with the planet over them, so its reflection lies in the plates in front
+      second: tag === 'after' && m === 2 ? { pos: [mx - .447 * 60 - .894 * 14, 1.7, mz + .894 * 60 - .447 * 14], look: [mx - .894 * 14, 8, mz - .447 * 14], fov: 68 } : { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
       ash: { pos: [-15, 1.7, 21], look: [4, 4.5, -1], fov: 68 },
       spore: { pos: [-15, 1.7, 21], look: [4, 4.5, -1], fov: 68 },
     };

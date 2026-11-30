@@ -231,7 +231,9 @@ vec3 groundAt(vec2 p){
     float ring=abs(fract(d*.9+v.y*3.)-.5); ink=max(ink,(1.-smoothstep(.02,.02+fw*.9,ring*1.1))*smoothstep(.4,1.4,d)*sm*.22*clamp(.03/fw,0.,1.)*step(.45,v.y));
     c=mix(c,vec3(1.,.99,.97),ridge*.9); c=mix(c,uGP[2],(1.-smoothstep(rw,rw+.18+fw,d))*(1.-ridge)*sm*.45);
     ink=max(ink,crack*clamp(.05/fw,0.,1.)*.95);
-    float glz=step(.62,v.y)*smoothstep(rw+.1,rw+.6,d)*sm; c=mix(c,uGP[1],glz*.5); gAdd+=skyIn(vec3(p.x,0.,p.y))*(.12+.55*fresG(vec3(p.x,0.,p.y)))*glz*uSheen; }
+    float glz=step(.62,v.y)*smoothstep(rw+.1,rw+.6,d)*sm; c=mix(c,uGP[1],glz*.5); gAdd+=skyIn(vec3(p.x,0.,p.y))*(.12+.55*fresG(vec3(p.x,0.,p.y)))*glz*uSheen;
+    // by night the glazed plates hold the ringed planet: its disc, mirrored, where the eye's line bounces up toward it
+    { vec3 rv=normalize(vec3(p.x,0.,p.y)-cameraPosition); rv.y=-rv.y; float pk=dot(rv,normalize(vec3(.5,.3,-1.))); gAdd+=vec3(.95,.84,.68)*smoothstep(.983,.99,pk)*glz*clamp((1.-uKey)*2.6,0.,1.)*.55*uSheen; } }
 #endif
 #ifdef G_WET
   // Wet: everything darker and a little shiny, and pools of water in the ruts and the low places that show the sky, ringed by the rain.

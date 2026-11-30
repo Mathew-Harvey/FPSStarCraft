@@ -79,6 +79,8 @@ function singer(g: THREE.Object3D, D: Dice, k: Kit, h: number) {
   for (let i = 0; i < 4; i++) { const a = D(0, 6.28); mk(shard(.3, D(1.4, 2.6), 5, .3), M.glGlassV, [Math.cos(a) * 2.2, .5, Math.sin(a) * 2.2], 0, [Math.cos(a) * .5, 0, Math.sin(a) * .5], g); }
   caustic(g, D, 6, 5.5, 0);
   k.lamp(p, [0, h * .55, 0], 22, CYAN, 1.4);
+  // and low down, so the salt round its foot sits in a pale pool of its light
+  k.lamp(g, [0, 3.2, 0], 13, [.8, .95, 1], 1.3);
 }
 /** A Veyl way stone: a squat four-sided stone with a gold glyph plate on two faces and a shard of glass set in its top. */
 function wayStone(g: THREE.Object3D, D: Dice) {

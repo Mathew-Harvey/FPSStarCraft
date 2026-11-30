@@ -10,6 +10,8 @@ import { KINDS, STYLE, RES, BOLT, SLAM, CHAIN, GLAND, THROW, POUNCE, PULSE } fro
 import { SIDE_SHOW, sideState, sideItem, statsNow, type SideEvent, type Shot } from './drive';
 import { cone, conePx } from '../gunplay';
 import { h as groundH } from '../terrain';
+import { FAMILY_SHOW, kitFrame, isGround, type Phase, type Piece } from './kit3d';
+import type { SideFamily } from './table';
 
 const off = (g: Game) => !!g.evq || g.noRender || typeof window === 'undefined';
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -94,24 +96,38 @@ function mark(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.V
   if (e === 'ventGood') fx.ring(me.pos.x, me.pos.z, 2.5, C_V, .4);
 }
 function onEvent(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.Vector3) {
-  if (off(g)) return; try { lastOf(g)[e] = g.time; if (e === 'use' || e === 'chain') lastOf(g)['step' + Math.round(k)] = g.time; sound(g, e, k); mark(g, e, k, at, to); } catch { /* a fault in show never stops the game */ }
+  if (off(g)) return; try { lastOf(g)[e] = g.time; if (e === 'use' || e === 'chain') lastOf(g)['step' + Math.round(k)] = g.time; sound(g, e, k); mark(g, e, k, at, to); kitEvent(g, e, k, at, to); } catch { /* a fault in show never stops the game */ }
 }
 SIDE_SHOW.ev = onEvent;
+/** The family's own stroke or shot and its own marks (src/sides/kit3d.ts), on the weapon's events. */
+const famShow = (g: Game) => { const it = sideItem(g); return it ? FAMILY_SHOW[it.family as SideFamily] || null : null; };
+function kitEvent(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.Vector3) {
+  const F = famShow(g), me = g.me; if (!F || !me) return; const sty = KINDS[me.kind].style, rel = e === 'true' || e === 'early' || e === 'sour';
+  if (e === 'hit' || e === 'weak') { if (at) F.mark(g, at, true); return; }
+  if (e === 'splash') { if (at && !k) F.mark(g, at, false); return; }
+  if (!at) return;
+  if ((sty === 'beam' && e === 'tick') || (sty === 'bolt' && rel) || (sty === 'pulse' && e === 'use')) { if (!to) return; F.shot(g, at, to, sty === 'bolt' ? (e === 'true' ? 1 : 0) : k); if (isGround(to) && (sty !== 'beam' || Math.random() < .3)) F.mark(g, to, false); }
+  else if (sty === 'slam' && rel) { F.shot(g, at, at, e === 'true' ? 1 : 0); F.mark(g, at, false); }
+  else if ((sty === 'blade' || sty === 'bite' || sty === 'tusk') && (e === 'chain' || e === 'miss')) { F.shot(g, g.cam.position.clone(), at, k - 1); if (e === 'miss') F.mark(g, new THREE.Vector3(at.x, groundH(at.x, at.z), at.z), false); }
+  else if (sty === 'spine' && (e === 'use' || e === 'true')) { const f = new THREE.Vector3(Math.sin(g.yaw), 0, Math.cos(g.yaw)); g.cam.getWorldDirection(f); f.y = 0; F.shot(g, at, at.clone().add(f.normalize()), k); }
+  else if ((sty === 'quill' || sty === 'spit' || sty === 'lob') && (e === 'use' || e === 'true') && sty !== 'quill') F.shot(g, at, at, k);
+}
 
 // ---------------------------------------------------------------- thrown globs and the arc guide
 const GLOB = new WeakMap<Game, { pool: THREE.Mesh[]; guide: THREE.Points | null; pos: Float32Array | null }>();
 const gs = (g: Game) => { let s = GLOB.get(g); if (!s) GLOB.set(g, s = { pool: [], guide: null, pos: null }); return s; };
 let GLOB_GEO: THREE.SphereGeometry | null = null; const GLOB_MAT: Record<string, THREE.MeshBasicMaterial> = {};
 SIDE_SHOW.glob = (g: Game, q: Shot) => {
-  if (off(g) || q.style === 'quill') return; GLOB_GEO ||= new THREE.SphereGeometry(1, 8, 6);
+  if (off(g)) return; const F = famShow(g); if (F?.fly) { const o = F.fly(g, q.p); g.scene.add(o); q.obj = o; return; }
+  if (q.style === 'quill') return; GLOB_GEO ||= new THREE.SphereGeometry(1, 8, 6);
   const mat = GLOB_MAT[q.style] ||= new THREE.MeshBasicMaterial({ color: q.style === 'lob' ? 0x9fd23a : 0xc8ff3c });
   const m = new THREE.Mesh(GLOB_GEO, mat); m.scale.setScalar(q.style === 'lob' ? .22 : .14); m.position.copy(q.p); g.scene.add(m); q.obj = m;
 };
 /** Once a drawn frame: the globs follow their shots, and a braced spitter sees where its next one will land. */
 export function sideFrame(g: Game, dt: number) {
-  if (off(g)) return; const me = g.me, S = gs(g); void dt;
+  if (off(g)) return; const me = g.me, S = gs(g); kitFrame(g, dt);
   const s = me && KINDS[me.kind] ? sideState(g) : null;
-  if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); if (Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); }
+  if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); const st = q.obj.userData.step; if (st) st(q.v, dt); else if (Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); }
   const sty = me && KINDS[me.kind] ? KINDS[me.kind].style : null, show = !!me && me.alive && !g.cmd.on && (sty === 'spit' || sty === 'lob' || sty === 'quill' || sty === 'spine') && g.ads > .3;
   if (!show) { if (S.guide) S.guide.visible = false; return; }
   if (!S.guide) { S.pos = new Float32Array(40 * 3); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(S.pos, 3)); S.guide = new THREE.Points(geo, new THREE.PointsMaterial({ color: C_G, size: .16, sizeAttenuation: true, transparent: true, opacity: .85, depthWrite: false })); S.guide.frustumCulled = false; g.scene.add(S.guide); }
@@ -127,7 +143,7 @@ export function sideFrame(g: Game, dt: number) {
 }
 
 // ---------------------------------------------------------------- the view model
-const GLOW = new WeakMap<THREE.Object3D, { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; at: THREE.Vector3 }>();
+const GLOW = new WeakMap<THREE.Object3D, { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; at: THREE.Vector3; /** The view model's own size against a 0.6 m one: the glow is sized to it. */ k: number }>();
 let GLOW_GEO: THREE.SphereGeometry | null = null;
 /** The view model the kind's view put up this frame. */
 function activeVm(g: Game): THREE.Object3D | null {
@@ -138,11 +154,15 @@ function activeVm(g: Game): THREE.Object3D | null {
 /** The glow on the view model: where its tip is (worked out once from its box) and a small bright ball there. */
 function glowOf(v: THREE.Object3D, veyl: boolean) {
   let o = GLOW.get(v); if (o) return o; GLOW_GEO ||= new THREE.SphereGeometry(1, 12, 8);
-  const box = new THREE.Box3(); v.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(v.matrixWorld).invert();
-  v.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh || !m.geometry) return; m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); box.union(b); });
-  const at = box.isEmpty() ? new THREE.Vector3(0, 0, -.4) : new THREE.Vector3((box.min.x + box.max.x) / 2, veyl ? box.max.y - (box.max.y - box.min.y) * .15 : box.min.y + (box.max.y - box.min.y) * .35, veyl ? box.min.z + (box.max.z - box.min.z) * .1 : box.min.z + (box.max.z - box.min.z) * .55);
+  // On a Gloam view model the sac sits on the right jaw (userData.R) where it does not cover the middle of the view; on a Veyl one, at the tip.
+  const host: THREE.Object3D = !veyl && v.userData?.R ? v.userData.R : v;
+  host.updateMatrixWorld(true); const wb = new THREE.Box3().setFromObject(host, true), ws = host.getWorldScale(new THREE.Vector3()).x || 1;
+  if (wb.isEmpty()) wb.setFromCenterAndSize(host.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(.3, .3, .3).multiplyScalar(ws));
+  const size = wb.getSize(new THREE.Vector3()).length() / ws, wc = wb.getCenter(new THREE.Vector3()), h = wb.max.y - wb.min.y;
+  // the spot in the world (the top of the box, at its middle), then in the host's own frame
+  const at = host.worldToLocal(new THREE.Vector3(wc.x, veyl ? wb.max.y - h * .15 : wb.max.y - h * .2, wc.z));
   const mat = new THREE.MeshBasicMaterial({ color: veyl ? 0x8ff2ff : 0xb8f04a, transparent: true, opacity: .8, depthTest: false, depthWrite: false });
-  const m = new THREE.Mesh(GLOW_GEO, mat); m.renderOrder = 30; m.position.copy(at); m.frustumCulled = false; v.add(m); GLOW.set(v, o = { m, mat, at }); return o;
+  const m = new THREE.Mesh(GLOW_GEO, mat); m.renderOrder = 30; m.position.copy(at); m.frustumCulled = false; m.layers.mask = v.layers.mask; host.add(m); GLOW.set(v, o = { m, mat, at, k: size / .6 }); return o;
 }
 const HOT = new THREE.Color(0xff6a2a), COOL = new THREE.Color(0x8ff2ff), WHITE = new THREE.Color(0xf6fffe), GREEN = new THREE.Color(0xb8f04a), GREY = new THREE.Color(0x6b6b52), TMPC = new THREE.Color();
 const kick = (g: Game, e: string, len: number) => { const t = lastOf(g)[e]; if (t === undefined) return 0; const a = (g.time - t) / len; return a < 0 || a > 1 ? 0 : 1 - a; };
@@ -178,7 +198,38 @@ export function sideView(g: Game, dt: number) {
   } else if (S.pool === 'gland') {
     TMPC.copy(GREY).lerp(GREEN, s.rest > 0 || s.dry ? 0 : s.gland); sc = .015 + .04 * s.gland; a = s.rest > 0 || s.dry ? .4 : .75;
   } else { TMPC.copy(GREEN).lerp(WHITE, s.charge); sc = s.holding ? .01 + .035 * s.charge : .008; a = s.holding ? .8 : .35; }
-  o.mat.color.copy(TMPC); o.mat.opacity = a; o.m.scale.setScalar(sc * (1 + .08 * Math.sin(g.time * 9))); o.m.visible = true;
+  o.mat.color.copy(TMPC); o.mat.opacity = a; o.m.scale.setScalar(sc * o.k * (veyl ? 1 : .6) * (1 + .08 * Math.sin(g.time * 9))); o.m.visible = true;
+  familyPiece(g, v, veyl, dt);
+}
+
+// ---------------------------------------------------------------- the family's own piece on the view model (src/sides/kit3d.ts)
+interface Held { key: string; P: Piece; drawAt: number; swapAt: number; seen: number; rmb: number; px: number; pz: number }
+const HELD = new WeakMap<THREE.Object3D, Held>();
+/** Puts the piece at the front of the view model: worked out from the view model's own box in the camera's frame, sized in camera metres. */
+function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: boolean) {
+  g.cam.updateMatrixWorld(true); v.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.cam.matrixWorld).invert(), box = new THREE.Box3(), M4 = new THREE.Matrix4(); let mask = v.layers.mask;
+  v.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh || !m.geometry || m.userData.kit || (m.material as THREE.Material)?.depthTest === false) return; mask = m.layers.mask; m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!.clone().applyMatrix4(M4.multiplyMatrices(inv, m.matrixWorld))); });
+  if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(.2, -.2, -.5), new THREE.Vector3(.2, .2, .3));
+  const c = box.getCenter(new THREE.Vector3()), at = new THREE.Vector3(c.x, veyl ? box.max.y - (box.max.y - box.min.y) * .2 : c.y, box.min.z + .3 * .8);
+  const ws = v.getWorldScale(new THREE.Vector3()).x || 1; v.add(root); root.position.copy(v.worldToLocal(g.cam.localToWorld(at))); root.scale.setScalar(1 / ws);
+  root.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
+}
+function familyPiece(g: Game, v: THREE.Object3D, veyl: boolean, dt: number) {
+  const me = g.me!, it = sideItem(g); if (!it) return; const fam = it.family as SideFamily, F = FAMILY_SHOW[fam]; if (!F) return; const key = `${fam}:${it.code}:${it.grade}:${it.maker}`, t = g.time;
+  let o = HELD.get(v);
+  if (!o || o.key !== key) { const swapped = !!o; if (o) o.P.root.parent?.remove(o.P.root); const P = F.piece(me.kind, it); placePiece(g, v, P.root, veyl);
+    o = { key, P, drawAt: t, swapAt: swapped ? t : -9, seen: t, rmb: 0, px: me.pos.x, pz: me.pos.z }; HELD.set(v, o); }
+  if (t - o.seen > .3) o.drawAt = t;   // drawn again after being put away
+  o.seen = t; const s = sideState(g), sty = KINDS[me.kind].style, C = (CHAIN as any)[sty], L = lastOf(g);
+  o.rmb += ((g.rmb ? 1 : 0) - o.rmb) * Math.min(1, dt * 10);
+  const mv = Math.hypot(me.pos.x - o.px, me.pos.z - o.pz) / Math.max(dt, 1e-3); o.px = me.pos.x; o.pz = me.pos.z;
+  let step = s.wind >= 0 ? s.windStep : 0, best = -1; for (let i = 0; i < 3; i++) { const x = L['step' + i]; if (s.wind < 0 && x !== undefined && x > best) { best = x; step = i; } }
+  const rel = Math.max(kick(g, 'true', .25), kick(g, 'early', .2), kick(g, 'sour', .25), kick(g, 'use', .2), kick(g, 'chain', .25), kick(g, 'tick', .12), kick(g, 'land', .3));
+  const A: Phase = { t, dt, draw: Math.min(1, (t - o.drawAt) / .45), swap: Math.max(0, 1 - (t - o.swapAt) / .45), wind: C && s.wind >= 0 ? 1 - s.wind / C.wind : 0, rel,
+    rec: Math.max(0, Math.max(kick(g, 'true', .6), kick(g, 'use', .5), kick(g, 'chain', .6)) - rel), rmb: o.rmb, vent: s.vent >= 0 ? Math.min(1, s.vent / (it.vent || 1)) : -1,
+    rest: s.rest > 0 || s.dry ? 1 : 0, good: Math.max(kick(g, 'true', .35), kick(g, 'ventGood', .5), kick(g, 'weak', .3)), miss: Math.max(kick(g, 'sour', .4), kick(g, 'ventBad', .5), kick(g, 'miss', .3), kick(g, 'rush', .3), kick(g, 'early', .3), kick(g, 'over', .6)),
+    heat: Math.min(1, s.heat), gland: s.gland, charge: s.charge, step, moving: mv > 1 ? 1 : 0 };
+  F.anim(o.P, A);
 }
 
 // ---------------------------------------------------------------- the crosshair

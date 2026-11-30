@@ -16,6 +16,8 @@ import { AIM } from '../src/gunplay';
 import { KINDS, STYLE, SIDE_KINDS, LINESMAN_DPS, BOLT, SLAM, CHAIN, GLAND, RES, THROW, moveOf, MOVED, hitOf, type Style } from '../src/sides/table';
 import { sideState, statsNow } from '../src/sides/drive';
 import { sideCross, SIDE_SOUNDS } from '../src/sides/show';
+import { FAMILY_SHOW } from '../src/sides/kit3d';
+import { familyModel } from '../src/loot/show';
 import { sideMoves } from '../src/sides/arms';
 import { ARMS, checkClaim, gunMoves, dropped } from '../src/net-arms';
 import { SIDE_FAMILIES, HOLDERS, STOCK, FAMILY_SIDE, itemCode, makeItem, describe, type TuneItem } from '../src/loot/items';
@@ -46,6 +48,23 @@ check(STYLES.every(s => STYLE[s].weak >= 1.5 && STYLE[s].weak <= 2.6), `every at
 check(new Set(STYLES.map(s => STYLE[s].weak + ':' + (STYLE[s].weakHi || 0))).size >= 6, 'the weak points differ by attack family');
 // every kind's ARMS row bounds its top hit
 { const low: string[] = []; for (const k in KINDS) { const top = sideMoves(k)[0]; if (!(top.hit >= hitOf(k) * STYLE[KINDS[k].style].top * STYLE[KINDS[k].style].weak)) low.push(k); } check(!low.length, `every kind's server row allows its best stock hit${low.length ? ' (too low: ' + low.join(', ') + ')' : ''}`); }
+// every item family has its own piece, animation, shot, mark (and, for thrown families, the thing in flight), and its own ground model
+{ const fams = [...SIDE_FAMILIES[1], ...SIDE_FAMILIES[2]], parts = ['piece', 'anim', 'shot', 'mark'] as const;
+  const missing = fams.filter(f => !FAMILY_SHOW[f] || parts.some(k => typeof FAMILY_SHOW[f][k] !== 'function'));
+  check(!missing.length && fams.length === 10, `all ten families have a view model piece, an animation set, a shot or stroke and a mark (${missing.length ? 'missing: ' + missing.join(', ') : fams.join(', ')})`);
+  for (const k of [...parts, 'fly'] as const) { const fns = fams.map(f => FAMILY_SHOW[f]?.[k]).filter(Boolean); check(new Set(fns).size === fns.length, `no two families share their ${k} function (${fns.length} of them)`); }
+  check(['quill', 'gland', 'sac'].every(f => typeof FAMILY_SHOW[f as 'quill'].fly === 'function'), 'the thrown families (Quill, Gland, Sac) each have their own thing in flight');
+  // the pieces really differ: the shapes each builds for one body and one item
+  const sig = (o: THREE.Object3D) => { const a: string[] = []; o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) a.push(`${m.geometry.type}${JSON.stringify((m.geometry as any).parameters)}@${m.position.toArray().map(x => x.toFixed(2))}`); }); return a.sort().join('|'); };
+  const holder = (f: string) => Object.keys(KINDS).find(k => KINDS[k].family === f)!;
+  const ps = fams.map(f => sig(FAMILY_SHOW[f].piece(holder(f), makeItem(itemCode({ family: f, grade: 'fitted', seed: 3 })) as TuneItem).root));
+  check(new Set(ps).size === 10, 'the ten view model pieces are ten different shapes');
+  // three makers: the same family from each maker looks different
+  const byMaker = fams.filter(f => { const seen = new Set<string>(); for (let seed = 1; seed < 60 && seen.size < 3; seed++) { const it = makeItem(itemCode({ family: f, grade: 'fitted', seed })) as TuneItem; seen.add(it.maker + '=' + sig(FAMILY_SHOW[f].piece(holder(f), it).root)); } return new Set([...seen].map(x => x.split('=')[1])).size >= 3; });
+  check(byMaker.length === 10, `every family's piece changes with its maker (three looks each: ${byMaker.length} of 10)`);
+  const ds = fams.map(f => sig(familyModel(f)));
+  check(new Set(ds).size === 10, 'the ten ground models are ten different shapes');
+}
 
 // ---------------------------------------------------------------- the harness
 const match = (home: number, out: number) => {

@@ -12,14 +12,17 @@ import { multi, MATCH, isFriend, type TeamPlan } from './core/sides';
 import { usePlan } from './mapcode';
 import { reseed } from './gfx';
 import { Wire, serverCmd, serverMove } from './netgame';
+import { lootBring, setRackHook, type GunRule, type Brought } from './loot/play';
+import { RACK } from './loot/rack';
 
 export const TICK = 1 / 30;
 /** Replay file format version. Bump it when the file layout changes. */
 export const REPLAY_V = 1;
 
 /** One player in the match. `team` -1 is an observer, who sees both sides and cannot act. */
-export interface Seat { id: number; name: string; team: number; unit: Unit | null; inbox: any[] }
-export interface Setup { map: number; /** A made map's code (src/mapcode.ts), or '' for the map as it comes. */ plan?: string; diff: number; /** Who holds each end (see setSidesCode). */ out: number; /** A team game or free-for-all (see setTeamGame); unset for a one-on-one. */ mt?: TeamPlan | null; seed: number; /** The clock at the start (Date.now), which sets the weather. */ clock: number; /** Custom-game rules, if the host changed any (see Rules). */ rules?: Rules | null }
+export interface Seat { id: number; name: string; team: number; unit: Unit | null; inbox: any[]; /** Racked guns this player brings in (bring two, src/loot/play.ts): set by the server from the rack it keeps, and recorded in the replay. */ bring?: Brought[] }
+export interface Setup { map: number; /** A made map's code (src/mapcode.ts), or '' for the map as it comes. */ plan?: string; diff: number; /** Who holds each end (see setSidesCode). */ out: number; /** A team game or free-for-all (see setTeamGame); unset for a one-on-one. */ mt?: TeamPlan | null; seed: number; /** The clock at the start (Date.now), which sets the weather. */ clock: number; /** Custom-game rules, if the host changed any (see Rules). */ rules?: Rules | null;
+  /** What racked guns may do (src/loot/play.ts GunRule): 'ranked', 'off' (a versus lobby with Brought guns off) or 'bring'. Unset is 'bring'. */ guns?: GunRule }
 /** Custom-game rules a host can set in the lobby: the ore and Flux each side starts with, and how fast the match runs (1 is normal). */
 export interface Rules { ore: number; flux: number; speed: number }
 export const SPEEDS = [.5, .75, 1, 1.25, 1.5, 2];
@@ -35,8 +38,8 @@ export function cleanRules(o: any, was: Rules | null = null): Rules | null {
 /** A recorded match: the setup, who was in it, and every input in tick order. */
 export interface Replay {
   v: number; /** The server build the match ran on, so an old file is not played on new rules without a warning. */ build: string; at: string;
-  setup: Setup; seats: { id: number; name: string; team: number }[];
-  /** ['j', tick, id, name, team] a late join, ['l', tick, id] a leave, ['i', tick, id, me, cmds] a player's input as the server ran it, ['h', tick, hash] a check. */
+  setup: Setup; seats: { id: number; name: string; team: number; bring?: Brought[] }[];
+  /** ['j', tick, id, name, team, bring] a late join (bring: the racked guns they brought, or none), ['l', tick, id] a leave, ['i', tick, id, me, cmds] a player's input as the server ran it, ['h', tick, hash] a check. */
   log: any[][];
   end?: { tick: number; hash: string; won: boolean | null; time: number; why: 'over' | 'left' | 'stopped' };
 }
@@ -59,8 +62,13 @@ export function worldHash(g: Game) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** The rack the match server keeps for a player (src/loot/save.ts RackSave on a FileStore), as a match sees it. Left unset in a playback:
+ *  there, the codes a rack command needs are already in the recording. */
+export interface Racks { list(seat: Seat): { id: string; code: number }[] | null; changed(seat: Seat, op: 'put' | 'take' | 'scrap', code: number, id: string): void }
 export class Match {
   g!: Game; wire!: Wire; tick = 0; seats: Seat[] = []; rec: Replay;
+  /** The server's racks (see Racks), or null. */
+  racks: Racks | null = null;
   /** Sides of players who dropped out, by name, so a player who reconnects comes back on the same side. */
   gone: Record<string, number> = {};
   private rnd: () => number; private nextId = 1; private hp0: number[] = [];
@@ -70,7 +78,7 @@ export class Match {
   constructor(public setup: Setup, seats: Seat[], public say: Say, build = 'dev', private recording = true) {
     warm(setup);
     this.rnd = seeded(setup.seed);
-    this.rec = { v: REPLAY_V, build, at: new Date(setup.clock).toISOString(), setup: { ...setup }, seats: seats.filter(s => s.team >= 0).map(s => ({ id: s.id, name: s.name, team: s.team })), log: [] };
+    this.rec = { v: REPLAY_V, build, at: new Date(setup.clock).toISOString(), setup: { ...setup }, seats: seats.filter(s => s.team >= 0).map(s => ({ id: s.id, name: s.name, team: s.team, ...(s.bring?.length ? { bring: s.bring.map(b => ({ id: b.id, code: b.code })) } : {}) })), log: [] };
     this.run(() => {
       const L = setup, players = seats.filter(s => s.team >= 0), now = Date.now; Date.now = () => L.clock;
       let g: Game; try { g = new GAME.Game(noPipe(), noHud, DIFFS[L.diff], L.map, null, null, players.some(p => p.team !== SIDE.home) || L.out === 2 || multi()); } finally { Date.now = now; }
@@ -79,10 +87,12 @@ export class Match {
       this.rnd = seeded(L.seed ^ 0x5eed); Math.random = this.rnd;
       this.g = g; g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; g.lootSeed = (L.seed >>> 0) || 1;   // the drops hash from it (src/loot/play.ts)
       if (L.rules) for (let t = 0; t < g.purse.length; t++) { g.purse[t] = L.rules.ore; g.fluxPurse[t] = L.rules.flux; } this.wire = new Wire(g); this.hp0 = g.props.map(q => q.hp);
+      g.lootRule = L.guns || 'bring'; setRackHook(g, (pid, op, code, id) => { const s = this.seats.find(x => x.id === pid); if (s && this.recording) this.racks?.changed(s, op, code, id); });
       this.seats = seats; const names: Record<number, string> = {};
       for (const p of players) { names[p.id] = p.name; g.score[p.id] = [0, 0, 0]; g.teams[p.id] = p.team; } g.names = names; this.crew();
       const riggers = g.own(FACTION[SIDE.home].worker, SIDE.home); let ri = 0;
       for (const p of players) { p.inbox = []; p.unit = null; const u = p.team !== SIDE.home ? g.freshBody(p.team) : riggers[ri++ % riggers.length]; if (u) this.pilot(p, u); }
+      for (const p of players) if (p.bring?.length) lootBring(g, p.id, p.bring);   // bring two: they come in when the side's first barracks stands
       this.greet(players);
     }, true);
     for (const s of this.seats) this.say(s, this.beginMsg(s));
@@ -98,7 +108,7 @@ export class Match {
   }
   get players() { return this.seats.filter(s => s.team >= 0); }
   private crew() { const g = this.g, P = this.players; g.coop = Math.max(1, P.filter(p => p.team === SIDE.home).length); g.human = g.human.map((_, t) => P.some(p => p.team === t)); }
-  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1 }; }
+  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', guns: L.guns || 'bring', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1 }; }
 
   /** Hands a body back to the AI. */
   release(p: Seat) {
@@ -136,7 +146,8 @@ export class Match {
       const g = this.g, H = SIDE.home;
       if (p.team !== H && p.team !== SIDE.out && !MATCH.teams.includes(p.team)) p.team = H;
       if (p.team !== H && !g.eco) p.team = H;   // a Chorus that breeds for free has no seats for players
-      if (this.recording) this.rec.log.push(['j', this.tick, p.id, p.name, p.team]);
+      if (this.recording) this.rec.log.push(p.bring?.length ? ['j', this.tick, p.id, p.name, p.team, p.bring.map(b => ({ id: b.id, code: b.code }))] : ['j', this.tick, p.id, p.name, p.team]);
+      if (p.bring?.length) lootBring(g, p.id, p.bring);
       g.names[p.id] = p.name; g.teams[p.id] = p.team; if (!g.score[p.id]) g.score[p.id] = [0, 0, 0]; this.crew();
       const u = p.team !== H ? g.freshBody(p.team) : g.own(FACTION[H].worker, H).find(x => !x.pilot) || g.soldiers().find(x => !x.pilot) || g.spawn(FACTION[H].worker, H, ...g.hqSpot(H)); if (u) this.pilot(p, u);
       g.evq!.push(['nm', g.names, g.teams]); g.feed('Signal', `${p.name} clocked in late. Docked accordingly.`, 'in');
@@ -162,6 +173,7 @@ export class Match {
       for (const p of this.players) {
         if (p.unit && !p.unit.alive) p.unit = null;
         for (const m of p.inbox) {
+          if (this.recording) this.fill(p, m);
           if (this.recording && (m.me || (Array.isArray(m.c) && m.c.length))) this.rec.log.push(['i', this.tick, p.id, m.me ?? null, Array.isArray(m.c) ? m.c.slice(0, 60) : []]);
           this.input(p, m);
         }
@@ -176,6 +188,15 @@ export class Match {
       }
     });
     return g.phase === 'over';
+  }
+  /** The rack commands in a player's message, filled in from the rack the server keeps before they are recorded and run: a take or a scrap
+   *  gets the gun's code (0 when it is not on that player's rack, whatever the browser sent), a put gets whether the rack has room. A playback
+   *  reads them back as they were, so it plays the same with no rack at all. */
+  private fill(p: Seat, m: any) {
+    if (!Array.isArray(m.c)) return; const list = () => this.racks?.list(p) ?? null;
+    for (let i = 0; i < m.c.length && i < 60; i++) { const c = m.c[i]; if (!Array.isArray(c)) continue;
+      if (c[0] === 'lt' || c[0] === 'ls') { const id = typeof c[1] === 'string' ? c[1].slice(0, RACK.idMax) : ''; m.c[i] = [c[0], id, list()?.find(x => x.id === id)?.code ?? 0]; }
+      else if (c[0] === 'lk') { const l = list(); m.c[i] = ['lk', typeof c[1] === 'number' ? c[1] : 0, !this.racks || (l && l.length < RACK.cap) ? 1 : 0]; } }
   }
   /** What one message from a player does. */
   private input(p: Seat, m: any) {
@@ -207,7 +228,7 @@ export class Playback {
   }
   /** Feeds in every entry up to this tick: joins, leaves and inputs the server took before running the tick, and checks the world where the server did. */
   feed() { const m = this.m, log = this.rec.log; for (; this.i < log.length && log[this.i][1] <= m.tick; this.i++) { const e = log[this.i], s = e[0] === 'l' || e[0] === 'i' ? m.seats.find(x => x.id === e[2]) : null;
-    if (e[0] === 'j') m.join(seatOf({ id: e[2], name: e[3], team: e[4] }));
+    if (e[0] === 'j') m.join(seatOf({ id: e[2], name: e[3], team: e[4], bring: Array.isArray(e[5]) ? e[5] : undefined }));
     else if (e[0] === 'l') { if (s) m.leave(s); }
     else if (e[0] === 'i') { if (s) s.inbox.push({ t: 'in', me: e[3], c: e[4] }); }
     else if (e[0] === 'h' && e[1] === m.tick && this.drift < 0 && worldHash(m.g) !== e[2]) this.drift = m.tick;
@@ -216,7 +237,7 @@ export class Playback {
   step() { if (this.m.tick >= this.last) return true; this.feed(); this.m.step(); if (this.m.tick >= this.last) { this.feed(); return true; } return false; }
   get done() { return this.m.tick >= this.last; }
 }
-const seatOf = (s: { id: number; name: string; team: number }): Seat => ({ id: s.id, name: s.name, team: s.team, unit: null, inbox: [] });
+const seatOf = (s: { id: number; name: string; team: number; bring?: Brought[] }): Seat => ({ id: s.id, name: s.name, team: s.team, unit: null, inbox: [], ...(s.bring ? { bring: s.bring } : {}) });
 /** Plays a whole replay with nobody connected. Returns the match, the first tick whose world check did not match (-1 if none), and the end fingerprint. */
 export function playBack(rec: Replay) { const p = new Playback(rec); while (!p.step()) { /* next tick */ } return { match: p.m, drift: p.drift, hash: worldHash(p.m.g) }; }
 

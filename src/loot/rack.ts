@@ -10,14 +10,21 @@ export interface RackItem { code: number; id: string; at: number; from?: string;
 /** Running counts. racked = guns ever racked; gold = One-offs ever racked; prize = Prize or better ever racked; weakKills and kills = kills by
  *  the player's own hands (weak point kills and all kills); matches, wins; bringWins = wins with two brought guns; lost = brought guns lost
  *  in a match; scrapped = guns scrapped; bestGrade = the highest grade ever racked (0 Issue to 4 One-off, -1 none); peak = most guns on the
- *  rack at once. */
-export interface Counts { racked: number; gold: number; prize: number; weakKills: number; kills: number; matches: number; wins: number; bringWins: number; lost: number; scrapped: number; bestGrade: number; peak: number; }
-export const COUNT_KEYS: (keyof Counts)[] = ['racked', 'gold', 'prize', 'weakKills', 'kills', 'matches', 'wins', 'bringWins', 'lost', 'scrapped', 'bestGrade', 'peak'];
+ *  rack at once. foundIssue to foundOneoff = guns picked up off the ground in matches, by grade (added in format 1 after the first saves:
+ *  see FOUND_KEYS). */
+export interface Counts { racked: number; gold: number; prize: number; weakKills: number; kills: number; matches: number; wins: number; bringWins: number; lost: number; scrapped: number; bestGrade: number; peak: number;
+  foundIssue: number; foundTuned: number; foundFitted: number; foundPrize: number; foundOneoff: number; }
+/** The counts every save has had since the first one; the checksum always covers these. */
+export const BASE_KEYS: (keyof Counts)[] = ['racked', 'gold', 'prize', 'weakKills', 'kills', 'matches', 'wins', 'bringWins', 'lost', 'scrapped', 'bestGrade', 'peak'];
+/** Guns found by grade (Issue to One-off), in GRADES order. Added later: the checksum covers them only once one is above zero, so a save
+ *  written before they existed still reads as good. */
+export const FOUND_KEYS: (keyof Counts)[] = ['foundIssue', 'foundTuned', 'foundFitted', 'foundPrize', 'foundOneoff'];
+export const COUNT_KEYS: (keyof Counts)[] = [...BASE_KEYS, ...FOUND_KEYS];
 /** t = time of the last change (ms since 1970), used to tell which of two copies is newer. ach = achievement ids already fired.
  *  sum = checksum over everything else (see checksum). */
 export interface Rack { v: number; t: number; items: RackItem[]; bring: string[]; counts: Counts; ach: string[]; sum: string; }
 
-export const zeroCounts = (): Counts => ({ racked: 0, gold: 0, prize: 0, weakKills: 0, kills: 0, matches: 0, wins: 0, bringWins: 0, lost: 0, scrapped: 0, bestGrade: -1, peak: 0 });
+export const zeroCounts = (): Counts => ({ racked: 0, gold: 0, prize: 0, weakKills: 0, kills: 0, matches: 0, wins: 0, bringWins: 0, lost: 0, scrapped: 0, bestGrade: -1, peak: 0, foundIssue: 0, foundTuned: 0, foundFitted: 0, foundPrize: 0, foundOneoff: 0 });
 export const emptyRack = (t = 0): Rack => seal({ v: RACK.v, t, items: [], bring: [], counts: zeroCounts(), ach: [], sum: '' });
 /** The grade index (0 Issue to 4 One-off) of a code. */
 export const gradeOf = (code: number) => GRADES.findIndex(g => g.id === codeParts(code).grade);
@@ -27,7 +34,8 @@ export const gradeOf = (code: number) => GRADES.findIndex(g => g.id === codePart
 /** A checksum over the rack's content (FNV-1a over a fixed-order text of every field but sum). It catches a save that was cut short or
  *  damaged on disk. It does not stop cheating: anyone can edit the file and work out the new sum. Ranked play must not trust a rack for that. */
 export function checksum(r: Omit<Rack, 'sum'> | Rack): string {
-  const text = JSON.stringify([r.v, r.t, r.items.map(i => [i.code, i.id, i.at, i.from ?? '']), r.bring, COUNT_KEYS.map(k => r.counts[k]), r.ach]);
+  const found = FOUND_KEYS.map(k => r.counts[k] || 0), base: unknown[] = [r.v, r.t, r.items.map(i => [i.code, i.id, i.at, i.from ?? '']), r.bring, BASE_KEYS.map(k => r.counts[k]), r.ach];
+  const text = JSON.stringify(found.some(n => n > 0) ? [...base, found] : base);
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');

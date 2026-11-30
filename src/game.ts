@@ -510,6 +510,8 @@ export class Game {
   loot: LootState | null = null;
   /** The seed the drops are hashed from (the match's own seed online; set by whoever starts the match). */
   lootSeed = 0;
+  /** What racked guns may do in this match (src/loot/play.ts GunRule): 'bring' offline and in co-op, set by the match for online versus and ranked. */
+  lootRule: import('./loot/play').GunRule = 'bring';
   /** How far sustained fire has opened the crosshair, 0 to 1. The first shot after a pause is the accurate one. */
   bloom = 0;
   /** Damage a Breacher has soaked on the shield, 0 to 1. It comes back out with the next blast. */
@@ -528,7 +530,7 @@ export class Game {
     u.ring.visible = false; if (u.rig.flash) u.rig.flash.visible = false; this.bodyLayer(u, false);
     R(-1, 1); R(-1, 1);   // two draws the old fall used: kept so the match's seeded random numbers run exactly as before
     this.fx.kill(u, from);
-    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); sfx.kill(weak); this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
+    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); sfx.kill(weak); this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
     if (away) { const kk = from ? from.kind : 'other'; this.stats.lostToV[kk] = (this.stats.lostToV[kk] || 0) + 1; }
     if (away) { this.stats.kills++; if (unitRule(u.kind).downed?.(this, u, v)) { /* the kind said its own line */ } else if (from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); if (this.eco && u !== this.me && isFighter(u) && Math.random() < .3) this.dir.bark(u, 'down'); }
     else { this.stats.lost++; { const kk = from ? from.kind : 'other'; this.stats.lostTo[kk] = (this.stats.lostTo[kk] || 0) + 1; } if (u !== this.me && isFighter(u) && Math.random() < .35) this.dir.bark(u, 'down'); if (this.eco && from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); }

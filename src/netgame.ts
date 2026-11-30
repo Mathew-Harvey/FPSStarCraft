@@ -13,7 +13,7 @@ import { seenBy } from './core/sight';
 import { multi, MATCH } from './core/sides';
 import { SideView, LINGER } from './net-fog';
 import { checkClaim, gunMoves, dropped } from './net-arms';
-import { lootSnap, lootApply, lootCmd, claimGun, lootLeech } from './loot/play';
+import { lootSnap, lootApply, lootCmd, claimGun, lootLeech, lootDropped, LOOT } from './loot/play';
 import type { Side } from './director';
 import { V3, M, R, tracerMat } from './gfx';
 import { sfx, babble } from './audio';
@@ -153,8 +153,10 @@ export function serverCmd(g: Game, pid: number, unit: Unit | null, c: any[]) {
     const code = num(4) >>> 0; if (code && !claimGun(g, unit, code)) { dropped['not their gun'] = (dropped['not their gun'] || 0) + 1; return; }
     const amt = checkClaim(g, unit, t, Math.min(450, num(2)), code ? gunMoves(unit.kind, code) : undefined); if (amt > 0) { g.damage(t, amt, unit, !!c[3]); if (code) lootLeech(g, unit, amt, code); }
   }
-  // Guns from kills (src/loot/play.ts): take a drop, draw a slot, hand a gun to the rack. Each is checked there.
-  else if (k === 'lp' || k === 'lw' || k === 'lk') lootCmd(g, pid, unit, c);
+  // Guns from kills (src/loot/play.ts): take a drop, draw a slot; and the rack at the barracks: put a gun on it, take one down, scrap one. Each is
+  // checked there. The rack commands are capped per body like the other allowances (LOOT.rackCmd), so a doctored client cannot hammer the rack.
+  else if (k === 'lp' || k === 'lw') lootCmd(g, pid, unit, c);
+  else if (k === 'lk' || k === 'lt' || k === 'ls') { if (!unit || allow(g, unit, 'rk', 1, LOOT.rackCmd.cap, LOOT.rackCmd.perSec) < 1) { lootDropped[k + ' too fast'] = (lootDropped[k + ' too fast'] || 0) + 1; return; } lootCmd(g, pid, unit, c); }
   // Abilities (src/core/ability.ts). Every check reads the ability's own definition (energy, cooldown, range, what it may be aimed at),
   // so a new ability is covered the day it is defined. On top of those: the body is the player's own (or an undriven one of their side),
   // and a body-aimed ability needs a target this side can see. A refusal is counted (dropped['ab ...']) and the player is told why.

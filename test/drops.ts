@@ -237,7 +237,7 @@ const near = (a: number, b: number, tol = .02) => Math.abs(a - b) <= tol * Math.
     place(3); frames(g, 2); g.pitch = .5;
     const L = lootOf(g), c = carryOf(L, OFFLINE_PID), rack = L.rack = memoryRack(), a = find('rifle', 'prize'), b = find('pistol', 'tuned');
     c.slots = [a.code, b.code]; c.ammo = [24, 10, 10];
-    frame(g, ['KeyL']); check(L.rackOpen, 'L at the barracks opens the rack');
+    frame(g, ['Digit4']); check(L.rackOpen, '4 (the rack key) at the barracks opens the rack');
     L.rackSel = 0; frame(g, ['KeyE']); check(rack.list().length === 1 && rack.list()[0].code === a.code && c.slots[0] === 0, 'E on a carried gun puts it on the rack');
     L.rackSel = 2; frame(g, ['KeyE']); check(rack.list().length === 0 && c.slots[0] === a.code, 'E on a racked gun takes it down into a free slot');
     L.rackSel = 0; frame(g, ['KeyE']); L.rackSel = 1; frame(g, ['KeyE']); check(rack.list().length === 2, 'both carried guns racked');

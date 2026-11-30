@@ -66,18 +66,24 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .cross::before,.cross::after{content:"";position:absolute;background:#fff;border:2px solid var(--ink)}
 .cross::before{left:calc(-1 * (var(--g) + var(--l)));top:-3px;width:calc(2 * (var(--g) + var(--l)));height:6px;clip-path:polygon(0 0,var(--l) 0,var(--l) 100%,calc(100% - var(--l)) 100%,calc(100% - var(--l)) 0,100% 0,100% 100%,0 100%)}
 .cross::after{left:-3px;top:calc(-1 * (var(--g) + var(--l)));width:6px;height:calc(2 * (var(--g) + var(--l)));clip-path:polygon(0 0,100% 0,100% var(--l),0 var(--l),0 calc(100% - var(--l)),100% calc(100% - var(--l)),100% 100%,0 100%)}
-.hitm{left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;opacity:0;background:
-  linear-gradient(45deg,transparent 46%,var(--paper) 46% 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,var(--paper) 46% 54%,transparent 54%);
-  -webkit-mask:radial-gradient(circle,transparent 9px,#000 10px);mask:radial-gradient(circle,transparent 9px,#000 10px)}
-.hitm.crit{filter:drop-shadow(0 0 0 var(--red)) hue-rotate(0);background:
-  linear-gradient(45deg,transparent 44%,var(--red) 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--red) 44% 56%,transparent 56%)}
-/* The mark snaps in big and settles, so a hit is felt as well as seen. A kill is larger, red, and opens outward. */
-.hitm.a{animation:hitA .15s cubic-bezier(.2,.9,.3,1)}.hitm.b{animation:hitB .15s cubic-bezier(.2,.9,.3,1)}
-.hitm.kill{width:64px;height:64px;margin:-32px 0 0 -32px;background:
-  linear-gradient(45deg,transparent 43%,var(--red) 43% 57%,transparent 57%),linear-gradient(-45deg,transparent 43%,var(--red) 43% 57%,transparent 57%);
-  -webkit-mask:radial-gradient(circle,transparent 12px,#000 13px);mask:radial-gradient(circle,transparent 12px,#000 13px)}
-.hitm.kill.a{animation:killA .3s cubic-bezier(.2,.9,.3,1)}.hitm.kill.b{animation:killB .3s cubic-bezier(.2,.9,.3,1)}
-@keyframes hitA{0%{transform:scale(1.7) rotate(8deg)}100%{transform:none}}@keyframes hitB{0%{transform:scale(1.7) rotate(-8deg)}100%{transform:none}}
+/* The hit mark: four short inked ticks round the crosshair (never over its middle). A weak-point hit adds a red ring; a kill is wider, red, and holds. */
+.hitm{left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;opacity:0}
+.hitm::before,.hitm::after{content:"";position:absolute;inset:0}
+.hitm::before{background:linear-gradient(45deg,transparent 45%,var(--paper) 45% 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,var(--paper) 45% 55%,transparent 55%);
+  -webkit-mask:radial-gradient(circle,transparent 10px,#000 10.5px,#000 21px,transparent 21.5px);mask:radial-gradient(circle,transparent 10px,#000 10.5px,#000 21px,transparent 21.5px);
+  filter:drop-shadow(1.5px 0 0 var(--ink)) drop-shadow(-1.5px 0 0 var(--ink)) drop-shadow(0 1.5px 0 var(--ink)) drop-shadow(0 -1.5px 0 var(--ink))}
+.hitm.crit::after{inset:5px;border-radius:50%;border:3px solid var(--red);box-shadow:0 0 0 2px var(--ink),inset 0 0 0 2px var(--ink)}
+.hitm.a{animation:hitA .12s cubic-bezier(.2,.9,.3,1)}.hitm.b{animation:hitB .12s cubic-bezier(.2,.9,.3,1)}
+.hitm.kill{width:70px;height:70px;margin:-35px 0 0 -35px}
+.hitm.kill::before{background:linear-gradient(45deg,transparent 43%,var(--red) 43% 57%,transparent 57%),linear-gradient(-45deg,transparent 43%,var(--red) 43% 57%,transparent 57%);
+  -webkit-mask:radial-gradient(circle,transparent 13px,#000 13.5px,#000 33px,transparent 33.5px);mask:radial-gradient(circle,transparent 13px,#000 13.5px,#000 33px,transparent 33.5px)}
+.hitm.kill.crit::after{inset:9px;border-color:var(--yel)}
+.hitm.kill.a{animation:killA .35s cubic-bezier(.2,.9,.3,1) both}.hitm.kill.b{animation:killB .35s cubic-bezier(.2,.9,.3,1) both}
+/* The kill line: who went down, whether it was the weak point, and how far, under the crosshair and clear of it. */
+.killline{left:50%;top:calc(50% + 58px);transform:translateX(-50%);font-family:var(--comic);font-size:21px;color:var(--paper);white-space:nowrap;letter-spacing:.06em;animation:killline 1.5s ease-out both;-webkit-text-stroke:.22em var(--ink)}
+.killline b{color:var(--paper)} .killline i{font-style:normal;color:var(--red);margin-left:.6em} .killline span{color:var(--yel);margin-left:.6em}
+@keyframes killline{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(1.25)}12%{opacity:1;transform:translateX(-50%) scale(1)}75%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-6px)}}
+@keyframes hitA{0%{transform:scale(1.35) rotate(5deg)}100%{transform:none}}@keyframes hitB{0%{transform:scale(1.35) rotate(-5deg)}100%{transform:none}}
 @keyframes killA{0%{transform:scale(.6)}35%{transform:scale(1.45) rotate(10deg)}100%{transform:scale(1.15)}}@keyframes killB{0%{transform:scale(.6)}35%{transform:scale(1.45) rotate(-10deg)}100%{transform:scale(1.15)}}
 .prompt{left:50%;top:548px;transform:translateX(-50%);font-size:22px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;background:rgba(14,13,20,.8);padding:5px 14px 7px;border:3px solid var(--ink)}
 .prompt b{margin-right:8px}
@@ -137,7 +143,9 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .mark::after{content:"";display:block;margin:2px auto 0;width:14px;height:14px;background:var(--teal);border:3px solid var(--ink);transform:rotate(45deg)}
 .mark.ping{color:var(--yel)} .mark.ping::after{background:var(--yel)}
 .fl{left:0;top:0;font-family:var(--comic);font-size:34px;color:var(--paper);white-space:nowrap;will-change:transform,opacity;letter-spacing:.03em}
-.fl.shield{color:var(--teal)} .fl.crit{color:var(--yel);font-size:46px} .fl.ore{color:var(--ore);font-size:30px} .fl.ko{color:var(--yel);font-size:60px} .fl.kobad{color:var(--red);font-size:52px}
+.fl.shield{color:var(--teal)} .fl.crit{color:var(--yel);font-size:46px}
+/* damage numbers that add up: plain hits paper white, a weak point gold, bigger, with a heavier ink line */
+.fl.num{font-size:32px} .fl.num.crit{color:var(--yel);font-size:52px;-webkit-text-stroke:.26em var(--ink);paint-order:stroke fill;text-shadow:0 .1em 0 var(--ink),0 0 0 var(--red)} .fl.ore{color:var(--ore);font-size:30px} .fl.ko{color:var(--yel);font-size:60px} .fl.kobad{color:var(--red);font-size:52px}
 
 /* raid banner, objectives, boss bar */
 .raid{left:50%;top:112px;transform:translateX(-50%) skewX(-7deg);background:var(--red);color:var(--ink);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);font-family:var(--display);font-size:26px;text-transform:uppercase;padding:2px 18px 5px;white-space:nowrap;animation:pulse .5s ease-in-out infinite alternate}
@@ -438,7 +446,7 @@ body.touch .only-keys,body.touch #freeNote{display:none!important}
 .cut .cskip{font:inherit;color:var(--yel);background:none;border:0;cursor:pointer;padding:0;text-decoration:underline}
 
 /* The command view and the full map. The first-person parts of the HUD step aside while it is up. */
-.hud.cmdv .cross,.hud.cmdv .hitm,.hud.cmdv .prompt,.hud.cmdv .who,.hud.cmdv #hint,.hud.cmdv .slots,.hud.cmdv .ammo,.hud.cmdv .build,.hud.cmdv .boss,.hud.cmdv .edge,.hud.cmdv .hurtdir{display:none!important}
+.hud.cmdv .cross,.hud.cmdv .hitm,.hud.cmdv .killline,.hud.cmdv .prompt,.hud.cmdv .who,.hud.cmdv #hint,.hud.cmdv .slots,.hud.cmdv .ammo,.hud.cmdv .build,.hud.cmdv .boss,.hud.cmdv .edge,.hud.cmdv .hurtdir{display:none!important}
 .cmdui{inset:0}
 .cmdui>*{position:absolute}
 .cnote{left:50%;top:92px;transform:translateX(-50%);font-size:15px;white-space:nowrap;background:rgba(14,13,20,.8);padding:4px 12px 6px;border:3px solid var(--ink);color:var(--yel)}

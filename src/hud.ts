@@ -10,10 +10,14 @@ import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
 import { cone, conePx } from './gunplay';
+import { sfx } from './audio';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
-interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number; cls: string; word: string; n: number; bump: number }
+interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number; cls: string; word: string; n: number; bump: number; /** A damage number: its running total, whether any of it was a weak-point hit, and when it last grew. */ sum?: number; crit?: boolean; at?: number }
+/** Hit feedback dials: how long rapid hits on one body keep adding to one number, how near (m) two hits must land to count as one body,
+ *  how long weak-point hits keep climbing the bell and how many steps it climbs, and how long the kill mark holds. */
+export const HITS = { merge: .6, near: 1.6, chain: 3, steps: 6, killHold: .35 };
 
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -74,14 +78,39 @@ export class Hud {
     const big = cls === 'ko' || cls === 'kobad';
     if (big) for (const f of this.floats) if (f.cls === cls && f.word === text && f.t > f.life * .3 && (f.pos.x - pos.x) ** 2 + (f.pos.z - pos.z) ** 2 < 64) {
       f.n++; f.el.textContent = `${text} ×${f.n}`; f.t = Math.min(f.life * .85, f.t + .3); f.bump = 1; return; }
+    // Damage numbers: rapid hits on the same body add up into one number that grows, so automatic fire reads as one climbing figure.
+    // A weak-point hit turns the number gold and bigger. It starts again after `HITS.merge` seconds without a hit.
+    const num = /^(CRIT )?(\d+)$/.exec(text); let crit = false, val = 0;
+    if (num && (cls === '' || cls === 'crit' || cls === 'shield')) {
+      const now = performance.now() / 1000; val = +num[2]; crit = !!num[1] || cls === 'crit';
+      for (const f of this.floats) if (f.sum !== undefined && now - f.at! < HITS.merge && (f.pos.x - pos.x) ** 2 + (f.pos.z - pos.z) ** 2 < HITS.near * HITS.near) {
+        f.sum += val; f.crit = f.crit || crit; f.at = now; f.n++; f.bump = 1; f.t = Math.max(f.t, f.life * .88); f.pos.set(pos.x, pos.y, pos.z);
+        f.el.textContent = String(Math.round(f.sum)); f.el.className = 'fl out num' + (f.crit ? ' crit' : cls === 'shield' ? ' shield' : ''); return; }
+      text = String(val); cls = 'num' + (crit ? ' crit' : cls === 'shield' ? ' shield' : '');
+    }
     if (this.floats.length > 28) { const f = this.floats.shift()!; f.el.remove(); }
     const el = document.createElement('div'); el.className = 'fl out ' + cls; el.textContent = text; el.style.opacity = '0'; this.anchors.appendChild(el);
-    const life = big ? 1.1 : .75; this.floats.push({ el, pos: pos.clone().add(V.set((Math.random() - .5) * .5, 0, (Math.random() - .5) * .5)), t: life, life, cls, word: text, n: 1, bump: 0 });
+    const life = big ? 1.1 : num ? .8 : .75; this.floats.push({ el, pos: pos.clone().add(V.set((Math.random() - .5) * .5, 0, (Math.random() - .5) * .5)), t: life, life, cls, word: text, n: 1, bump: 0, ...(num ? { sum: val, crit, at: performance.now() / 1000 } : {}) });
   }
   hurt(ang: number | null) { this.hurtA = Math.min(1, this.hurtA + .55); if (ang !== null) { this.dirA = 1; this.$('hurtDir').style.transform = `rotate(${(-ang).toFixed(2)}rad)`; } }
   /** The mark over the crosshair when a shot lands. A kill gets a bigger one that an ordinary hit in the same breath does not replace. */
-  hitmark(crit: boolean, kill = false) { if (!kill && this.killMark && this.hitT > .08) return; this.killMark = kill; this.hitT = kill ? .3 : .15; this.hitFlip = !this.hitFlip; this.cls('hitm', 'hitm' + (kill ? ' kill' : crit ? ' crit' : '') + (this.hitFlip ? ' a' : ' b')); }
-  private killMark = false; private hitFlip = false;
+  /** A weak-point hit (`crit`) adds a red ring and rings a bell that climbs a step for each weak-point hit in a row (`HITS`). A kill
+   *  (`kill`) is wider and holds longer; given the body's `name` and the `range` in metres it also writes a short kill line under the crosshair. */
+  hitmark(crit: boolean, kill = false, name = '', range = -1) {
+    const now = performance.now() / 1000;
+    if (crit) { this.chain = now - this.chainT < HITS.chain ? Math.min(HITS.steps, this.chain + 1) : 1; this.chainT = now; if (!kill) sfx.chain(this.chain); }
+    if (kill && name) this.killLine(name, crit, range);
+    if (!kill && this.killMark && this.hitT > .08) return; this.killMark = kill; this.hitT = kill ? HITS.killHold : .15; this.hitFlip = !this.hitFlip; this.cls('hitm', 'hitm' + (kill ? ' kill' : '') + (crit ? ' crit' : '') + (this.hitFlip ? ' a' : ' b'));
+  }
+  private killMark = false; private hitFlip = false; private chain = 0; private chainT = -9; private klEl: HTMLElement | null = null; private klTimer = 0;
+  /** The short line under the crosshair when the player kills: who, "WEAK POINT" if it was one, and how far. */
+  killLine(name: string, weak: boolean, range: number) {
+    let e = this.klEl; if (!e) { e = this.klEl = document.createElement('div'); e.className = 'killline out'; e.id = 'killline'; this.root.appendChild(e); }
+    e.innerHTML = ''; const b = document.createElement('b'); b.textContent = name.toUpperCase(); e.appendChild(b);
+    if (weak) { const w = document.createElement('i'); w.textContent = 'WEAK POINT'; e.appendChild(w); }
+    if (range >= 0) { const r = document.createElement('span'); r.textContent = Math.round(range) + ' m'; e.appendChild(r); }
+    e.hidden = false; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; clearTimeout(this.klTimer); this.klTimer = setTimeout(() => { e!.hidden = true; }, 1500) as any;
+  }
   streak(text: string) { const e = this.$('streak'); e.textContent = text; e.hidden = false; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; clearTimeout(this.streakTimer); this.streakTimer = setTimeout(() => { e.hidden = true; }, 1300) as any; }
   private streakTimer = 0;
   ping(p: THREE.Vector3, text = 'Squad moving here') { this.pingPos.copy(p); this.pingT = 3; this.pingText = text; }

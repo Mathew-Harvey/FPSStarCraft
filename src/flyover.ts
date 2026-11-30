@@ -50,6 +50,7 @@ export interface Tune {
   /** The landmark the dive passes, and its name on the last shot. */ mark?: [number, number]; markName?: string;
   /** Turns where the arrival comes in from, radians about the map's middle. */ swing?: number;
   /** Heights of the arrival, the dive's pass over the landmark, and the lift, in metres. */ high?: number; pass?: number; lift?: number;
+  /** A film-only lift of the shadows: the gamma put on the picture while the film runs (below 1 is lighter; leave out for none). */ expo?: number;
 }
 export const TUNED: Record<number, Tune> = {
   // Needle's Eye: the arch over the east road is the landmark; the dive comes in low under the north ridge and threads past it.
@@ -61,9 +62,15 @@ export const TUNED: Record<number, Tune> = {
   2: { fight: .3, markName: 'The singing pillars', swing: -.2, high: 220, pass: 26, lift: 66, side: 1 },
 };
 
+/** Plays every map as if it had no hand tuning and no themed landmark pass (Flyover.plain), so the default film can be tested. */
+let PLAIN = false;
+/** The map's hand tuning, or none: anything left out is worked out from the map (its landmark, MAP.mark, and the two starts). */
+const tuneOf = (): Tune => PLAIN ? {} : TUNED[MAP.base ?? -1] || {};
+
 /** The intro as it stands, for tests and pictures. */
 export interface FlyState { on: boolean; t: number; shot: number; mode: string; me: number; body1: number; body1Alive: boolean; body2: number; hqAlive: boolean; hqHp: number; cam: number[]; camY: number; ground: number; discIn: boolean; card: boolean; units: number; P: number; E: number;
-  /** The last shot: every place it names in the free part of the frame, the horizon's height in the frame (1 = top), and the angle down to the player's start from the camera. */ framed: boolean; horizon: number; elev: number }
+  /** The last shot: every place it names in the free part of the frame, the horizon's height in the frame (1 = top), and the angle down to the player's start from the camera. */ framed: boolean; horizon: number; elev: number;
+  /** Where the enemy headquarters' foot is in the last drawn frame (-1..1 across and up, and 1 when it is in front of the lens). */ hqView: number[] | null }
 
 // ---------------------------------------------------------------- sound off the world's dice
 /** The real Math.random, for sounds while the intro's world runs on its own dice. Sounds pick samples and pitches by chance, and whether
@@ -111,7 +118,7 @@ const goneB = (g: Game, b: Building) => { b.alive = false; g.scene.remove(b.obj)
 
 /** Puts the two armies, the crew at the enemy headquarters and a few buildings on the map. The dice are this intro's own (`seed`). */
 function stage(g: Game, P: number, E: number, low: boolean, seed: number): Cast {
-  const tune = TUNED[MAP.base ?? 0] || {};
+  const tune = tuneOf();
   reseed(seed); const was = ids.next; ids.next = 1000000;
   // The stage starts empty: the menu's own crews go, and so does anything but the home buildings.
   for (const u of g.units) gone(g, u); g.units = []; g.me = null; g.lastBody = null;
@@ -137,10 +144,13 @@ function stage(g: Game, P: number, E: number, low: boolean, seed: number): Cast 
   let armyE: Unit[] = [], armyP: Unit[] = [], body1: Unit = null as any, F = V3(), dF = dF0, best = -1, bestD = dF0;
   const lay = (d: number) => {
     dF = clamp(d, lo, hi); const [fx, fz] = at(dF, 0); F = V3(fx, T.h(fx, fz), fz); armyE = []; armyP = []; ids.next = 1000000;
-    for (let i = 0; i < nE; i++) { const row = i % 2, col = Math.floor(i / 2), per = Math.ceil(nE / 2), off = (col - (per - 1) / 2) * 2.6 + (row ? 1.3 : 0); const [x, z] = at(dF - 10 - row * 3, off);
+    // Loose lines: three ranks at different depths, about three metres between bodies, so single figures and their colours read, and
+    // a clear gap between the sides. The player's side walks up to its own stop line and holds there until the enemy falls back.
+    const rank = (i: number, per: number) => { const row = i % 3, col = Math.floor(i / 3); return { off: (col - (per - 1) / 2) * 3.3 + (row - 1) * 1.1, deep: row * 3.6 + ((i * 7) % 5) * .35 }; };
+    for (let i = 0; i < nE; i++) { const r = rank(i, Math.ceil(nE / 3)); const [x, z] = at(dF - 9 - r.deep, r.off);
       const u = put(AE.mix[i % AE.mix.length], E, x, z, F.x + uP.x * 30, F.z + uP.z * 30, 2.1); u.order = { type: 'amove', x: u.pos.x, z: u.pos.z }; armyE.push(u); }
-    for (let i = 0; i < n; i++) { const row = i % 2, col = Math.floor(i / 2), per = Math.ceil(n / 2), off = (col - (per - 1) / 2) * 2.6 + (row ? 1.3 : 0); const [x, z] = at(dF + 13 + row * 3, off);
-      const u = put(AP.mix[i % AP.mix.length], P, x, z, eHQ.pos.x, eHQ.pos.z, 3); u.order = { type: 'amove', x: eHQ.pos.x, z: eHQ.pos.z }; armyP.push(u); }
+    for (let i = 0; i < n; i++) { const r = rank(i, Math.ceil(n / 3)); const [x, z] = at(dF + 17 + r.deep, r.off), [hx, hz] = at(dF + 9 + r.deep, r.off);
+      const u = put(AP.mix[i % AP.mix.length], P, x, z, eHQ.pos.x, eHQ.pos.z, 3); u.order = { type: 'amove', x: hx, z: hz }; armyP.push(u); }
     const front = armyE.filter(u => u.kind === AE.body); body1 = (front.length ? front : armyE).sort((a, b) => a.pos.distanceTo(F) - b.pos.distanceTo(F))[0];
     const c = stageCheck(g, body1, Math.atan2(uP.x, uP.z), armyP); return c.clear >= 12 && c.seen >= 3 ? 1e3 : Math.min(c.clear, 12) + c.seen * 4;
   };
@@ -174,31 +184,37 @@ function stage(g: Game, P: number, E: number, low: boolean, seed: number): Cast 
 }
 /** What the map's landmark is, where it stands, the road distance the dive crosses it at, and the dive's line through it (`thru`, at
  *  the heights the camera flies it; the first point is where the descent starts). */
-interface Landmark { kind: 'arch' | 'bridge' | 'ring' | 'none'; p: V; s: number | null; thru: V[] }
+interface Landmark { kind: 'arch' | 'bridge' | 'ring' | 'mark' | 'none'; p: V; s: number | null; thru: V[] }
 function landmark(sE: number, sg: number, uP: V, g?: Game): Landmark {
   // The line through is tried at a few offsets across it; the one with the most room round it at its narrowest is flown.
   const roomy = (line: (o: number) => V[], offs: number[]) => { if (!g) return line(offs[0]); let best = line(offs[0]), bv = -1; for (const o of offs) { const pts = line(o); let worst = 9; for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k <= 8; k++) worst = Math.min(worst, meshNear(g, pts[i].clone().lerp(pts[i + 1], k / 8), 5.5)); if (worst > bv + .05) { bv = worst; best = pts; } if (worst >= 5.5) break; } return best; };
   const th = (MAP as any).theme as string | undefined, mk = (MAP as any).mark as [number, number] | null | undefined, yA = (v: V, up: number) => v.setY(T.h(v.x, v.z) + up);
   const xA = V3(ROAD.dx, 0, ROAD.dz), zA = V3(-ROAD.dz, 0, ROAD.dx);
-  if (MAP.arch && (th === 'canyon' || !th)) {
+  if (MAP.arch && (th === 'canyon' || !th) && !PLAIN) {
     // Needle's Eye: along the road under the arch's lintel and its hanging sign, a step to the side of the winch's bucket.
     const [ax, az] = roadPt(MAP.arch, 0), A = V3(ax, 0, az), pt = (d: number, up: number, w: number) => yA(A.clone().addScaledVector(uP, d).addScaledVector(zA, w), up);
     return { kind: 'arch', p: yA(A.clone(), 0), s: MAP.arch, thru: roomy(w => [pt(-44, 15, w * .3), pt(-9, 5.2, w), pt(8, 4.8, w)], [-1.5, -3, 0, -4.5, 1.5, -6, 3]) };
   }
-  if (mk && th === 'storm') {
+  if (mk && th === 'storm' && !PLAIN) {
     // Switchback: down the flood channel toward the road, through the gap the bridge's fallen span left, under the chains off the break.
     const B = V3(mk[0], 0, mk[1]), sB = sOf(B.x, B.z), [rx, rz] = roadPt(sB, 0), R0 = V3(rx, 0, rz), toB = B.clone().sub(R0), off = toB.length(), aw = zA.clone().multiplyScalar(Math.sign(toB.dot(zA)) || 1);
     const pt = (z: number, up: number, x: number) => yA(B.clone().addScaledVector(xA, x).addScaledVector(aw, z), up);
     return { kind: 'bridge', p: yA(B.clone(), 0), s: sB, thru: roomy(x => [pt(48, 17, x), pt(13, 5.4, x), pt(0, 5.2, x), pt(-off * .55, 6.2, x), yA(R0.clone().addScaledVector(uP, 5), 5.2)], [6, 5, 7]) };
   }
-  if (mk && th === 'glass') {
+  if (mk && th === 'glass' && !PLAIN) {
     // Glass Flats: along the road through the gap between two of the singing pillars, into the ring.
     const C = V3(mk[0], 0, mk[1]), sC = sOf(C.x, C.z); let sX = sC;
     for (let d = 0; d < 120; d += .5) { const s = sC - sg * d, [x, z] = roadPt(s, 0); if (Math.hypot(x - C.x, z - C.z) >= 40) { sX = s; break; } }
     const [xx, xz] = roadPt(sX, 0), X = V3(xx, 0, xz), pt = (d: number, up: number, w: number) => yA(X.clone().addScaledVector(uP, d).addScaledVector(zA, w), up);
     return { kind: 'ring', p: yA(C.clone(), 0), s: sX, thru: roomy(w => [pt(-46, 9, w * .3), pt(-7, 6, w), pt(9, 5.2, w)], [0, 2.5, -2.5, 5, -5]) };
   }
-  const [mx, mz] = mk || roadPt(sE + sg * 40, 0);
+  const mk2 = mk || (MAP.arch ? roadPt(MAP.arch, 0) : null);
+  if (mk2) { const mk = mk2;
+    // Any other map with a landmark (a new map, or no hand tuning yet): along the road past it, on the side with the most room.
+    const C = V3(mk[0], 0, mk[1]), sC = sOf(C.x, C.z), [cx, cz] = roadPt(sC, 0), X = V3(cx, 0, cz), pt = (d: number, up: number, w: number) => yA(X.clone().addScaledVector(uP, d).addScaledVector(zA, w), up);
+    return { kind: 'mark', p: yA(C.clone(), 0), s: sC, thru: roomy(w => [pt(-46, 12, w * .4), pt(-8, 7, w), pt(10, 6.2, w)], [0, 4, -4, 8, -8, 12, -12]) };
+  }
+  const [mx, mz] = roadPt(sE + sg * 40, 0);
   return { kind: 'none', p: yA(V3(mx, 0, mz), 0), s: null, thru: [] };
 }
 /** Whether something solid stands at a point: rock (any solid prop) or a building, up to its top. */
@@ -285,6 +301,20 @@ export function strokesOf(txt: string, h: number, fit = 0): number[][][] {
   offDice(() => scrawl(rec, txt, 0, 0, h, '#000', .15, 1, fit));
   return polys;
 }
+/** A torn scrap of dark paper behind lettering, so it reads on any ground: a padded box with ragged, slightly uneven edges (the same
+ *  tears every frame for the same `seed`), a faint light rim. */
+export function plate(c: CanvasRenderingContext2D, box: number[], seed: number, pad: number, alpha = .84) {
+  const [x0, y0, x1, y1] = [box[0] - pad, box[1] - pad * .8, box[2] + pad, box[3] + pad * .8], rnd = (i: number) => { const v = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const pts: number[][] = [], edge = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number, k0: number) => { const L = Math.hypot(bx - ax, by - ay), n = Math.max(2, Math.round(L / (pad * 1.1))); for (let i = 0; i < n; i++) { const f = i / n, j = (rnd(k0 + i) - .5) * pad * .7; pts.push([ax + (bx - ax) * f + nx * j, ay + (by - ay) * f + ny * j]); } };
+  edge(x0, y0, x1, y0, 0, 1, 0); edge(x1, y0, x1, y1, 1, 0, 50); edge(x1, y1, x0, y1, 0, 1, 100); edge(x0, y1, x0, y0, 1, 0, 150);
+  c.save(); c.globalAlpha *= alpha; c.fillStyle = '#121019'; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.fill();
+  c.globalAlpha /= alpha; c.globalAlpha *= .3; c.strokeStyle = '#f4ead2'; c.lineWidth = Math.max(1, pad * .12); c.stroke(); c.restore();
+}
+/** Pen strokes with a dark ink outline all round (`ink` in the strokes' own units), then the colour on top. */
+export function inkStrokes(c: CanvasRenderingContext2D, polys: number[][][], col: string, ink: number, upto: number) {
+  c.fillStyle = '#0e0d14'; for (let a = 0; a < 8; a++) drawStrokes(c, polys, Math.cos(a * .785) * ink, Math.sin(a * .785) * ink, upto);
+  c.fillStyle = col; drawStrokes(c, polys, 0, 0, upto);
+}
 /** Draws pen strokes, the last one only part way (`upto` counts strokes, the fraction is how far along the last one is). */
 export function drawStrokes(c: CanvasRenderingContext2D, polys: number[][][], x: number, y: number, upto: number) {
   const whole = Math.floor(upto), part = upto - whole;
@@ -346,7 +376,7 @@ export class Flyover {
   /** Takes over a Game the menu built (in its 'menu' phase) and plays the intro on it. */
   start(g: Game, o: FlyOpts) {
     this.stop(); this.g = g; this.o = o; this.t = 0; this.k = 0; this.acc = 0; this.done.clear(); this.drainT = 0; this.fallP = null; this.mapFrom = null; this.last = null; this.eyeAt = null; this.az0 = 0; this.posed = null; this.killer = null; this.winP = null; this.pois = null; this.edge = null; this.arr = null; this.userT = -9; this.userFire = false; this.cardShown = false; this.vpOk = false; this.rollNow = 0;
-    this.seed = hash(MAP.code ?? 0, SIDE.home, SIDE.out, o.low ? 1 : 0, 4471);
+    PLAIN = this.plain; this.seed = hash(MAP.code ?? 0, SIDE.home, SIDE.out, o.low ? 1 : 0, 4471);
     g.phase = 'cut'; g.cutSim = true; g.cutSat = 1; g.human = g.human.map(() => false); g.introT = 0; g.myTeam = o.P; g.quiet = false;
     this.pipe0 = g.pipe; g.pipe = new FlyPipe(g.pipe as Pipeline, this) as any;
     // The game's own step and draw are taken over: this file decides when the world moves (fixed steps on its own dice) and draws once per frame.
@@ -377,7 +407,7 @@ export class Flyover {
     this.split(g, true);
     // Scorch marks: the game's are ink-black stars laid flat at a fixed height. In the film they are a soft burnt brown laid on the ground.
     this.scorch0 = g.scorch.map(e => e.m.material as THREE.Material); for (const e of g.scorch) e.m.material = SOFT_SCORCH;
-    if (!o.pic) { this.buildUi(); this.listen(true); } soundOffDice(true, [g.fx, g.hud]);
+    if (!o.pic) { this.buildUi(); this.listen(true); this.expose(tuneOf().expo); } soundOffDice(true, [g.fx, g.hud]);
     if (this.watch) clearInterval(this.watch);
     this.watch = setInterval(() => { const w = (window as any).__ore?.game; if (this.g && w && w !== this.g) this.stop(); }, 300) as any;
   }
@@ -415,7 +445,15 @@ export class Flyover {
     for (const f of own.puffs) if (f.t > 0) { f.t -= dt; const k = 1 - f.t / f.life; f.m.position.addScaledVector(f.v, dt * 2.2); const s = f.s * (.4 + k) * (1 - k * k); f.m.scale.set(s, s, s); if (f.t <= 0) f.m.visible = false; }
     for (const f of own.bits) if (f.t > 0) { f.t -= dt; f.v.y -= 22 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin * dt; f.m.rotation.z += f.spin * .7 * dt; if (f.m.position.y < .08) { f.m.position.y = .08; f.v.y *= -.35; f.v.x *= .5; f.v.z *= .5; f.spin *= .4; } if (f.t < .3) f.m.scale.multiplyScalar(Math.max(0, 1 - dt * 6)); if (f.t <= 0) f.m.visible = false; }
   }
+  /** A film-only lift of the shadows (a gamma below 1 on the game's picture) for a map whose look is too dark from up high. The
+   *  map's own look, and every match played on it, are left as they are: this is a filter on the page's canvas while the film runs. */
+  private expose(gamma?: number) { const cv = document.getElementById('c') as HTMLCanvasElement | null; if (!cv) return;
+    if (!gamma || gamma === 1) { if (cv.style.filter.includes('flyLift')) cv.style.filter = ''; return; }
+    let f = document.getElementById('flyLiftSvg'); if (!f) { f = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as any; f!.id = 'flyLiftSvg'; f!.setAttribute('width', '0'); f!.setAttribute('height', '0'); f!.style.position = 'absolute'; document.body.appendChild(f!); }
+    f!.innerHTML = `<filter id="flyLift" color-interpolation-filters="sRGB"><feComponentTransfer>${['R', 'G', 'B'].map(c => `<feFunc${c} type="gamma" amplitude="1" exponent="${gamma}" offset="0"/>`).join('')}</feComponentTransfer></filter>`;
+    cv.style.filter = 'url(#flyLift)'; }
   stop() {
+    this.expose(undefined);
     const g = this.g; if (this.watch) { clearInterval(this.watch); this.watch = 0; } this.listen(false);
     if (g) this.split(g, false);
     for (const b of this.crat0) b.material = M.scorch; this.crat0.clear(); if (g && this.scorch0) { g.scorch.forEach((e, i) => { e.m.material = this.scorch0![i] || e.m.material; }); this.scorch0 = null; }
@@ -492,6 +530,7 @@ export class Flyover {
     }
     // The one who kills it is picked a second early, in its view, and it turns to face them: the killer is in frame when the last hit lands.
     if (t >= INTRO.death - 1.1 && this.once('killer') && b1.alive) { const e = eyeOf(b1, 0); this.killer = C.armyP.filter(u => u.alive && u.pos.distanceTo(b1.pos) < 45 && lineClear(g, e.p, V3(u.pos.x, u.pos.y + UNIT[u.kind].bodyY, u.pos.z))).sort((a, b) => Math.abs(angDiff(g.yaw, Math.atan2(a.pos.x - b1.pos.x, a.pos.z - b1.pos.z))) * 20 + a.pos.distanceTo(b1.pos) - Math.abs(angDiff(g.yaw, Math.atan2(b.pos.x - b1.pos.x, b.pos.z - b1.pos.z))) * 20 - b.pos.distanceTo(b1.pos))[0] || null; if (this.killer) { this.killer.target = b1; } }
+    if (t >= INTRO.death - .4 && this.once('push')) for (const u of C.armyP) if (u.alive) u.order = { type: 'amove', x: C.eHQ.pos.x, z: C.eHQ.pos.z } as any;
     if (t >= INTRO.retreat && this.once('retreat')) for (const u of C.armyE) if (u.alive && u !== b1) { u.target = null; u.order = { type: 'amove', x: hq.pos.x + C.perp.x * (u.id % 5 - 2) * 3, z: hq.pos.z + C.perp.z * (u.id % 5 - 2) * 3, pass: true } as any; }
     if (t >= INTRO.death && this.once('death')) {
       const e0 = eyeOf(b1, g.pitch); g.me = null;   // the body is let go of first, so the game's own death splash for a player does not fill the frame
@@ -531,7 +570,8 @@ export class Flyover {
     const g = this.g!, me = g.me!, C = this.c!, mine = this.t - this.userT < 1.4;
     if (mine) { g.lmb = this.userFire; g.updatePlayer(dt, g.pressed); return; }
     let aim: V | null = null, d = 1e9; const K = g.keys as Set<string>;
-    if (me === C.body2 && C.eHQ.alive) { const b = C.eHQ; aim = V3(b.pos.x, b.pos.y + Math.min(b.h * .5, 4), b.pos.z); d = g.distToBox(b, me.pos.x, me.pos.z); }
+    // The second body keeps its eyes on the headquarters, and still on it as it comes down (the fall is the shot), holding fire then.
+    if (me === C.body2 && (C.eHQ.alive || this.t < INTRO.win)) { const b = C.eHQ; aim = V3(b.pos.x, b.pos.y + Math.min(b.h * .5, 4) * (b.alive ? 1 : .5), b.pos.z); d = g.distToBox(b, me.pos.x, me.pos.z); }
     else if (me === C.body1 && this.killer?.alive && this.t >= INTRO.death - 1.1) { const u = this.killer; aim = V3(u.pos.x, u.pos.y + UNIT[u.kind].bodyY, u.pos.z); }
     else { const eye = V3(me.pos.x, me.pos.y + UNIT[me.kind].eye, me.pos.z);
       for (const u of g.units) { if (!u.alive || !isEnemy(u.team, me.team) || u.inside) continue; const dd = u.pos.distanceTo(me.pos), off = Math.abs(angDiff(g.yaw, Math.atan2(u.pos.x - me.pos.x, u.pos.z - me.pos.z))); const sc = dd + off * 14; if (dd < 46 && sc < d) { const p = V3(u.pos.x, u.pos.y + UNIT[u.kind].bodyY, u.pos.z); if (!lineClear(g, eye, p)) continue; d = sc; aim = p; } } }
@@ -543,7 +583,7 @@ export class Flyover {
     if (aim) {
       const eye = UNIT[me.kind].eye + me.pos.y, wy = Math.atan2(aim.x - me.pos.x, aim.z - me.pos.z), wp = Math.atan2(aim.y - eye, Math.hypot(aim.x - me.pos.x, aim.z - me.pos.z)), dy = angDiff(g.yaw, wy), dp = wp - g.pitch;
       g.yaw += clamp(dy * Math.min(1, dt * 5), -2.4 * dt, 2.4 * dt); g.pitch += clamp(dp * Math.min(1, dt * 5), -1.5 * dt, 1.5 * dt);
-      const burst = (this.t * 1.1) % 1.6 < 1.15; g.lmb = Math.abs(dy) < .14 && burst;
+      const burst = (this.t * 1.1) % 1.6 < 1.15; g.lmb = Math.abs(dy) < .14 && burst && !(me === C.body2 && !C.eHQ.alive);
     } else g.lmb = false;
     g.mdx = g.mdy = 0; g.updatePlayer(dt, g.pressed);
   }
@@ -593,7 +633,7 @@ export class Flyover {
         // Switchback, down through the rain under the cloud lid: high in the murk, falling toward the channel, lightning on the cut.
         const aw = th[0].clone().sub(th[2]).setY(0).normalize(), p0 = up(th[0].clone().addScaledVector(aw, 150).addScaledVector(V3(-aw.z, 0, aw.x), 30), 52);
         arrive = [{ t: 0, p: p0, l: war.clone().setY(war.y + 30), f: 44 }, { t: 3.4, p: up(p0.clone().lerp(th[0], .55), 30), l: war.clone().setY(war.y + 8), f: 46 }];
-      } else if (lm.kind === 'ring') {
+      } else if (lm.kind === 'ring' || lm.kind === 'mark') {
         // Glass Flats, skimming the salt: two metres up, the pillar ring standing on the horizon ahead.
         const p0 = up(th[0].clone().addScaledVector(uP, -170), 2.6), ring = lm.p.clone().setY(lm.p.y + 12);
         arrive = [{ t: 0, p: p0, l: ring, f: 40 }, { t: 3.6, p: up(p0.clone().lerp(th[0], .55), 3.2), l: ring.clone().setY(ring.y - 3), f: 44 }];
@@ -638,7 +678,7 @@ export class Flyover {
     const o = this.o!, F0 = this.fin, f = F0.f, ins = this.o?.inset?.() || [0, 0], pp = this.homeOf(o.P), ep = MAP.hid ? V3(MAP.mid![0], 0, MAP.mid![1]) : this.homeOf(o.E);
     if (!this.pois) { const lm = this.c?.lm || landmark(0, 1, V3(ROAD.dx, 0, ROAD.dz)), pts = [pp, ep, ...(lm.kind !== 'none' ? [lm.p] : []), ...(MAP.sites || []).map(q => V3(q[0], T.h(q[0], q[1]), q[1]))];
       for (let i = 0; i <= 6; i++) { const [x, z] = roadPt(ROAD.len * i / 6, 0); pts.push(V3(x, T.h(x, z), z)); } this.pois = pts; }
-    const pts = this.pois, cen = pts.reduce((a, q) => a.add(q), V3()).divideScalar(pts.length), tw = ep.clone().sub(pp).setY(0).normalize(), side = (this.c?.side ?? TUNED[MAP.base ?? 0]?.side ?? 1);
+    const pts = this.pois, cen = pts.reduce((a, q) => a.add(q), V3()).divideScalar(pts.length), tw = ep.clone().sub(pp).setY(0).normalize(), side = (this.c?.side ?? tuneOf().side ?? 1);
     const az = Math.atan2(-tw.x, -tw.z) + side * F0.az, back = V3(Math.sin(az), 0, Math.cos(az)), el = F0.el * Math.PI / 180, pitch = f * F0.pk * Math.PI / 180;
     const asp = (this.g?.pipe.w || 16) / (this.g?.pipe.h || 9), cam = new THREE.PerspectiveCamera(f, asp, 1, 9000), v = V3(), limX = 1 - ins[0] - .06, limY = 1 - ins[1] - .08;
     const place = (D: number) => { const p = pp.clone().addScaledVector(back, Math.cos(el) * D).setY(pp.y + Math.sin(el) * D), yaw = Math.atan2(cen.x - p.x, cen.z - p.z);
@@ -653,6 +693,8 @@ export class Flyover {
   private pois: V[] | null = null;
   /** The last shot's lens (degrees), its turn off the line between the starts (radians), the angle down to the player's start, and how far down it looks (a share of the lens). */
   fin = { f: 60, az: .4, el: 38, pk: .38, k: .75 };
+  /** Plays the default film, as for a map with no entry in TUNED (for the test). */
+  plain = false;
   private pose() {
     const g = this.g!, t = this.t, cam = g.cam, out = { p: V3(), l: V3(), f: 50 };
     if (this.mode === 'fp') { this.posed = null; this.camP.copy(cam.position); this.camL.copy(cam.position).add(V3(0, 0, -1).applyQuaternion(cam.quaternion)); this.eyeAt = null; return; }
@@ -708,7 +750,7 @@ export class Flyover {
       this.winTxt = { polys: wp.map(p => p.map(q => [q[0] - (a0 + a1) / 2, q[1] - (b0 + b1) / 2])), w: a1 - a0, h: b1 - b0 }; }
     // Labels for the last shot: both starts, the landmark by its name, the ore fields. They are hand-lettered on the canvas (the game's
     // own scrawl), with a leader line down to the spot each names.
-    const o = this.o!, g = this.g!, tune = TUNED[MAP.base ?? 0] || {};
+    const o = this.o!, g = this.g!, tune = tuneOf();
     const lab = (txt: string, sub: string, p: V, pri: number, col: string, h: number) => { const polys = strokesOf(txt.toUpperCase(), 100); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of polys) for (const v of q) { x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); }
       this.labels.push({ polys: polys.map(q => q.map(v => [v[0] - (x0 + x1) / 2, v[1] - y1])), w: x1 - x0, h: y1 - y0, sub, p, pri, col, px: h }); };
     const home = (team: number) => this.homeOf(team), where = (p: V) => { const [mx, mz] = MAP.mid!; return compass(p.x - mx, p.z - mz); };
@@ -744,15 +786,21 @@ export class Flyover {
     if (C && me && me === C.body1 && this.mode === 'fp') { const a = clamp((1 - me.hp / me.maxHp) * 1.05, 0, .85), gr = c.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * .28, W / 2, Hh / 2, Math.hypot(W, Hh) * .56);
       gr.addColorStop(0, 'rgba(150,0,10,0)'); gr.addColorStop(.55, `rgba(170,8,18,${(a * .45).toFixed(3)})`); gr.addColorStop(1, `rgba(120,0,8,${a.toFixed(3)})`); c.fillStyle = gr; c.fillRect(0, 0, W, Hh); }
     // "<SIDE> TAKES <MAP>", lettered across the frame over the wreck before the pull-out.
-    if (C && this.winTxt && t > INTRO.win + .3 && t < INTRO.end + 1.4) { const T1 = this.winTxt, k = Math.min(W * .86 / T1.w, Hh * .17 / T1.h), drawn = clamp((t - INTRO.win - .3) / 1.1, 0, 1) * T1.polys.length, fade = 1 - smooth((t - INTRO.end - .6) / .7);
-      c.save(); c.globalAlpha = fade; c.translate(W / 2, Hh * .7); c.rotate(-.03); c.scale(k, k);
-      for (const [dx, dy, col] of [[8, 8, '#ff4f9a'], [4, 5, '#0e0d14'], [0, 0, '#ffc21a']] as [number, number, string][]) { c.fillStyle = col; drawStrokes(c, T1.polys, dx / k * dpr, dy / k * dpr, drawn); }
+    if (C && this.winTxt && t > INTRO.win + .3 && t < INTRO.end + 1.4) { const T1 = this.winTxt, k = Math.min(W * .8 / T1.w, Hh * .14 / T1.h), drawn = clamp((t - INTRO.win - .3) / 1.1, 0, 1) * T1.polys.length, fade = 1 - smooth((t - INTRO.end - .6) / .7);
+      // In the lower third, at the height there that covers the fewest of the crew (their boxes on screen, feet to head).
+      const tw = T1.w * k, th = T1.h * k, crew = this.vpOk ? C.van.filter(u => u.alive && u.obj.visible && u.obj.layers.isEnabled(0)).map(u => { const a = V3(u.pos.x, u.pos.y, u.pos.z).applyMatrix4(this.vp), b = V3(u.pos.x, u.pos.y + UNIT[u.kind].eye + .5, u.pos.z).applyMatrix4(this.vp); return a.z > 1 ? null : [(a.x * .5 + .5) * W, (-b.y * .5 + .5) * Hh, (-a.y * .5 + .5) * Hh, Math.abs(b.y - a.y) * Hh * .25]; }).filter(Boolean) as number[][] : [];
+      let wy = Hh * .78, wx = W / 2, bestO = 1e9;
+      for (const fy of [.8, .74, .86, .69]) for (const fx of [.5, .42, .58]) { const y0 = Hh * fy - th / 2 - 14 * dpr, y1 = Hh * fy + th / 2 + 14 * dpr, x0 = W * fx - tw / 2, x1 = W * fx + tw / 2; if (x0 < 8 || x1 > W - 8) continue;
+        let o = 0; for (const [cx, top, bot, hw] of crew) if (cx + hw > x0 && cx - hw < x1) o += Math.max(0, Math.min(y1, bot) - Math.max(y0, top)); if (o < bestO - 1) { bestO = o; wy = Hh * fy; wx = W * fx; } }
+      c.save(); c.globalAlpha = fade; plate(c, [wx - tw / 2, wy - th / 2, wx - tw / 2 + tw * Math.min(1, .08 + drawn / Math.max(1, T1.polys.length) * 1.05), wy + th / 2], 7, 16 * dpr, .8); c.translate(wx, wy); c.rotate(-.03); c.scale(k, k);
+      c.fillStyle = '#ff4f9a'; drawStrokes(c, T1.polys, 7 / k * dpr, 7 / k * dpr, drawn); inkStrokes(c, T1.polys, '#ffc21a', 3 * dpr / k, drawn);
       c.restore(); }
     // The labels on the last shot: lettered by hand, each with a leader line down to its spot, giving way to each other and to the card.
     const show = this.mode === 'map' && t > (this.mapFrom ? INTRO.card - .6 : INTRO.end + .5) && this.vpOk, ins = this.o?.inset?.() || [0, 0], used: number[][] = [], v = V3();
     const fadeIn = this.mapFrom ? smooth((t - INTRO.card + .6) / .9) : smooth((t - INTRO.end - .5) / .9);
     // Every label's spot on screen first, so no label's lettering is put over another's spot.
     const spots = show ? this.labels.map(L => { v.copy(L.p).applyMatrix4(this.vp); return v.z > 1 ? [-1e9, -1e9] : [(v.x * .5 + .5) * W, (-v.y * .5 + .5) * Hh]; }) : [];
+    const boxes: number[][] = [], leads: number[][][] = [], drawn: { L: typeof this.labels[0]; box: number[]; sx: number; sy: number; k: number }[] = [];
     if (show) for (const L of [...this.labels].sort((a, b) => b.pri - a.pri)) {
       v.copy(L.p).applyMatrix4(this.vp); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue; const mine = spots[this.labels.indexOf(L)];
       const sx = (v.x * .5 + .5) * W, sy = (-v.y * .5 + .5) * Hh, k = L.px * dpr / 100 * clamp(W / dpr / 1600, .62, 1.2), w = L.w * k, h = L.h * k + (L.sub ? 18 * dpr : 0), lim = [8 * dpr, 8 * dpr, W * (1 - ins[0]) - 8 * dpr, Hh * (1 - ins[1]) - 8 * dpr];
@@ -760,18 +808,26 @@ export class Flyover {
       // the landmark are not left out for want of room, they take the first place clear of other lettering at least.
       let box: number[] | null = null;
       const OFF = [[0, -1], [.9, -.8], [-.9, -.8], [0, -1.8], [1.5, -1.4], [-1.5, -1.4], [0, 1.2], [1.1, .9], [-1.1, .9], [2, -.4], [-2, -.4], [0, -2.6], [2.2, -2.2], [-2.2, -2.2], [0, 2.2], [1.6, 1.8], [-1.6, 1.8], [2.8, -1], [-2.8, -1], [0, -3.4]];
+      const crosses = (r: number[], a: number[], b: number[], pad: number) => { for (let i = 0; i <= 16; i++) { const x = a[0] + (b[0] - a[0]) * i / 16, y = a[1] + (b[1] - a[1]) * i / 16; if (x > r[0] - pad && x < r[2] + pad && y > r[1] - pad && y < r[3] + pad) return true; } return false; };
       for (let pass = 0; pass < (L.pri >= 2 ? 3 : 1) && !box; pass++) for (const [ox, oy] of OFF) { const cx = sx + ox * Math.max(w * .55, 60 * dpr), by = sy + oy * 62 * dpr; let r = [cx - w / 2, by - h, cx + w / 2, by];
         // slid sideways back onto the free part of the frame, if it hangs over an edge (the leader line still finds its spot)
         if (r[0] < lim[0]) r = [lim[0], r[1], lim[0] + w, r[3]]; if (r[2] > lim[2]) r = [lim[2] - w, r[1], lim[2], r[3]];
         if (r[0] < lim[0] || r[1] < lim[1] || r[2] > lim[2] || r[3] > lim[3]) continue; const m = pass < 2 ? 1 : .3; if (used.some(u => r[0] < u[2] + 14 * dpr * m && r[2] > u[0] - 14 * dpr * m && r[1] < u[3] + 10 * dpr * m && r[3] > u[1] - 10 * dpr * m)) continue;
-        if (pass === 0 && spots.some(q => q !== mine && q[0] > r[0] - 12 * dpr && q[0] < r[2] + 12 * dpr && q[1] > r[1] - 12 * dpr && q[1] < r[3] + 12 * dpr)) continue; box = r; break; }
-      if (!box) continue; used.push(box, [sx - 6, sy - 6, sx + 6, sy + 6]);
-      const lx = (box[0] + box[2]) / 2, ly = oyBelow(box, sy) ? box[1] - 4 * dpr : box[3] + 4 * dpr;
+        if (pass === 0 && spots.some(q => q !== mine && q[0] > r[0] - 12 * dpr && q[0] < r[2] + 12 * dpr && q[1] > r[1] - 12 * dpr && q[1] < r[3] + 12 * dpr)) continue;
+        // no leader line through another label, and this one's leader through none
+        if (pass < 2) { const a = [(r[0] + r[2]) / 2, oyBelow(r, sy) ? r[1] : r[3]]; if (boxes.some(u => crosses(u, a, [sx, sy], 6 * dpr)) || leads.some(([p, q]) => crosses(r, p, q, 4 * dpr))) continue; }
+        box = r; break; }
+      if (!box) continue; used.push(box, [sx - 6, sy - 6, sx + 6, sy + 6]); boxes.push(box); leads.push([[(box[0] + box[2]) / 2, oyBelow(box, sy) ? box[1] : box[3]], [sx, sy]]);
+      drawn.push({ L, box, sx, sy, k });
+    }
+    // Leader lines first, then each label on its scrap of dark paper, inked round, so nothing of the ground shows through the letters.
+    for (const { L, box, sx, sy } of drawn) { const lx = (box[0] + box[2]) / 2, ly = oyBelow(box, sy) ? box[1] - 6 * dpr : box[3] + 6 * dpr;
       c.save(); c.globalAlpha = fadeIn; c.lineCap = 'round';
-      for (const [col, wd] of [['#0e0d14', 5], [L.col, 2.2]] as [string, number][]) { c.strokeStyle = col; c.lineWidth = wd * dpr; c.beginPath(); c.moveTo(lx, ly); c.lineTo(sx, sy); c.stroke(); c.beginPath(); c.arc(sx, sy, 5 * dpr, 0, 6.283); c.stroke(); }
-      c.translate(lx, box[1] + L.h * k); c.rotate(-.02); c.scale(k, k);
-      for (const [dx, dy, col] of [[5, 5, '#0e0d14'], [0, 0, L.col]] as [number, number, string][]) { c.fillStyle = col; drawStrokes(c, L.polys, dx / k * dpr * .6, dy / k * dpr * .6, 1e9); }
-      c.restore();
+      for (const [col, wd] of [['#0e0d14', 5.5], [L.col, 2.4]] as [string, number][]) { c.strokeStyle = col; c.lineWidth = wd * dpr; c.beginPath(); c.moveTo(lx, ly); c.lineTo(sx, sy); c.stroke(); c.beginPath(); c.arc(sx, sy, 5 * dpr, 0, 6.283); c.stroke(); }
+      c.restore(); }
+    for (const { L, box, k } of drawn) { const lx = (box[0] + box[2]) / 2;
+      c.save(); c.globalAlpha = fadeIn; plate(c, box, L.w + L.pri * 7, (L.pri > 1 ? 9 : 6) * dpr); c.translate(lx, box[1] + L.h * k); c.rotate(-.02); c.scale(k, k);
+      inkStrokes(c, L.polys, L.col, 2.4 * dpr / k, 1e9); c.restore();
       if (L.sub) { c.save(); c.globalAlpha = fadeIn; c.font = `700 ${Math.round(13 * dpr)}px Barlow Condensed, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'bottom'; c.lineWidth = 4 * dpr; c.strokeStyle = '#0e0d14'; c.strokeText(L.sub.toUpperCase(), lx, box[3]); c.fillStyle = '#f4ead2'; c.fillText(L.sub.toUpperCase(), lx, box[3]); c.restore(); }
     }
     if (this.mode === 'map' && t >= (this.mapFrom ? INTRO.card : INTRO.end + .4) && !this.cardShown) { this.cardShown = true; this.o?.onCard?.(); }
@@ -829,7 +885,7 @@ export class Flyover {
     const g = this.g, C = this.c, p = this.camP, v = V3(); let discIn = false;
     if (this.vpOk && MAP.mid) { discIn = true; const ins = this.o?.inset?.() || [0, 0]; for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283; v.set(MAP.mid[0] + Math.cos(a) * MAP.rad!, 0, MAP.mid[1] + Math.sin(a) * MAP.rad!).applyMatrix4(this.vp); if (v.z > 1 || v.x < -1 || v.x > 1 - ins[0] * 2 || Math.abs(v.y) > 1 - ins[1]) discIn = false; } }
     return { on: !!g, t: this.t, shot: this.shotAt(this.t), mode: this.mode, me: g?.me?.id ?? 0, body1: C?.body1.id ?? 0, body1Alive: !!C?.body1.alive, body2: C?.body2.id ?? 0, hqAlive: !!C?.eHQ.alive, hqHp: C ? C.eHQ.hp / C.H0 : 0,
-      cam: [p.x, p.y, p.z], camY: p.y, ground: T.h(p.x, p.z), discIn, card: this.cardShown, units: g ? g.units.filter(u => u.alive).length : 0, P: this.o?.P ?? -1, E: this.o?.E ?? -1, ...this.framing() };
+      cam: [p.x, p.y, p.z], camY: p.y, ground: T.h(p.x, p.z), discIn, card: this.cardShown, units: g ? g.units.filter(u => u.alive).length : 0, P: this.o?.P ?? -1, E: this.o?.E ?? -1, hqView: C && this.vpOk ? (() => { const q = V3(C.eHQ.pos.x, T.h(C.eHQ.pos.x, C.eHQ.pos.z) + 2, C.eHQ.pos.z).applyMatrix4(this.vp); return [+q.x.toFixed(3), +q.y.toFixed(3), q.z < 1 ? 1 : 0]; })() : null, ...this.framing() };
   }
 }
 /** The one intro player the menu uses. */

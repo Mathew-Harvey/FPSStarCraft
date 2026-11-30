@@ -1,0 +1,82 @@
+// The Maps screen and each skirmish map's opening flight (src/mappicker.ts, src/flyover.ts). The intro is stepped by hand at its own
+// fixed step, so these checks see exactly what a player sees, frame for frame, and the same every run.
+// Run with: npm run build && node test/intro.mjs
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+import { testPage } from './page.mjs';
+const page = await testPage();
+const fail = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fail.push(what); };
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
+try {
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(600000);
+  p.on('pageerror', e => { console.log('[pageerror]', e.message.slice(0, 400)); fail.push('page error'); });
+  await p.goto(page); await p.waitForFunction('window.__ore && __ore.game && __ore.picker');
+  await p.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } }); await p.reload(); await p.waitForFunction('window.__ore && __ore.game && __ore.picker');
+  const career0 = await p.evaluate(() => (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('ore-else') || '{}'); } catch { /* none */ } return JSON.stringify([localStorage.getItem('ore-else-career'), o.ore || 0, o.camp || 0, o.sd || 0]); })());
+
+  // The picker: one card per skirmish map, from the map list; the old map buttons are still in the page.
+  const pk = await p.evaluate(() => { const cards = [...document.querySelectorAll('#mpStrip .mpc')].map(e => +e.dataset.b); const old = [...document.querySelectorAll('#maps button')];
+    return { cards, want: __ore.picker.strip ? [...document.querySelectorAll('#mpStrip .mpc')].length : 0, old: old.length, hiddenOld: old.filter(b => b.hidden).length, team: old.filter(b => !b.hidden).map(b => b.dataset.b), ids: ['maps', 'sizes', 'start', 'matchCard', 'mcMap'].every(id => document.getElementById(id)) }; });
+  check(pk.cards.length >= 3 && pk.cards.join() === [0, 1, 2, ...pk.cards.slice(3)].join(), `a card for each skirmish map (${pk.cards.join(', ')})`);
+  check(pk.old === 5 && pk.hiddenOld === pk.cards.length && pk.team.join() === '6,7', `the old map buttons are kept, the team maps still show in a second row (${pk.team.join(', ')})`);
+  check(pk.ids, 'the old element ids are all still there');
+
+  // Steps one intro through, checking the story's fixed seconds as it goes. `skipAt` skips at that second instead.
+  const SHOTS = [0, 6, 11, 13, 19, 24, 26, 32];
+  const run = (base, you, foe, skipAt = -1, draw = true) => p.evaluate(([base, you, foe, skipAt, draw, SHOTS]) => {
+    __ore.hold(true); document.querySelectorAll('#sides button')[you].click(); document.querySelectorAll('#foes button')[foe].click();
+    __ore.picker.clearSeen(); __ore.picker.choose(base); const f = __ore.fly; f.held = true; const g0 = __ore.game, log = { shots: [], name: __ore.MAP().name, errs: [] };
+    const st0 = f.state(); log.P = st0.P; log.E = st0.E; log.b1team = g0.units.find(u => u.id === st0.body1)?.team; log.b2team = g0.units.find(u => u.id === st0.body2)?.team;
+    for (let i = 0; i < SHOTS.length; i++) {
+      if (skipAt >= 0 && SHOTS[i] > skipAt) break;
+      f.to(SHOTS[i] - 1 / 30); const before = f.state().shot; f.to(SHOTS[i], draw); const s = f.state(); log.shots.push([SHOTS[i], before, s.shot, +s.t.toFixed(3)]);
+      if (SHOTS[i] === 13) log.fp1 = [s.mode, s.me === s.body1];
+      if (SHOTS[i] === 26) log.fp2 = [s.mode, s.me === s.body2];
+    }
+    if (skipAt >= 0) { f.to(skipAt + .4, draw); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' })); const s = f.state(); log.skip = { t: s.t, mode: s.mode, fresh: __ore.game !== g0, units: s.units, staged: __ore.game.units.filter(u => u.id >= 1000000).length };
+      f.held = true; f.to(37, true); f.step(1, true); log.end = f.state(); return log; }
+    f.to(19); log.d19 = f.state(); f.to(32); log.d32 = f.state(); f.to(40, true); f.step(1, true); log.end = f.state();
+    return log;
+  }, [base, you, foe, skipAt, draw, SHOTS]);
+  const ends = s => s.mode === 'map' && s.discIn && s.camY - s.ground > 150 && s.card;
+
+  for (const base of pk.cards) {
+    const L = await run(base, 0, 0);
+    check(L.shots.every(([t, a, b], i) => b === i && (i === 0 || a === i - 1)), `${L.name}: every shot starts on its second (${L.shots.map(x => x[0] + 's→' + x[2]).join(' ')})`);
+    check(L.b1team === L.E && L.b2team === L.P, `${L.name}: the first body is on the other side, the second on yours`);
+    check(L.fp1?.[0] === 'fp' && L.fp1[1] && L.fp2?.[0] === 'fp' && L.fp2[1], `${L.name}: the camera rides the first body at 13 s and the second at 26 s`);
+    check(!L.d19.body1Alive, `${L.name}: the first body is dead by 19 s`);
+    check(!L.d32.hqAlive, `${L.name}: their headquarters is down by 32 s`);
+    check(ends(L.end), `${L.name}: the camera ends high over the map with the whole disc in frame and the map card up (${L.end.camY.toFixed(0)} m, disc ${L.end.discIn})`);
+  }
+  // The same intro twice is the same intro. (The first one on a page can differ in small ways: some art is made the first time it is
+  // needed, and making it throws world dice. Every one after that is the same, and the outcome is fixed either way.)
+  const twice = await p.evaluate(() => { const one = () => { __ore.picker.clearSeen(); __ore.picker.choose(0); const f = __ore.fly; f.held = true; f.to(31); const g = __ore.game; return g.units.filter(u => u.alive).map(u => `${u.kind}${u.pos.x.toFixed(2)},${u.pos.z.toFixed(2)},${u.hp.toFixed(1)}`).sort().join('|'); }; one(); return one() === one(); });
+  check(twice, 'the same map and sides play the same intro every time');
+
+  // Skipping lands on the last shot from any shot, on a clean world.
+  for (let i = 0; i < 7; i++) {
+    const at = SHOTS[i] + .5, L = await run(0, 0, 0, at, false);
+    check(L.skip.mode === 'map' && L.skip.t >= 32 && L.skip.fresh && L.skip.staged === 0 && ends(L.end), `a key in shot ${i + 1} (${at} s) skips to the last shot on a fresh world (${L.skip.mode}, ${L.skip.t.toFixed(1)} s, ${L.skip.staged} staged left${ends(L.end) ? '' : ', end ' + JSON.stringify(L.end)}${L.skip.fresh ? '' : ', same world'})`);
+  }
+  // All nine pairings, on the first map.
+  for (let you = 0; you < 3; you++) for (let foe = 0; foe < 3; foe++) {
+    const L = await run(0, you, foe, -1, false);
+    check(!L.d19.body1Alive && !L.d32.hqAlive && ends(L.end) && L.b1team === L.E && L.b2team === L.P, `sides ${['Ironhold', 'Veyl', 'Gloam'][you]} against ${['Veyl', 'Gloam', 'Ironhold'][foe]}: the intro plays through (teams ${L.P} and ${L.E})`);
+  }
+  // A map already watched goes straight to the last shot; Watch intro plays it from the start.
+  const again = await p.evaluate(() => { document.querySelectorAll('#sides button')[0].click(); document.querySelectorAll('#foes button')[0].click(); __ore.picker.choose(0); const a = __ore.fly.state(); document.getElementById('mpWatch').click(); const b = __ore.fly.state(); return { a: [a.mode, a.t], b: [b.mode, b.t] }; });
+  check(again.a[0] === 'map' && again.a[1] >= 32 && again.b[0] === 'air' && again.b[1] === 0, `a watched map opens on its last shot (${again.a}), Watch intro starts it over (${again.b})`);
+  // Play from the map card starts a clean match: a new world, the clock at 0, nothing counted from the intro.
+  const m = await p.evaluate(() => { const f = __ore.fly; f.held = true; f.to(37, true); const g0 = __ore.game; document.getElementById('mpPlay').click(); const g = __ore.game;
+    return { fresh: g !== g0, phase: g.phase, time: g.time, staged: g.units.filter(u => u.id >= 1000000).length + g.buildings.filter(b => b.id >= 999000).length, kills: g.tally.kills, deaths: g.tally.deaths, me: !!g.me, fly: __ore.fly.on, hud: !document.getElementById('hud').classList.contains('flyhud'), menu: document.getElementById('menu').hidden, card: document.getElementById('mpCard').classList.contains('on'), own: Object.prototype.hasOwnProperty.call(g, 'update') || Object.prototype.hasOwnProperty.call(g0, 'update') }; });
+  check(m.fresh && m.phase === 'play' && m.time === 0 && m.staged === 0 && !m.kills && !m.deaths && m.me, `Play starts a fresh match (clock ${m.time}, ${m.staged} staged left, kills ${m.kills}, deaths ${m.deaths})`);
+  check(!m.fly && m.hud && m.menu && !m.card && !m.own, 'the intro has let go of the game, the HUD and the screen');
+  const career1 = await p.evaluate(() => (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('ore-else') || '{}'); } catch { /* none */ } return JSON.stringify([localStorage.getItem('ore-else-career'), o.ore || 0, o.camp || 0, o.sd || 0]); })());
+  check(career0 === career1, `the career and records are untouched by the intros${career0 === career1 ? '' : ` (${career0.slice(0, 300)} → ${career1.slice(0, 300)})`}`);
+  // Leaving mid-intro (Back to the menu, by way of a skip) cleans up.
+  const out = await p.evaluate(() => { __ore.quit?.(); __ore.picker.choose(1); const f = __ore.fly; f.held = true; f.to(15); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' })); document.getElementById('mpBack').click();
+    return { fly: f.on, ui: !!document.getElementById('fly'), menu: !document.getElementById('menu').hidden, phase: __ore.game.phase, staged: __ore.game.units.filter(u => u.id >= 1000000).length }; });
+  check(!out.fly && !out.ui && out.menu && out.phase === 'menu' && !out.staged, `Back from the map card leaves nothing behind (${JSON.stringify(out)})`);
+} finally { await b.close(); }
+console.log(fail.length ? `\n${fail.length} FAILED` : '\nall passed'); process.exit(fail.length ? 1 : 0);

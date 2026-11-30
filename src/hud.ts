@@ -1,4 +1,5 @@
 // The heads-up display: plain HTML over the canvas, laid out in a 900-unit-tall space and scaled to fit.
+import { coverLive } from './cover';
 import type { Closed } from './career';
 import { drawMap as drawGround } from './terrain';
 import { sheetFurniture, drawSheet, type Sheet } from './mapsheet';
@@ -356,7 +357,7 @@ export class Hud {
     const pts = hid ? [[mhx - reach * 1.45, mhz - reach], [mhx + reach * 1.45, mhz + reach]] : [[0, 0], [OUTPOST.x, OUTPOST.z], ...NORTH_PATH, ...(MAP.sites || [])], bx0 = Math.min(...pts.map(p => p[0])) - 26, bx1 = Math.max(...pts.map(p => p[0])) + 26, bz0 = Math.min(...pts.map(p => p[1])) - 22, bz1 = Math.max(...pts.map(p => p[1])) + 22;
     const S = 260, span = Math.max(bx1 - bx0, (bz1 - bz0) / .69), x0 = (bx0 + bx1) / 2 - span / 2, z0 = (bz0 + bz1) / 2 - span * .345, k = S / span, X = (x: number) => (x - x0) * k, Z = (z: number) => (z - z0) * k;
     const near = (x: number, z: number) => !hid || Math.hypot(x - mhx, z - mhz) < 95;
-    { const roads = hid ? MAP.roads || [] : [[...roadPt(4), ...roadPt(ROAD.len + 6)]], key = ['p', MAP.name, x0.toFixed(1), z0.toFixed(1), k.toFixed(4), g.props.length].join('|');
+    { const roads = hid ? MAP.roads || [] : [[...roadPt(4), ...roadPt(ROAD.len + 6)]], key = ['p', MAP.name, x0.toFixed(1), z0.toFixed(1), k.toFixed(4), g.props.length, coverLive(g)].join('|');
       let sh = this.sheets[2]; if (!sh || sh.key !== key) sh = this.sheets[2] = { key, cv: drawSheet({ S, H: 180, q, X, Z, k, props: g.props, roads, big: true, title: MAP.name, sub: '', blank: false }) };
       c.drawImage(sh.cv, 0, 0, S, 180); }
     drawGround(c, X, Z, k, g.myTeam, near);
@@ -394,7 +395,7 @@ export class Hud {
     const S = 260, span = Math.max(bx1 - bx0, (bz1 - bz0) / .69), x0 = (bx0 + bx1) / 2 - span / 2, z0 = (bz0 + bz1) / 2 - span * .345, k = S / span, X = (x: number) => (x - x0) * k, Z = (z: number) => (z - z0) * k;
     const fog = g.fog; fog.update(g, .12);
     // The ground is a surveyor's sheet (src/mapsheet.ts), drawn once for this frame of the map and kept.
-    { const roads = hid ? MAP.roads || [] : [[...roadPt(4), ...roadPt(ROAD.len + 6)]], live = g.spires.length, key = [big, MAP.name, x0.toFixed(1), z0.toFixed(1), k.toFixed(4), live, fac(g.myTeam)].join('|'), slot = big ? 1 : 0;
+    { const roads = hid ? MAP.roads || [] : [[...roadPt(4), ...roadPt(ROAD.len + 6)]], live = g.spires.length + coverLive(g), key = [big, MAP.name, x0.toFixed(1), z0.toFixed(1), k.toFixed(4), live, fac(g.myTeam)].join('|'), slot = big ? 1 : 0;
       let sh = this.sheets[slot]; if (!sh || sh.key !== key) sh = this.sheets[slot] = { key, cv: drawSheet({ S, H: 180, q, X, Z, k, props: g.props, roads, big, title: MAP.name, sub: '', blank: false }) };
       c.drawImage(sh.cv, 0, 0, S, 180); }
     if (!hid) { c.fillStyle = 'rgba(53,224,200,.16)'; c.beginPath(); c.arc(X(OUTPOST.x - 2 * ROAD.dx), Z(OUTPOST.z - 2 * ROAD.dz), 20 * k, 0, 7); c.fill(); }

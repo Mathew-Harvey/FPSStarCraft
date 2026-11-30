@@ -14,6 +14,7 @@ export const FP_BINDS: Bind[] = ([
   ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Jump up'], ['AltLeft', 'Dash'], ['ControlLeft', 'Crouch (sprinting: slide)'], ['Mouse3', 'Crouch, second key'],
   ['Tab', 'Swap wheel'], ['KeyF', 'Swap into target'],
   ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill, or own gun'], ['Digit2', 'Build, or found gun 1'], ['Digit3', 'Found gun 2'], ['Digit4', 'Rack at the barracks'],
+  ['KeyI', 'Inspect found gun'],
   ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
   ['KeyN', 'Command view'], ['KeyM', 'Map'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
 ] as [string, string][]).map(([id, label]) => ({ id, label, def: id, grp: 'First person' }));
@@ -82,8 +83,8 @@ export function rebind(set: 'fp' | 'cmd', id: string, code: string) {
   if (code === def(id)) delete map[id]; else map[id] = code;
 }
 /** Which key set a save was made with: 2 put the jump on Space, the dash on Left Alt and crouch on Left Ctrl; 3 moved the rack from L to 4
- *  (L and the arrows are player two's in split screen). */
-export const KEYS_VER = 3;
+ *  (L and the arrows are player two's in split screen); 4 added the found gun's inspect on I. */
+export const KEYS_VER = 4;
 /** Reads saved bindings, keeping only ones for actions that still exist. A save from before key set 2 had the dash under the id 'Space': that
  *  binding moves to the dash's new id, and an action that had taken Space in a swap with the dash takes Left Alt instead (the dash's new
  *  key), so every key still does one thing and Space is the jump. */
@@ -94,6 +95,9 @@ export function loadKeys(fp: any, cmd: any, layout: any, ver?: any) {
   if (fp && typeof fp === 'object' && !(ver >= 3)) { const o: Record<string, any> = { ...fp }; delete o.KeyL;
     if (typeof fp.KeyL === 'string') o.Digit4 = fp.KeyL; else if (Object.values(fp).includes('Digit4')) o.Digit4 = 'KeyL';
     fp = o; }
+  // Key set 4 added the inspect on I. A save that had already moved something onto I keeps it there, and the inspect takes the first of
+  // K, J, O, P that save leaves free (or stays on I when none is), so no key does two things.
+  if (fp && typeof fp === 'object' && !(ver >= 4) && Object.values(fp).includes('KeyI')) { const used = new Set(Object.values(fp)), free = ['KeyK', 'KeyJ', 'KeyO', 'KeyP'].find(k => !used.has(k)); if (free) fp = { ...fp, KeyI: free }; }
   if (fp && typeof fp === 'object') for (const b of FP_BINDS) if (typeof fp[b.id] === 'string' && fp[b.id] !== b.def) KB.fp[b.id] = fp[b.id];
   if (cmd && typeof cmd === 'object') for (const b of CMD_BINDS) if (typeof cmd[b.id] === 'string' && cmd[b.id] !== b.def) KB.cmd[b.id] = cmd[b.id];
   if (layout === 'grid' || layout === 'name') KB.layout = layout;

@@ -1,11 +1,12 @@
-// The story campaign: 42 jobs across four acts and three side jobs. Each job teaches part of one side and moves the story on.
+// The story campaign: 44 jobs across four acts and three side jobs. Each job teaches part of one side and moves the story on.
 // Act 1 plays the Ironhold Charter, Act 2 the Veyl, Act 3 the Gloam, and Act 4 one job for each against Charter Security.
 // Jobs where the player is at the outpost end of the map run on a hidden local host (see split.ts); the job's script runs there.
 import type { Game } from './game';
 import type { BKind, Kind, Building, Unit } from './data';
-import { SIDE, FACTION, MAP, ROAD, VHOME, STORY, UNIT, BLD, roadPt, foeOf, fac, isWorker } from './data';
+import { SIDE, FACTION, MAP, ROAD, VHOME, STORY, UNIT, BLD, roadPt, foeOf, fac, isWorker, swapEnd } from './data';
 import { abilitiesOf } from './core/ability';
 import { addStatus } from './core/status';
+import { usedOf } from './core/cargo';
 import { isEnemy, type TeamPlan } from './core/sides';
 import * as TR from './terrain';
 import { silent } from './factions/veyl/fields';
@@ -26,7 +27,7 @@ export interface Mission {
   raids: boolean; auto: boolean;
   /** Fixed light for the whole job, 0 day to 1 night. Left out, the light follows the clock as usual. */ dusk?: number;
   /** Charter Security: which end of the map wears company grey, if any. */ charter?: 'home' | 'out';
-  /** The builder cannot be switched on (job 11), weapons are locked (job 21), losing the home building does not end the job. */
+  /** The builder cannot be switched on (job 12), weapons are locked (job 25), losing the home building does not end the job. */
   lockAuto?: boolean; noFire?: boolean; noHq?: boolean;
   /** The words in front of a countdown in the goal line, when the job keeps `ms.clock`. */ clockLabel?: string;
   /** What the squad should go for when it pushes, if not the usual. */
@@ -37,6 +38,7 @@ export interface Mission {
   /** A side job opens once this many story jobs are done. */ opens?: number;
   /** On a hidden map, the build plan the bot side follows (an index into DOCTRINES in doctrine.ts: 1 early rush, 2 dig in, 3 second base early). */ plan?: number;
   /** A team job: the start layout on a map with more than two starts (see core/sides.ts). The player holds start 0; every other start is a bot. */ team?: TeamPlan;
+  /** A set piece the job adds to a map that has none of its own (models.ts): 'rigs' puts the three Deep Charge rigs on the far ore fields. */ props?: 'rigs';
 }
 
 // ---------------------------------------------------------------- helpers the jobs share
@@ -56,6 +58,8 @@ const banked = (g: Game) => me(g) === SIDE.home ? g.stats.mined : g.stats.minedV
 const upped = (g: Game, team = me(g)) => Object.values(g.upOf(team)).some(Boolean);
 const propUp = (g: Game, name: string) => g.props.filter(p => p.alive && p.name === name).length;
 const propDown = (g: Game, name: string) => g.props.filter(p => !p.alive && p.name === name).length;
+/** Heavy Metal: how much of the hot blast stoves is still standing, in percent. */
+const stovesLeft = (g: Game) => { const q = g.props.find(p => p.name === 'Hot blast stoves'); return q && q.alive ? Math.ceil(q.hp / q.maxHp * 100) : 0; };
 /** The body the player is in: the local one, or on a local host the one a seat is driving. */
 const body = (g: Game): Unit | null => g.me && g.me.alive ? g.me : g.units.find(u => u.alive && u.pilot > 0) || null;
 const near = (u: { pos: { x: number; z: number } } | null, x: number, z: number, r: number) => !!u && Math.hypot(u.pos.x - x, u.pos.z - z) < r;
@@ -100,8 +104,50 @@ const fluxIn = (g: Game, s: Record<string, number>) => { const f = g.flux(me(g))
 const farHq = (g: Game) => g.hqs(me(g)).find(b => Math.hypot(b.pos.x, b.pos.z) > 40) || null;
 /** Shaft Mines the player's side has in the ground on the middle of the road (from 30% to 65% of the way to the far end, within 12 m of it). */
 const mines = (g: Game) => g.units.filter(u => { if (!u.alive || u.kind !== 'shaftmine' || u.team !== me(g)) return false; const dx = u.pos.x - ROAD.x, dz = u.pos.z - ROAD.z, a = dx * ROAD.dx + dz * ROAD.dz; return a > ROAD.len * .3 && a < ROAD.len * .65 && Math.abs(dx * ROAD.dz - dz * ROAD.dx) < 12; }).length;
-/** Job 6: the top of the ledge over the Switchback canyon road (map 1). Job 10: the middle of the island south of the Needle's Eye road (map 20). */
+/** Job 6: the top of the ledge over the Switchback canyon road (map 1). Job 11: the middle of the island south of the Needle's Eye road (map 20). */
 const LEDGE: [number, number] = [78.8, -47.6], ISLE: [number, number] = [91, -103];
+
+/** The ways over the lava on the Slagworks (MapDef.bars): the gaps between the pieces of each channel, as [x, z, width], nearest the yard first.
+ *  `near` is the channel nearer the yard, `far` the other. A gap up to 24 m wide has an iron bridge over it, a wider one is a slag causeway
+ *  (theme-slag.ts draws them the same way). Worked out once per match from the ground, so it follows the map if the channels move. */
+const lavaWays = new WeakMap<Game, { near: number[][]; far: number[][] }>();
+export function lavaCrossings(g: Game) {
+  let w = lavaWays.get(g); if (w) return w;
+  const lines = new Map<number, TR.Bar[]>(); for (const B of TR.TER.bars) if (B.kind === 'lava') { const l = lines.get(B.line) || []; l.push(B); lines.set(B.line, l); }
+  const [mx, mz] = MAP.mid || [0, 0], rad = MAP.rad || 200, yd = (p: number[]) => Math.hypot(p[0], p[1]);
+  const gaps = [...lines.values()].map(bs => { const out: number[][] = [];
+    for (let j = 0; j + 1 < bs.length; j++) { const B = bs[j], N = bs[j + 1]; if (N.i - B.i < 2) continue; const x = (B.bx + N.ax) / 2, z = (B.bz + N.az) / 2; if (Math.hypot(x - mx, z - mz) < rad - 20) out.push([x, z, Math.hypot(N.ax - B.bx, N.az - B.bz)]); }
+    return out.sort((a, b) => yd(a) - yd(b)); }).filter(l => l.length).sort((a, b) => yd(a[0]) - yd(b[0]));
+  lavaWays.set(g, w = { near: gaps[0] || [], far: gaps[1] || [] }); return w;
+}
+/** A crossing as the crew would name it: by what it is nearest, the furnace road, the near ore field or the flank. */
+function wayName([x, z, w]: number[]) {
+  const end = roadPt(ROAD.len), dRoad = segDist(x, z, ROAD.x, ROAD.z, end[0], end[1]), dExp = Math.hypot(x - MAP.exp[0], z - MAP.exp[1]), dFlank = Math.min(...MAP.flank.map(p => Math.hypot(x - p[0], z - p[1])));
+  const kind = w <= 24 ? 'bridge' : 'causeway';
+  return dRoad <= Math.min(dExp, dFlank) ? `the ${kind} on the ${MAP.road}` : dExp <= dFlank ? `the ${kind} by the ore field` : `the ${kind} by the ${MAP.flankName}`;
+}
+const segDist = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
+/** Cold Furnace: the three crossings of the near channel nearest the yard, and how many of them have a finished Dugout of the player's within 14 m. */
+const nearWays = (g: Game) => lavaCrossings(g).near.slice(0, 3);
+const dugWays = (g: Game) => nearWays(g).filter(([x, z]) => g.ownB('dugout', true, me(g)).some(b => near(b, x, z, 14))).length;
+/** Sends a column like `send`, but by way of the given points instead of down the road. */
+function sendOver(g: Game, team: number, kinds: Kind[], key: string, via: number[][], to?: [number, number]) {
+  const us = send(g, team, kinds, key, to); us.forEach((u, i) => { (u.order as { path?: number[][] }).path = via.map(p => [p[0] + (i % 3) - 1, p[1] + (i % 2)]); }); return us;
+}
+/** The blast furnace in the middle of the Slagworks: where it stands and how far its walls reach. */
+const furnace = (g: Game) => { const q = g.props.find(p => p.name === 'Blast furnace'); return q ? { x: q.x, z: q.z, r: q.r } : { x: (MAP.mark || [0, 0])[0], z: (MAP.mark || [0, 0])[1], r: 8 }; };
+
+/** Capwood's fallen cap: its stem lies over the middle lane on two root pillars (the plain map's arch). The pillars are the parts that can be cut
+ *  through; once one goes, the stem comes down. Found by where they stand, not by name, at the job's start. */
+const capAt = (): [number, number] => roadPt(MAP.arch || ROAD.len * .5, 0);
+const pillarsOf = new WeakMap<Game, { p: Game['props'][number][] }>();
+const pillars = (g: Game) => { let c = pillarsOf.get(g); if (!c) { const [x, z] = capAt(); pillarsOf.set(g, c = { p: g.props.filter(q => q.solid && q.y0 === 0 && !q.dress && Math.hypot(q.x - x, q.z - z) < 11) }); } return c.p; };
+/** How much of the fallen cap is left, as the weaker pillar's share of its health (0 once a pillar is through). */
+const capLeft = (g: Game) => { const ps = pillars(g); return !ps.length ? 100 : ps.some(q => !q.alive) ? 0 : Math.ceil(Math.min(...ps.map(q => q.hp / q.maxHp)) * 100); };
+/** The player's Quillbacks standing on top of one of Capwood's root shelves (the hand-laid high ground, MapDef.shelves). */
+const onShelf = (g: Game) => g.own('quillback', me(g)).filter(u => !u.inside && TR.h(u.pos.x, u.pos.z) > 2 && TR.TER.ridges.some(R => R.kind === 'ledge' && segDist(u.pos.x, u.pos.z, R.ax, R.az, R.bx, R.bz) < R.r + 1)).length;
+/** Capwood's three lanes from the yard end, as waypoints: the middle lane is the road, the north lane runs by the flank, the south lane is the north lane turned round the middle. */
+const lanes = (): number[][][] => { const f = MAP.flank; return [[roadPt(ROAD.len * .2), roadPt(ROAD.len * .35)], [f[f.length - 1], f[Math.floor(f.length / 2)]], [swapEnd(f[0][0], f[0][1]), swapEnd(f[Math.floor(f.length / 2)][0], f[Math.floor(f.length / 2)][1])]]; };
 
 /** A Veyl building standing outside every song field, so it does nothing. */
 const quiet = (g: Game, b: Building) => silent(g, b);
@@ -193,9 +239,9 @@ const DAY = .05, DUSK = .55, NIGHT = .85;
 const job = (n: number, act: number, m: Omit<Mission, 'tag' | 'act' | 'out'> & { out?: boolean }): Mission => ({ ...m, tag: `Job ${n}`, act, out: m.out ?? m.side !== 0 });
 
 // ================================================================ Act 1: Dig
-// Fourteen jobs, one new piece of the Ironhold kit each: the yard (1, 2), Flux (3), the Lab Bay (4), a second base (5), high ground (6),
-// tier three and siege (7), Sappers (8), unseen bodies and detectors (9), fliers and transport (10), the command view (11), orders from
-// the command view and the crew bonus (12), scouting a hidden map and reading a build plan (13), all of it (14).
+// Fifteen jobs, one new piece of the Ironhold kit each: the yard (1, 2), Flux (3), the Lab Bay (4), a second base (5), high ground (6),
+// lava, crossings and the Dugout (7), tier three and siege (8), Sappers (9), unseen bodies and detectors (10), fliers and transport (11),
+// the command view (12), orders from the command view and the crew bonus (13), scouting a hidden map and reading a build plan (14), all of it (15).
 const ACT1: Mission[] = [
   job(1, 1, {
     name: 'First Shift', side: 0, foe: 1, map: 0, diff: 0, dusk: DAY, teaches: 'Walking, drilling, banking ore, jumping bodies, the Linesman rifle',
@@ -349,26 +395,68 @@ const ACT1: Mission[] = [
     cutOut: ['rings'],
   }),
   job(7, 1, {
-    name: 'Heavy Metal', side: 0, foe: 1, map: 0, diff: 0, dusk: DAY, teaches: 'Tier three: the Foundry and the Gantry; a Lab Bay on the Machine Shop for the Pile Driver and its anchor; wrecking the map',
-    brief: 'The Foundry builds the Gantry, a walking crane with two cannons. With a Lab Bay on the Machine Shop you can also build a Pile Driver: press C in it to anchor, and once its stakes are down it shells anything 13 to 30 metres away. Everything on this map can be broken, and that includes the Needle\'s Eye, the rock arch over the road. Shoot out one leg and the top falls on whatever is under it. Then shell a Brood Pit from out of its guards\' reach and cave it in.',
+    name: 'Cold Furnace', side: 0, foe: 1, map: 9, diff: 0, teaches: 'Ground nobody walks on: lava channels, and the bridges and causeways over them as choke points; the Dugout, and calling crew into it (N)',
+    brief: 'The Slagworks. The Charter built this smelter to melt Tithe ore into ingots, and shut it the year it opened. Two channels of lava cross the works, and nobody can walk on lava. The only ways over are iron bridges where a channel is narrow and slag causeways where it is wide, and the Veyl have to use them too. A Dugout seats four Linesmen, who shoot out of it from under a roof. Dig one in at each of the three crossings nearest the yard, then stand at one and press N to call your crew in. Then get a Rigger to the cold blast furnace in the middle of the works and drill the plug out of its tap hole. Aggie wants to see what is inside.',
+    allow: [...IRON_T1, 'machineshop', 'twinbay', 'labbay', 'assay', 'mast'], units: ['linesman', 'dustbike', 'breacher', 'patch', 'longshot'], raids: false, auto: false, cutOut: ['lastmelt'],
+    objectives: [
+      { text: g => `Dig a Dugout in at each of the three crossings nearest the yard (${dugWays(g)}/${nearWays(g).length})`, done: g => nearWays(g).length > 0 && dugWays(g) >= nearWays(g).length },
+      { text: () => 'Call four of your crew into a Dugout (N at the Dugout)', done: g => g.ownB('dugout', true, me(g)).some(b => usedOf(b) >= 4) },
+      { text: g => `Hold the crossings through three Veyl attacks (${Math.min(3, g.ms.held || 0)}/3)`, done: g => (g.ms.held || 0) >= 3 },
+      { text: g => g.ms.at ? `Drill the plug out of the tap hole (${Math.min(20, Math.floor(g.ms.plug || 0))}/20 s)` : 'Get a Rigger to the blast furnace in the middle of the works', done: g => (g.ms.plug || 0) >= 20 },
+    ],
+    setup: g => { hush(g, them(g)); },
+    tick: (g, s, dt) => {
+      s.t0 = (s.t0 || 0) + dt; const ways = nearWays(g), far = lavaCrossings(g).far, f = furnace(g), b = body(g);
+      const dugs = dugWays(g), full = g.ownB('dugout', true, me(g)).some(d => usedOf(d) >= 4);
+      // Three attacks, each over a different crossing: a bridge, the causeway on the road, the other bridge. The next one comes 40 s after the
+      // last is wiped out. One still alive after two and a half minutes gets more Veyl behind it, so a yard that does nothing is overrun.
+      const order = [1, 0, 2].filter(i => i < ways.length), n = s.held || 0;
+      if (!s.live && n < 3 && order.length && s.t0 > (s.next ?? 200) && (n > 0 || dugs > 0 || s.t0 > 200)) {
+        const w = ways[order[n % order.length]], fw = far.slice().sort((p, q) => Math.hypot(p[0] - w[0], p[1] - w[1]) - Math.hypot(q[0] - w[0], q[1] - w[1]))[0];
+        s.live = 1; s.sentT = s.t0; s.via = order[n % order.length];
+        sendOver(g, them(g), [...Array(4 + n).fill('cantor'), 'lancer', ...(n ? ['lancer'] : [])] as Kind[], 'w' + n, fw ? [fw, w] : [w]);
+        say(g, PIM, n === 0 ? `Five Veyl heading for ${wayName(w)}. Gary isn't with them. I checked.` : n === 1 ? `Seven this time, going for ${wayName(w)}.` : `Eight going for ${wayName(w)}. It's the last way over they haven't tried.`, 'al');
+      }
+      if (s.live && !left(g, 'w' + n)) { s.live = 0; s.held = n + 1; s.next = s.t0 + 40; }
+      if (s.live && s.t0 > s.sentT + 150) { s.sentT = s.t0; const w = ways[s.via]; sendOver(g, them(g), ['cantor', 'cantor', 'cantor', 'lancer'], 'w' + n, [w]); once(g, s, 'l9', true, PIM, 'There are still Veyl on our side of the lava, and more are coming over behind them.', 'al'); }
+      // The plug: a Rigger stood at the furnace's wall drills it out in twenty seconds.
+      const rig = b && b.kind === 'rigger' && near(b, f.x, f.z, f.r + 6) ? b : g.own('rigger', me(g)).find(u => near(u, f.x, f.z, f.r + 6)) || null;
+      if (rig) s.at = 1; if (s.at && (s.plug || 0) < 20) held(s, 'plug', dt, !!rig);
+      once(g, s, 'l1', s.t0 > 3, AG, 'Nobody walks on lava. Not you and not the Veyl. They have to come over the bridges and the causeways, so that is where you stand.');
+      once(g, s, 'l2', s.t0 > 16, QM, 'The Slagworks is a closed site. A closed site has no safety budget. Noted.');
+      once(g, s, 'l3', s.t0 > 40, MO, 'Four to one you step in the lava before the shift is out. Please don\'t make me win.');
+      once(g, s, 'l4', dugs > 0, QM, 'Dugout dug. One hundred ore for a hole with a roof on it. Noted.');
+      once(g, s, 'l5', full, MO, 'Four of them in a hole. Two to one the Veyl just walk round it.');
+      if (s.l5 && !s.l5t) s.l5t = s.t0; once(g, s, 'l6', !!s.l5t && s.t0 > s.l5t + 5, AG, 'They can\'t walk round it. That\'s what the lava is for.');
+      once(g, s, 'l7', !!s.at, AG, 'That\'s the furnace. The plug is in the tap hole at the bottom. Drill it out.');
+      once(g, s, 'l8', (s.plug || 0) >= 20, AG, 'Plug\'s out. Everybody stand back from the tap hole.', 'al');
+    },
+    fail: 'The Headframe is scrap. The Veyl came over the lava and nobody was at the crossings.',
+    outro: 'The crossings held and the plug is out of the tap hole. Aggie has sent everyone else back to the yard so she can look into the furnace on her own.',
+  }),
+  job(8, 1, {
+    name: 'Heavy Metal', side: 0, foe: 1, map: 9, diff: 0, teaches: 'Tier three: the Foundry and the Gantry; a Lab Bay on the Machine Shop for the Pile Driver and its anchor; wrecking the map',
+    brief: 'Back at the Slagworks. The Foundry builds the Gantry, a walking crane with two cannons. With a Lab Bay on the Machine Shop you can also build a Pile Driver: press C in it to anchor, and once its stakes are down it shells anything 13 to 30 metres away. Everything on this map can be broken. Head office wants the steel in the old works, so knock down the hot blast stoves, the three towers across the road from the furnace, and the Quartermaster will book them as scrap. Then shell a Brood Pit from out of its guards\' reach and cave it in.',
     allow: IRON_T3, units: ['linesman', 'dustbike', 'breacher', 'patch', 'longshot', 'gantry', 'piledriver'], raids: true, auto: false,
     objectives: [
       { text: () => 'Build a Foundry', done: g => has(g, 'foundry') },
       { text: () => 'Field a Gantry walker', done: g => (g.ms.gantry || 0) > 0 },
-      { text: () => 'Bring down the Needle\'s Eye', done: g => !g.props.some(p => p.alive && p.name === 'Needle\'s Eye' && p.y0 > 0) },
+      { text: g => `Knock down the hot blast stoves (${stovesLeft(g)}% standing)`, done: g => !propUp(g, 'Hot blast stoves') },
       { text: () => 'Anchor a Pile Driver within 30 m of a Brood Pit (C in the Pile Driver)', done: g => g.ms.anch === 1 },
       { text: g => `Cave in a Brood Pit (${2 - g.pits().length}/1)`, done: g => g.pits().length < 2 },
     ],
+    // In a skirmish the stoves take 16000 to bring down. Here they take 2400, about what the arch on Needle's Eye took when this job was there.
+    setup: g => { for (const q of g.props) if (q.alive && q.name === 'Hot blast stoves') { q.maxHp = q.hp = 2400; } },
     tick: (g, s) => {
-      if (!s.gantry && own(g, 'gantry')) { s.gantry = 1; g.dir.wave(['warden', 'cantor', 'cantor', 'cantor', 'cantor']); say(g, MO, 'I want it noted that I love her. Also, a Warden column is coming, and it has to walk under the arch.'); }
+      if (!s.gantry && own(g, 'gantry')) { s.gantry = 1; g.dir.wave(['warden', 'cantor', 'cantor', 'cantor', 'cantor']); say(g, MO, 'I want it noted that I love her. Also, a Warden column is coming over the causeway on the furnace road.'); }
       if (!s.anch && g.own('piledriverset' as Kind).some(u => g.pits().some(p => Math.hypot(p.pos.x - u.pos.x, p.pos.z - u.pos.z) < 31))) s.anch = 1;
-      once(g, s, 'l1', s.gantry === 1 && !g.props.some(p => p.alive && p.name === 'Needle\'s Eye' && p.y0 > 0), QM, 'Scenery written off. Noted.');
+      once(g, s, 'l1', !propUp(g, 'Hot blast stoves'), QM, 'Hot blast stoves recovered as scrap. Credited to head office, not to you. Noted.');
       once(g, s, 'l2', !!s.anch, AG, 'Stakes are down. Now it can\'t move, so somebody stand in front of it.');
     },
     target: g => g.pits().length > 1 ? g.pits()[0] : null,
-    outro: 'An arch, a Brood Pit and a Warden, all flat. Moss is taking bets on what the Gantry can step on next.',
+    outro: 'Three stoves, a Brood Pit and a Warden, all flat. Moss is taking bets on what the Gantry can step on next.',
   }),
-  job(8, 1, {
+  job(9, 1, {
     name: 'Ground Rules', side: 0, foe: 1, map: 2, diff: 1, dusk: DUSK, teaches: 'Sappers: Shaft Mines (C) and Satchels (T)',
     brief: 'Glass Flats, at dusk. Every evening a Warden walks the west causeway with a Cantor guard and flattens whatever the survey crew left out. A Sapper digs Shaft Mines: press C and the mine goes into the ground where you look, unseen, and blows up the first enemy that steps near it. Dig four on the causeway, halfway between the yard and the Veyl, before the column comes. Then press T at the Reed Gate to plant a Satchel on it.',
     allow: [...IRON_T1, 'machineshop', 'twinbay', 'labbay', 'assay'], units: ['linesman', 'dustbike', 'breacher', 'patch', 'sapper'], raids: false, auto: false,
@@ -391,7 +479,7 @@ const ACT1: Mission[] = [
     target: g => g.gate(),
     outro: 'The causeway is quiet and the Reed Gate is a crater. The survey crew can leave its gear out overnight.',
   }),
-  job(9, 1, {
+  job(10, 1, {
     name: 'Lamps', side: 0, foe: 1, map: 0, diff: 1, dusk: NIGHT, teaches: 'Unseen bodies and detectors: the Flak Tower and the Spotlight',
     brief: 'Riggers on the north field are being cut down at night, and nobody has seen who does it. The Veyl have bodies you cannot see. Nobody can aim at an unseen body until a detector is near it: a Flak Tower sees unseen bodies within 11 metres, and the Spotlight research at the Assay Office lets every Watchpost do the same. Light up the north field and kill what comes for the Riggers.',
     allow: [...IRON_T1, 'machineshop', 'twinbay', 'labbay', 'assay', 'flaktower'], units: ['linesman', 'dustbike', 'breacher', 'patch', 'sapper'], raids: false, auto: false,
@@ -418,7 +506,7 @@ const ACT1: Mission[] = [
     },
     outro: 'The unseen Veyl that cut down the Riggers are dead, and the north field has lamps on it all night. Pim has started sleeping with the light on.',
   }),
-  job(10, 1, {
+  job(11, 1, {
     name: 'Air Freight', side: 0, foe: 1, map: 20, diff: 1, dusk: DAY, teaches: 'The Hangar, the Hopper (carries eight beds of crew), islands only fliers reach, flying in first person',
     brief: 'Large map. The rings in the core run deeper under the island of rock south of the canyon, and no road or ramp goes up there. A Hangar builds Hoppers, which fly and carry eight beds of crew. Jump into the Hopper, fly it down beside a Rigger and some Linesmen and press the right mouse button to load them. Land on the island and press it again to let them out. The Rigger drills for twenty seconds, and then the Hopper flies it home.',
     allow: [...IRON_T3, 'hangar'], units: ['linesman', 'dustbike', 'breacher', 'patch', 'longshot', 'sapper', 'gantry', 'piledriver', 'hopper'], raids: true, auto: false,
@@ -443,7 +531,7 @@ const ACT1: Mission[] = [
     },
     outro: 'The island core has the same rings, closer together. Aggie has started keeping the cores in her own locker.',
   }),
-  job(11, 1, {
+  job(12, 1, {
     name: 'Off the Books', side: 0, foe: 1, map: 2, diff: 1, dusk: NIGHT, teaches: 'Running the yard with no Quartermaster, the command view (N), control groups (Ctrl and a number), the Survey Rig and Haul Drones',
     brief: 'Glass Flats, at night. The Quartermaster has switched itself off to re-forecast, so nothing gets built unless you build it. Press N to lift out of your body into the command view, where you can see the whole yard and give orders from above. Drag a box round fighters and press Ctrl and a number to make a control group; press the number again to pick them. Refit a Headframe into a Survey Rig (J at the Headframe) to call down Haul Drones (P), then keep three bases standing while the raids get bigger.',
     allow: IRON_T3.concat(['hangar']), units: IRON_UNITS.filter(k => k !== 'claimbarge' && k !== 'gadfly' && k !== 'surveyor' && k !== 'flakkite'), raids: true, auto: false, lockAuto: true,
@@ -471,7 +559,7 @@ const ACT1: Mission[] = [
     outro: 'Three bases stood all night with nobody but you building. Head office wants the Switchback outpost cleared by the end of the week.',
     cutOut: ['queue'],
   }),
-  job(12, 1, {
+  job(13, 1, {
     name: 'Desk Job', side: 0, foe: 1, map: 0, diff: 0, dusk: DAY, teaches: 'Orders from the command view: staking a building from above (B), rally points (R), orders in a row (Shift), patrols (P), the idle Rigger and whole army keys (F1, F2). Then the crew bonus for coming back down',
     brief: 'Head office read last night\'s report and made you Acting Shift Supervisor for one shift. The pay is the same. A supervisor gives orders from the command view (N). Up there: click a Rigger, press B, pick the Bunkhouse and click the ground to stake it. Click the Bunkhouse, press R and click the road: every Linesman it trains will walk to that spot by itself. Hold Shift while you give orders and a body does them one after the other. Press P and click, and the picked bodies walk to that spot and back until told otherwise. F1 picks a Rigger with nothing to do. F2 picks every fighter. Then press N to come back down, and knock down a Veyl building with your crew round you.',
     allow: IRON_T3, units: ['linesman', 'dustbike', 'breacher', 'patch', 'sapper', 'longshot', 'gantry', 'piledriver'], raids: true, auto: false, lockAuto: true, cutIn: ['promotion'],
@@ -502,7 +590,7 @@ const ACT1: Mission[] = [
     target: g => g.buildings.find(b => b.alive && b.kind === 'thornspire') || null,
     outro: 'You ran the yard from a chair, and then you knocked a building down on foot. Head office withdrew the promotion at the end of the shift. They did not withdraw the chair rental.',
   }),
-  job(13, 1, {
+  job(14, 1, {
     name: 'Lost Property', side: 0, foe: 1, map: 431, diff: 0, dusk: .3, plan: 1, teaches: 'The biggest maps, where nobody is told where the enemy is: the scout order (H), the full map (M), what your scouts have on record, reading the enemy\'s build plan, answering an early rush, crawling a building on skids (K)',
     brief: 'This is the biggest map, and the Charter\'s chart of it is wrong. A Veyl camp out here has been feeding the raids on the yard. Five roads leave the yard and four of them go nowhere. Press H and your fastest idle body runs down a road nobody has tried. Press M for the full map: it shows only what your crew has seen. A Veyl building a scout has seen stays on the map, and the pause screen lists them and says what they mean. Two Brood Pits and no towers means the Veyl are spending everything on an early attack, so put a Watchpost and a Dugout on the road before it lands. A Bunkhouse can pack onto skids and crawl: stand at it, look where it should go and press K. Then break their Choir Stone.',
     allow: IRON_T3.concat(['hangar']), units: IRON_UNITS.filter(k => k !== 'claimbarge' && k !== 'gadfly' && k !== 'surveyor' && k !== 'flakkite'), raids: false, auto: true, cutIn: ['gridref'],
@@ -536,7 +624,7 @@ const ACT1: Mission[] = [
     fail: 'The Headframe is scrap. The Veyl camp is still not on the chart.',
     outro: 'The raiding camp is gone, and it is on the Charter\'s chart in your handwriting. Head office has replied that this was the wrong outpost. The one they meant is in Switchback Canyon.',
   }),
-  job(14, 1, {
+  job(15, 1, {
     name: 'Ore Else', side: 0, foe: 1, map: 21, diff: 1, dusk: NIGHT, teaches: 'Everything Ironhold on a large map: the Head Office Annex and the Claim Barge, the whole Veyl base, the Warden',
     brief: 'Switchback Canyon, large, at night. This is the job head office asked for. Head office has sent the papers for a Head Office Annex, which lets the Hangar build a Claim Barge, a flying ship with two gun decks. The Ward Pylon halves every hit on Veyl buildings, so break it first. The Brood Pits feed their raids and the Reed Gate feeds their guard. Then break all three Choir Stones, and be ready to hold the yard after. Moss is leading the squad.',
     allow: IRON_ALL, units: IRON_UNITS, raids: true, auto: true,
@@ -567,11 +655,11 @@ const ACT1: Mission[] = [
 ];
 
 // ================================================================ Act 2: Sing
-// Eleven jobs, one new piece of the Chorus each: Tenders and song fields (13), the Brood Pit and Flux (14), the Reed Gate and Far Singing (15),
-// the Ward Pylon, the Mending Pool and the Tuner (16), Mutes and unseen bodies (17), the Kiln and the Listener against dug-in Gloam (18),
-// Choirmasters and the Chord (19), fliers and the Ferry (20), no weapons (21), the Tuning Fork and high ground (22), all of it (23).
+// Twelve jobs, one new piece of the Chorus each: Tenders and song fields (16), the Brood Pit and Flux (17), the Reed Gate and Far Singing (18),
+// the Ward Pylon, the Mending Pool and the Tuner (19), Mutes and unseen bodies (20), the Kiln and the Listener against dug-in Gloam (21),
+// Choirmasters and the Chord (22), scouting a hidden map (23), fliers and the Ferry (24), no weapons (25), the Tuning Fork and high ground (26), all of it (27).
 const ACT2: Mission[] = [
-  job(15, 2, {
+  job(16, 2, {
     name: 'Wrong Body', side: 1, foe: 2, map: 13, diff: 0, dusk: .35, teaches: 'Tenders humming ore, banking at a Choir Stone, song fields, the Hush Well, shields growing back',
     brief: 'You wake up in a Veyl Tender. Held Fifth pulled your mind into it and wants help. A Tender hums ore into its sling with the mouse button and carries it to the Choir Stone. Press 2 to sing a building up. Every Veyl building except a Choir Stone, a Hush Well and a Siphon Bell has to stand inside a song field, the blue ring round a Choir Stone or a Hush Well. The Choir Stone is cracked. Tenders mend it if nothing is hitting it.',
     allow: ['hushwell', 'choir'], units: ['tender'], raids: false, auto: false, cutIn: ['wrongbody'],
@@ -596,7 +684,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The Choir Stone is whole again and eight Tenders are working it. You woke most of them.',
   }),
-  job(16, 2, {
+  job(17, 2, {
     name: 'Brood', side: 1, foe: 2, map: 3, diff: 0, dusk: DAY, teaches: 'The Brood Pit inside a song field, Cantors and Rush, the Siphon Bell and Flux, the Ward Pylon and the Thorn Spire',
     brief: 'The Gloam has a nest on the north ridge. Wake a Brood Pit inside a song field to train Cantors, who run in and cut. Ward Pylons and Thorn Spires cost Flux, the blue gas that comes out of the vents. Sing a Siphon Bell onto a vent and send Tenders to carry the gas home. A Ward Pylon must stand before a Thorn Spire can. Then burn the nest off the ridge.',
     allow: V1, units: ['tender', 'cantor'], raids: false, auto: false,
@@ -622,7 +710,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The ridge is clear and the Bloom on it is drying out. Somebody on the radio sounded like Moss.',
   }),
-  job(17, 2, {
+  job(18, 2, {
     name: 'Salt Road', side: 1, foe: 2, map: 22, diff: 1, dusk: DAY, teaches: 'The Reed Gate, Lancers, a second Choir Stone on a far field, Far Singing, killing Gloam buildings so the Bloom dies',
     brief: 'Glass Flats, large. Wake a Reed Gate. It lets the Brood Pit train Lancers, who shoot from far off, and it sells Far Singing: with it, the Brood Pit sings each new body in at the song field nearest the front instead of at home. Walk Tenders across the flats, raise a Choir Stone on a far ore field and sing your fighters in there. The Gloam has two camps out here. Each Gloam building spreads Bloom around it, and the Bloom dies when the building does.',
     allow: V2, units: ['tender', 'cantor', 'lancer'], raids: false, auto: false,
@@ -647,7 +735,7 @@ const ACT2: Mission[] = [
     outro: 'Both camps are dead and the new Stone is singing. Held Fifth has told you how the glass was made.',
     cutOut: ['howsealed'],
   }),
-  job(18, 2, {
+  job(19, 2, {
     name: 'Old Friends', side: 1, foe: 0, map: 0, diff: 1, dusk: NIGHT, teaches: 'The Ward Pylon and its songs, the Mending Pool, the Tuner and its Glass Wall, energy, Watcher warnings',
     brief: 'Aggie\'s yard thinks the Veyl opened the canyon and killed Moss. The Quartermaster is sending the crew up the road three times tonight. Learn a song at the Ward Pylon. Raise a Mending Pool, which puts shields back on everyone near it. Train a Tuner at the Brood Pit: R puts up a Glass Wall that nobody can walk or shoot through, and it costs 50 of the Tuner\'s energy. Block the road with one when the crew comes. Try not to kill the Riggers.',
     allow: V2, units: ['tender', 'cantor', 'lancer', 'tuner'], raids: false, auto: false,
@@ -670,7 +758,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The crew went home three times. Pim kept calling your name on the old frequency.',
   }),
-  job(19, 2, {
+  job(20, 2, {
     name: 'Quiet Feet', side: 1, foe: 0, map: 1, diff: 1, dusk: NIGHT, teaches: 'The Dusk Hall, the Quiet House, Mutes, unseen bodies and the buildings that can see them',
     brief: 'The Quartermaster has put three Pump Jacks on the vents behind the yard to pay for the next attack. Watchposts guard them. A Mute is unseen: nobody can shoot it unless a detector is near, and a Watchpost is not a detector. Wake a Dusk Hall, then a Quiet House, train three Mutes and break the three Pump Jacks. Keep away from the Flak Tower by the gate, which sees unseen bodies.',
     allow: V3, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute'], raids: false, auto: false,
@@ -701,7 +789,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The Pump Jacks are scrap and the vents are quiet. The yard will not attack again for a while.',
   }),
-  job(20, 2, {
+  job(21, 2, {
     name: 'Listening Post', side: 1, foe: 2, map: 2, diff: 1, dusk: DUSK, teaches: 'The Kiln, the Listener as a flying detector, the Bell, Gloam that dig in and wait',
     brief: 'The Gloam has dug Needlers into the causeway. A dug-in Needler cannot be seen or shot, and it stabs anything that walks over it. Wake a Kiln and fire a Listener: it flies, and every hidden body near it shows up. Fly it ahead of your fighters, kill the dug-in Gloam, then bring Bells up the causeway and break the Gloam camp at the end of it.',
     allow: V4, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute', 'bell', 'listener'], raids: false, auto: false,
@@ -728,7 +816,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The causeway is clear and the camp is down. Moss\'s voice came up through the glass for a second and then stopped.',
   }),
-  job(21, 2, {
+  job(22, 2, {
     name: 'Hold the Note', side: 1, foe: 2, map: 3, diff: 1, dusk: DAY, teaches: 'The Song Archive, the Warden, Choirmasters, Join and the Chord, the Conductor (G), Chorus Lead plans',
     brief: 'The crack is still open. A Warden standing near it can hold the Gloam back, but only while it is alive. The Song Archive lets the Reed Gate wake Wardens and the Brood Pit train Choirmasters. Walk two Choirmasters within 8 m of each other and press V on one of them: both stand still, and in ten seconds they join into a Chord, which hits everything around what it shoots. Keep a Warden by the crack for six minutes. The Conductor builds for you on this job (G). The Chorus Lead pitches plans: Z says yes.',
     allow: V5, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute', 'bell', 'listener', 'choirmaster', 'warden'], raids: false, auto: true, cutIn: ['chord'],
@@ -751,7 +839,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The Warden and the Chord held the note for six minutes. Held Fifth says the Chorus will do this every night, forever.',
   }),
-  job(22, 2, {
+  job(23, 2, {
     name: 'Second Cap', side: 1, foe: 2, map: 430, diff: 1, dusk: .3, plan: 3, teaches: 'Scouting the biggest map as the Veyl: the scout order (H), Listeners as scouts, what is on record, reading a second base as a side that is short of fighters, and hitting it early',
     brief: 'The biggest map. The Gloam has stopped coming out of the crack, because it has rooted somewhere else, and the Chorus does not know where. Press H and your fastest idle body runs down a road nobody has tried. A Listener flies the same road and nothing on the ground can bite it. A Gloam building a scout has seen stays on the map, and the pause screen lists them and says what they mean. A second Mother Cap means the Gloam has spent its ore on growing and is short of fighters for now, and a new Cap has no guard yet. Find the new Cap and break it before it grows one. The Conductor builds for you (G).',
     allow: V5, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute', 'bell', 'listener', 'choirmaster', 'warden'], raids: false, auto: true,
@@ -780,7 +868,7 @@ const ACT2: Mission[] = [
     fail: 'The Choir Stone is broken. The Gloam had two Caps feeding it and the Chorus never found the second.',
     outro: 'The new Cap is dead and the Gloam is back to one. Held Fifth now sends a Listener down every road each morning.',
   }),
-  job(23, 2, {
+  job(24, 2, {
     name: 'Sky Choir', side: 1, foe: 0, map: 20, diff: 1, dusk: DUSK, teaches: 'The Skyloft, Swifts against fliers, Prisms and Omens, the Ferry carrying fighters and unfolding a song field',
     brief: 'The Charter has put a drill on the island south of the road, where nobody can walk. Gadflies guard it. Wake a Skyloft and grow two Swifts, which only shoot fliers, to clear the sky. Then fire a Ferry at the Kiln: R takes on everyone within 4 m, V lets them out. Fly it to the island and press C to unfold it into a song field. With Far Singing, the Brood Pit sings new fighters in at the field nearest your army, and that can be the Ferry\'s. Sing four fighters in on the island and break the drill.',
     allow: V6, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute', 'bell', 'listener', 'ferry', 'choirmaster', 'warden', 'swift', 'prism', 'omen'], raids: false, auto: false, cutIn: ['skychoir'],
@@ -808,7 +896,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The drill is in the sea and the Ferry is folding up again. Held Fifth wants to know what else the Chorus has forgotten.',
   }),
-  job(24, 2, {
+  job(25, 2, {
     name: 'Open Hands', side: 1, foe: 0, map: 10, diff: 0, dusk: DUSK, teaches: 'Walking and dashing with weapons locked, reading Watchpost fire lines',
     brief: 'Weapons are locked for this job. Walk a single Lancer down the road to the yard gate without firing a shot, and stand in front of the Headframe. Pim has bought the paid version of the phrasebook. Nobody on either side will shoot unless somebody starts it.',
     allow: [], units: [], raids: false, auto: false, noFire: true, noHq: true,
@@ -830,7 +918,7 @@ const ACT2: Mission[] = [
     outro: 'The yard has stood down. Aggie heard the whole warning for the first time, thirty-one years late.',
     cutOut: ['warning', 'clause9queue'],
   }),
-  job(25, 2, {
+  job(26, 2, {
     name: 'Long Stride', side: 1, foe: 2, map: 1, diff: 1, dusk: .3, teaches: 'The Tuning Fork, Reedwalkers climbing cliffs, high ground, the Knell and its Toll',
     brief: 'The Gloam is coming up the canyon road to the crack in a long column. The ledge above the road is the only place that sees all of it. A body on high ground sees the road below, and nobody on the road can see it until they climb. Wake a Tuning Fork and fire a Reedwalker at the Kiln: it is tall enough to walk straight up the cliff. Hold the ledge top with it. Fire a Knell too. The mouse button rolls an orb that bursts on everything around where it stops. Roll one into the column.',
     allow: V7, units: ['tender', 'cantor', 'lancer', 'tuner', 'mute', 'bell', 'listener', 'ferry', 'choirmaster', 'warden', 'swift', 'prism', 'omen', 'reedwalker', 'knell'], raids: false, auto: false,
@@ -855,7 +943,7 @@ const ACT2: Mission[] = [
     },
     outro: 'The column broke up on the canyon road. The Reedwalker is still standing on the ledge, looking down at the crack.',
   }),
-  job(26, 2, {
+  job(27, 2, {
     name: 'The Last Verse', side: 1, foe: 2, map: 23, diff: 2, dusk: .3, teaches: 'Everything Veyl on a large map, the High Beacon, the Lyre and the Cantus, holding three Choir Stones at once, and one choice',
     brief: 'The Chorus is going to sing the crack shut. Wake a High Beacon and grow a Lyre or a Cantus at the Skyloft or the Choir Stone; nothing smaller lasts long enough. Raise a Choir Stone on each of the three marked spots around the crack. The song needs your voice too, so stand between the Stones and keep all three standing for three minutes while the Gloam attacks with everything it has.',
     allow: [...VEYL_ALL], units: VEYL_UNITS, raids: false, auto: true, clockLabel: 'The verse ends in',
@@ -903,11 +991,11 @@ const crackSpots = () => [-30, 0, 30].map(k => { const c = roadPt(ROAD.len * .52
 const spots = (g: Game) => crackSpots().filter(([x, z]) => g.ownB('choir', true, me(g)).some(b => Math.hypot(b.pos.x - x, b.pos.z - z) < 16)).length;
 
 // ================================================================ Act 3: Grow
-// Nine jobs, one new piece of the Gloam each: Buds and a second Cap (24), the Warren and Flux (25), Puffballs against fliers (26), digging in
-// (27), the Elder Cap and the Rot Den (28), the Tusk Hollow, Keepers and Lobbers (29), Wing Spires and Drifters (30), Deep Roots, high
-// ground and the Ancient Cap (31), all of it (32).
+// Eleven jobs, one new piece of the Gloam each: Buds and a second Cap (28), the Warren and Flux (29), Puffballs against fliers (30), digging in
+// (31), the Old Growth and high ground in the lanes (32), the Elder Cap and the Rot Den (33), the Tusk Hollow, Keepers and Lobbers (34), Wing
+// Spires and Drifters (35), scouting a hidden map (36), Deep Roots and the Ancient Cap (37), all of it (38).
 const ACT3: Mission[] = [
-  job(27, 3, {
+  job(28, 3, {
     name: 'Rooted', side: 2, foe: 1, map: 13, diff: 0, dusk: .35, teaches: 'Grazers, the Mother Cap and its Buds, rooting buildings, the Bloom, a second Cap',
     brief: 'You wake up as a Gloam Grazer, and the Gloam talks to you in Moss\'s voice. A Grazer chews ore. Each Gloam building is a Grazer that puts down roots, so building costs a body. A Mother Cap ripens three Buds, one every seven seconds, and they all hatch at once. Your fighters run faster and heal on the Bloom. Root a second Mother Cap on another ore field: it is a second base, and it spreads Bloom of its own.',
     allow: ['sporesac', 'mothercap'], units: ['grazer', 'snapper'], raids: false, auto: false, cutIn: ['longshift'],
@@ -931,7 +1019,7 @@ const ACT3: Mission[] = [
     },
     outro: 'The Bloom reaches the canyon wall. Moss is still running his book, and you are on it.',
   }),
-  job(28, 3, {
+  job(29, 3, {
     name: 'Two to a Bud', side: 2, foe: 0, map: 3, diff: 1, dusk: NIGHT, charter: 'home', teaches: 'The Warren, Snappers, the Vent Bladder and Flux, Gloam upgrades, the Stinger Stalk',
     brief: 'Charter Security has landed. They wear the same Ironhold kit as Aggie\'s crew, in company grey, and the Quartermaster runs them. Three survey teams are mapping the Bloom. Grow a Warren so each Bud hatches two Snappers. Swell a Vent Bladder over a vent and send Grazers to carry the Flux home; Quick Legs at the Warren needs it. Then hunt all three teams down before the survey finishes.',
     allow: G2, units: ['grazer', 'snapper'], raids: false, auto: false, clockLabel: 'Survey done in',
@@ -953,9 +1041,9 @@ const ACT3: Mission[] = [
     outro: 'No survey team made it home. Charter Security answers to head office, not to Aggie, and head office wants the glass.',
     fail: 'The survey finished. Charter Security knows where the Bloom is now.',
   }),
-  job(29, 3, {
-    name: 'The Garden', side: 2, foe: 1, map: 0, diff: 1, dusk: DAY, teaches: 'The Quill Garden, Quillbacks, the Blister Bed, Blisters, the Puffball against fliers, Volatile Sap',
-    brief: 'Held Fifth\'s Chorus is singing glass over the Bloom from three Choir Stones at the yard end, and Veyl Prisms fly over to burn it off. Grow a Quill Garden for Quillbacks, which shoot from range and hit fliers, and a Blister Bed for Blisters, which run in and burst. A Puffball shoots fliers out of the sky. Break the Ward Pylon first, then all three Stones.',
+  job(30, 3, {
+    name: 'The Garden', side: 2, foe: 1, map: 8, diff: 1, teaches: 'The Quill Garden, Quillbacks, the Blister Bed, Blisters, the Puffball against fliers, Volatile Sap',
+    brief: 'Capwood, at night. The Gloam grew this wood in the weeks since the canyon opened, and its caps stand taller than a Headframe. Held Fifth\'s Chorus is singing glass over the wood from three Choir Stones at the yard end, and Veyl Prisms fly over to burn the Bloom off. Grow a Quill Garden for Quillbacks, which shoot from range and hit fliers, and a Blister Bed for Blisters, which run in and burst. A Puffball shoots fliers out of the sky. Break the Ward Pylon first, then all three Stones.',
     allow: G3, units: ['grazer', 'snapper', 'quillback', 'blister'], raids: false, auto: false,
     objectives: [
       { text: () => 'Grow a Quill Garden', done: g => nB(g, 'quillgarden') > 0 },
@@ -978,7 +1066,7 @@ const ACT3: Mission[] = [
     target: g => g.ownB('wardpylon', false, SIDE.home)[0] || null,
     outro: 'The three Stones have gone quiet. Held Fifth knew it was you the whole time.',
   }),
-  job(30, 3, {
+  job(31, 3, {
     name: 'Under the Road', side: 2, foe: 0, map: 10, diff: 1, dusk: NIGHT, charter: 'home', teaches: 'Dig In, unseen bodies, ambushes, the Charter\'s detectors',
     brief: 'A Charter Security column is going to walk up the road to burn the Bloom. Learn Dig In at the Mother Cap: then Ctrl puts a Gloam body under the ground, where nobody can see it unless a detector is near, but it cannot move. Dig six bodies into the middle of the road, let the column walk onto them, and break it. Kill the Surveyor first; it is a detector.',
     allow: G3, units: ['grazer', 'snapper', 'quillback', 'blister'], raids: false, auto: false,
@@ -999,9 +1087,45 @@ const ACT3: Mission[] = [
     },
     outro: 'The column went into the ground on the road and did not come out. The Charter will send a bigger one with more Surveyors.',
   }),
-  job(31, 3, {
-    name: 'Elder', side: 2, foe: 1, map: 3, diff: 1, dusk: .4, teaches: 'Ripening the Mother Cap into an Elder Cap, the Rot Den, Smothers and Rot Mind, Seeders, finding unseen Mutes',
-    brief: 'The Chorus has Mutes in the Bloom, which nobody sees without a detector, and a Bell at the crack. Ripen the Mother Cap into an Elder Cap (N at the Cap, with a Warren standing): that opens the second tier. Grow a Rot Den. A Smother spends energy on Rot Mind (E), which takes an enemy body for twelve seconds (not a huge one). Take the Bell with it. A Puffball, or a Drifter ripened into a Lookout Sac, shows the Mutes.',
+  job(32, 3, {
+    name: 'Under the Caps', side: 2, foe: 0, map: 8, diff: 1, charter: 'home', teaches: 'The Old Growth and Hide; high ground for the Gloam: Quillbacks on a root shelf over a lane, out of sight from below; three lanes and a crew on each',
+    brief: 'Charter Security has sold the fallen cap in Capwood to a buyer off-world, as building timber. Three cutting crews are coming from the yard end to saw it up, one down each lane, and each crew that reaches the cap starts cutting through its root pillars. Grow an Old Growth and learn Hide 1 there: every Gloam body on the ground then takes more to kill. Each side lane passes a root shelf. Quillbacks on top of a shelf shoot down into the lane, and nobody in the lane can see them until they climb the ramp. Put four Quillbacks up on a shelf, break each crew before it gets to the cap, and keep the fallen cap in one piece.',
+    allow: G3, units: ['grazer', 'snapper', 'quillback', 'blister'], raids: false, auto: false, cutIn: ['timber'],
+    objectives: [
+      { text: () => 'Grow an Old Growth and learn Hide 1 there', done: g => nB(g, 'oldgrowth') > 0 && !!g.upOf(me(g)).garmor },
+      { text: g => `Put four Quillbacks on top of a root shelf (${Math.min(4, onShelf(g))}/4)`, done: g => onShelf(g) >= 4 },
+      { text: g => g.ms.crew ? `Stop the cutting crews (${Math.min(3, g.ms.broke || 0)}/3)` : 'Stop the cutting crews when they come', done: g => (g.ms.broke || 0) >= 3 },
+      { text: g => `Keep the fallen cap in one piece (${capLeft(g)}%)`, done: g => (g.ms.broke || 0) >= 3 && capLeft(g) > 0 },
+    ],
+    setup: g => { hush(g, SIDE.home); pillars(g); },
+    tick: (g, s, dt) => {
+      s.t0 = (s.t0 || 0) + dt; const up = onShelf(g), [cx, cz] = capAt(), n = s.broke || 0;
+      // One crew at a time: the middle lane first, then the north lane, then the south lane. The first leaves the yard at the fifth minute, or
+      // 25 s after four Quillbacks are up on a shelf; each one after it 45 s after the last is broken.
+      if (up >= 4 && !s.ready) s.ready = s.t0 + 25;
+      if (!s.live && n < 3 && s.t0 > (s.next ?? Math.min(300, s.ready || 300))) {
+        const lane = lanes()[n], crew: Kind[][] = [['breacher', 'linesman', 'linesman', 'linesman', 'dustbike', 'surveyor'], ['breacher', 'linesman', 'linesman', 'linesman', 'longshot', 'dustbike', 'surveyor'], ['breacher', 'breacher', 'linesman', 'linesman', 'linesman', 'longshot', 'patch', 'surveyor']];
+        s.live = 1; s.crew = 1; sendOver(g, SIDE.home, crew[n], 'crew' + n, lane, [cx, cz]);
+        say(g, QM, ['(Charter Security channel) Cutting crew one, middle lane. Bring back every length. Noted.', '(Charter Security channel) Crew two, take the north lane. Crew one has not reported back.', '(Charter Security channel) Crew three, south lane. Please report back.'][n], 'al');
+      }
+      if (s.live && !left(g, 'crew' + n)) { s.live = 0; s.broke = n + 1; s.next = s.t0 + 45; }
+      // A crew at the cap cuts the root pillar nearest it, harder the more of them there are.
+      const cutters = s.live ? leftNear(g, 'crew' + n, [cx, cz], 13) : 0;
+      if (cutters) { const ps = pillars(g).filter(q => q.alive), w = (watched.get(g)?.['crew' + n] || []).filter(u => u.alive && near(u, cx, cz, 13)), mx = w.reduce((a, u) => a + u.pos.x, 0) / w.length, mz = w.reduce((a, u) => a + u.pos.z, 0) / w.length;
+        const q = ps.sort((a, b) => Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz))[0]; if (q) g.damageProp(q, 5 * cutters * dt, null); }
+      if (pillars(g).length && capLeft(g) <= 0) s.lose = 1;
+      once(g, s, 'l1', s.t0 > 3, MO, 'There\'s a root shelf by each side lane. Put the Quillbacks up top and let the crew walk past underneath.');
+      once(g, s, 'l2', !!g.upOf(me(g)).garmor, MO, 'Hide. They need more bullets for each of us now, and bullets cost them money. I like that.');
+      once(g, s, 'l3', up >= 4, GL, 'WE ARE ON THE SHELF. THEY ARE IN THE LANE. THEY HAVE NOT LOOKED UP.');
+      once(g, s, 'l4', cutters > 0, GL, 'THEY ARE CUTTING THE CAP.', 'al');
+      once(g, s, 'l5', n >= 3, MO, 'Not one length. I had three to one they\'d get it. Pay me nothing, I\'m used to it.');
+    },
+    fail: g => g.ms.lose && capLeft(g) <= 0 ? 'A crew cut through a root pillar and the fallen cap came down. The buyer is very pleased.' : 'The Mother Cap is burnt. The crews had the wood to themselves.',
+    outro: 'All three crews are down in the lanes and the fallen cap is in one piece. The buyer has asked for a refund.',
+  }),
+  job(33, 3, {
+    name: 'Elder', side: 2, foe: 1, map: 8, diff: 1, teaches: 'Ripening the Mother Cap into an Elder Cap, the Rot Den, Smothers and Rot Mind, Seeders, finding unseen Mutes',
+    brief: 'The Chorus has Mutes in the Bloom, which nobody sees without a detector, and a Bell under the fallen cap on the middle lane. Ripen the Mother Cap into an Elder Cap (N at the Cap, with a Warren standing): that opens the second tier. Grow a Rot Den. A Smother spends energy on Rot Mind (E), which takes an enemy body for twelve seconds (not a huge one). Take the Bell with it. A Puffball, or a Drifter ripened into a Lookout Sac, shows the Mutes.',
     allow: G5, units: ['grazer', 'snapper', 'quillback', 'blister', 'keeper', 'smother', 'seeder'], raids: false, auto: false, cutIn: ['elder'],
     objectives: [
       { text: () => 'Ripen the Mother Cap into an Elder Cap (N at the Cap)', done: g => g.ownB('eldercap', true, me(g)).length > 0 },
@@ -1012,7 +1136,7 @@ const ACT3: Mission[] = [
     setup: g => {
       hush(g, SIDE.home);
       const [hx, hz] = homeOf(g, SIDE.out), mutes: Unit[] = []; for (let i = 0; i < 4; i++) { const u = g.spawn(vk('mute', 'cantor'), SIDE.home, hx + 24 * Math.cos(i * 1.6), hz + 24 * Math.sin(i * 1.6)); hide(u); u.order = { type: 'guard', x: u.pos.x, z: u.pos.z }; mutes.push(u); } track(g, 'mute', mutes);
-      const c = roadPt(ROAD.len * .52, 34), w = g.spawn(vk('bell', 'lancer'), SIDE.home, c[0], c[1]); w.order = { type: 'guard', x: c[0], z: c[1] };
+      const c = capAt(), w = g.spawn(vk('bell', 'lancer'), SIDE.home, c[0], c[1]); w.order = { type: 'guard', x: c[0], z: c[1] };
     },
     tick: (g, s, dt) => {
       s.t0 = (s.t0 || 0) + dt; usedAb(g, s, 'mind');
@@ -1026,7 +1150,7 @@ const ACT3: Mission[] = [
     },
     outro: 'The Mutes are dead and the Bell is rolling about with no idea what happened to it. The Gloam has grown its second tier.',
   }),
-  job(32, 3, {
+  job(34, 3, {
     name: 'What It Remembers', side: 2, foe: 1, map: 24, diff: 1, dusk: DAY, teaches: 'The Tusk Hollow, Mulchers and their charge, Keepers and Spore Pods, the Shell Pit and Lobbers, the Overgrowth (G), Swarm Lead plans',
     brief: 'First Stone, large. The oldest Veyl site on Tithe sits behind the yard end, past two old glass walls across the road. Your Cap is an Elder Cap already. A Keeper plants Spore Pods (E), which carry the Bloom with them; the Bloom has to reach the walls before anything can grow there. Grow a Tusk Hollow and send Mulchers through the walls. A Shell Pit grows Shellbacks, which ripen into Lobbers (R) once Lobber Ripening is learned. Then get a Mulcher to the First Stone. The Overgrowth builds for you on this job (G), and the Swarm Lead pitches plans.',
     allow: G6, units: [...GLOAM_UNITS.filter(k => !['gnatwing', 'bloater', 'hooksail', 'sower'].includes(k))], raids: false, auto: true,
@@ -1049,7 +1173,7 @@ const ACT3: Mission[] = [
     outro: 'At the First Stone the Gloam showed you what happened nine hundred years ago. The Gloam lived on the surface before the Veyl came.',
     cutOut: ['beforeglass'],
   }),
-  job(33, 3, {
+  job(35, 3, {
     name: 'Wings', side: 2, foe: 0, map: 20, diff: 1, dusk: DUSK, charter: 'home', teaches: 'The Wing Spire, Gnatwings and Bloaters, uprooting a Spore Sac into a Drifter, Belly Sacs and carrying bodies',
     brief: 'Charter Security has a drill on the island south of the road, with Gadflies over it. Your Cap is an Elder Cap already. Grow a Wing Spire for Gnatwings, which bite anything, and Bloaters, which only hit fliers. Clear the Gadflies. A Spore Sac can pull up its roots and float off as a Drifter (N at the Sac); with Belly Sacs learned at the Cap it takes on eight beds of bodies (E) and lets them out (C). Carry four bodies to the island and break the drill.',
     allow: G7, units: GLOAM_UNITS.filter(k => !['hooksail', 'sower'].includes(k)), raids: false, auto: false,
@@ -1075,7 +1199,7 @@ const ACT3: Mission[] = [
     },
     outro: 'The drill is in the sea. Moss says he had money on the Drifter sinking, and it didn\'t, and he\'s not happy about it.',
   }),
-  job(34, 3, {
+  job(36, 3, {
     name: 'Behind the Wall', side: 2, foe: 0, map: 430, diff: 1, dusk: DUSK, charter: 'home', plan: 2, teaches: 'Scouting the biggest map as the Gloam: the scout order (H), Drifters as scouts, what is on record, reading towers and tech as a side that will attack late, and taking more ore fields while it waits',
     brief: 'The biggest map. Charter Security has packed up its drill camp and moved, and the Gloam does not know where. Press H and your fastest idle body runs down a road nobody has tried. A Drifter floats over the same ground and over the cliffs. A Charter building a scout has seen stays on the map, and the pause screen lists them and says what they mean. Towers and an Assay Office mean the Charter is staying behind its guns and saving for heavy machines. It will attack late, once, with everything. Do not run at the towers. Root two more Mother Caps on far fields while the Charter waits, hatch more than it can pay for, and be ready when the column comes. The Overgrowth builds for you (G).',
     allow: G7, units: GLOAM_UNITS.filter(k => !['hooksail', 'sower'].includes(k)), raids: false, auto: true,
@@ -1106,7 +1230,7 @@ const ACT3: Mission[] = [
     fail: 'The Mother Cap is burnt. The Charter column arrived and the Gloam had one field to pay for the fight.',
     outro: 'There are three Caps where there was one, and the Charter\'s heavy column is scrap on the road. Moss lost his bet. The incident report blames you by name.',
   }),
-  job(35, 3, {
+  job(37, 3, {
     name: 'Deep Roots', side: 2, foe: 1, map: 1, diff: 1, dusk: .35, teaches: 'The Deep Root and Tunnel Roots, high ground, the Ancient Cap, Needlers',
     brief: 'The Chorus holds the ledge over the canyon road, and nobody climbs up it on foot. Your Cap is an Elder Cap already. Grow a Deep Root: it grows a Tunnel Root at any spot your side can see right now, and bodies walk in one end and out of the other. Fly a Gnatwing or a Drifter over the ledge so you can see it, grow a Tunnel Root on the top and send six bodies through. Then ripen the Cap into an Ancient Cap (it needs a Rot Den) and ripen two Quillbacks into Needlers at a Needle Den. Hold the ledge.',
     allow: G8, units: GLOAM_UNITS.filter(k => !['sower'].includes(k)), raids: false, auto: false,
@@ -1129,7 +1253,7 @@ const ACT3: Mission[] = [
     },
     outro: 'The ledge is Gloam now. The Chorus was watching the ramp the whole time, and six bodies came up through the rock behind it.',
   }),
-  job(36, 3, {
+  job(38, 3, {
     name: 'Spore Season', side: 2, foe: 0, map: 25, diff: 2, dusk: NIGHT, charter: 'home', teaches: 'Everything Gloam on a large map, the Tall Spire, Sowers and Hooksails',
     brief: 'Drill Site, large, at night. Charter Security has built a drill tower on the Glass Flats, and the hole under it goes deeper than any seam. Your Cap is an Elder Cap already. Ripen it into an Ancient Cap and grow a Hooksail, which drags bodies to it, or ripen a Wing Spire into a Tall Spire and a Bloater into a Sower, which drops Pups. Break the tower, then root a Mother Cap on the shaft so the Bloom reaches open sky.',
     allow: GLOAM_ALL, units: GLOAM_UNITS, raids: false, auto: true,
@@ -1163,7 +1287,7 @@ const onLedge = (g: Game) => g.units.filter(u => u.alive && u.team === me(g) && 
 
 // ================================================================ Act 4: Or Else
 const ACT4: Mission[] = [
-  job(37, 4, {
+  job(39, 4, {
     name: 'Old Opening', side: 0, foe: 0, map: 21, diff: 1, dusk: NIGHT, charter: 'out', teaches: 'Anti-air: Flak Towers, Flak Kites and the Gantry\'s flak mode; the Surveyor as a flying detector; Ironhold against Ironhold',
     brief: 'Pim\'s receiver pulled your mind out of the Gloam and into a Rigger. Charter Security holds the old Veyl end of Switchback, and the Quartermaster runs it with the build orders you used in Act 1, plus Gadflies: gunships that hide in smoke. A Flak Tower shoots fliers and sees hidden ones near it. Flak Kites are fliers that only shoot fliers. A Gantry can press T to swap its cannons for flak. A Surveyor flies over the fight and sees hidden bodies around it. Shoot down the Charter\'s fliers, then break every Charter Headframe.',
     allow: IRON_ALL, units: IRON_UNITS, raids: false, auto: false, cutIn: ['receiver'],
@@ -1186,7 +1310,7 @@ const ACT4: Mission[] = [
     },
     outro: 'Switchback is the crew\'s again. The Quartermaster lost to its own copy of your opening, and its gunships are scrap in the canyon.',
   }),
-  job(38, 4, {
+  job(40, 4, {
     name: 'Needle\'s Eye Road', side: 1, foe: 0, map: 0, diff: 1, dusk: DUSK, charter: 'home', teaches: 'The Warden as your own body, dropping the arch from the other side',
     brief: 'Charter Security is marching up the Needle\'s Eye road. Held Fifth\'s Chorus is holding it to protect the yard it planned to bury. Jump into a Warden, hold the road through three columns, and bring the arch down on one of them.',
     allow: [...VEYL_ALL, 'choir'], units: VEYL_UNITS, raids: false, auto: true,
@@ -1207,9 +1331,9 @@ const ACT4: Mission[] = [
     },
     outro: 'The road held. Held Fifth fought for the yard it meant to bury.',
   }),
-  job(39, 4, {
-    name: 'Rig Breakers', side: 2, foe: 0, map: 25, diff: 1, dusk: NIGHT, charter: 'home', teaches: 'Three objectives at once with the Swarm Lead',
-    brief: 'Three Deep Charge rigs stand on the far fields of the Drill Site. Break all three before Charter Security arms the charge. The Swarm Lead (Moss) will pitch pushes. Split the swarm or move fast.',
+  job(41, 4, {
+    name: 'Rig Breakers', side: 2, foe: 0, map: 29, diff: 1, charter: 'home', props: 'rigs', teaches: 'Three objectives at once with the Swarm Lead',
+    brief: 'The Slagworks, large. The old smelter has the only power line on Tithe that reaches the Drill Site, so Charter Security is arming the Deep Charge from here. Three arming rigs stand on far ore fields. Break all three before the charge is armed. The Swarm Lead (Moss) will pitch pushes. Split the swarm or move fast.',
     allow: GLOAM_ALL, units: GLOAM_UNITS, raids: false, auto: true, clockLabel: 'Charge armed in',
     objectives: [
       { text: g => `Break the Deep Charge rigs (${propUp(g, 'Deep Charge rig')} standing)`, done: g => !propUp(g, 'Deep Charge rig') },
@@ -1224,7 +1348,7 @@ const ACT4: Mission[] = [
     outro: 'All three rigs are wrecked and the charge can\'t be armed from here. Moss is staying with the Gloam.',
     fail: 'The charge is armed.', cutOut: ['mossstays'],
   }),
-  job(40, 4, {
+  job(42, 4, {
     name: 'Common Ground', side: 0, foe: 0, map: 6, diff: 1, dusk: DUSK, charter: 'out', team: { n: 4, groups: [[0, 1], [2]], facs: [0, 1, 0, -1] },
     teaches: 'Fighting beside a bot ally on a four-start map: covering the ally\'s base, a shared enemy, two bases on the command view',
     brief: 'Crossing. Aggie\'s yard and Held Fifth\'s Chorus hold two starts next to each other on the crossroads, and Charter Security holds the start across from you. The Chorus is a bot ally: it builds and fights on its own, you cannot give it orders, and you see everything it sees. Charter Security goes for the Chorus first, because it is the smaller. When the Watcher calls, you have two minutes to get three fighters to the Choir Stone, or the Chorus gives up its start and leaves. Then break the Charter Headframes together. If the Chorus leaves or loses every Choir Stone, the job is lost.',
@@ -1250,7 +1374,7 @@ const ACT4: Mission[] = [
     outro: 'The Charter base on the crossroads is down. The yard and the Chorus stood on the same side of a fight, and nobody shot the wrong one.',
     fail: g => g.ms.alone ? 'Nobody from the yard came to the Choir Stone. The Chorus left the crossroads.' : g.ms.allyDown ? 'The Chorus lost its last Choir Stone. The yard is on its own.' : 'The yard fell.',
   }),
-  job(41, 4, {
+  job(43, 4, {
     name: 'Three Voices', side: 0, foe: 0, map: 7, diff: 2, dusk: NIGHT, charter: 'out', team: { n: 8, groups: [[0, 1, 7], [4]], facs: [0, 1, -1, -1, 0, -1, -1, 2] }, clockLabel: 'Order lands in',
     teaches: 'Three sides against one on an eight-start map, two bot allies, attacks on each base in turn, the clock', cutIn: ['threevoices'],
     brief: 'Wheel. The yard, the Chorus and the Gloam hold three starts next to each other: the Chorus on your left, the Gloam on your right. Charter Security holds the start across the hub with enough kit for three crews, and it will hit each of you in turn. Both allies are bots. When the Watcher or Moss calls, you have two and a half minutes to get three fighters to that base, or that ally gives up its start and leaves. Keep both allies standing, and break the Charter Headframes before the order lands in forty minutes.',
@@ -1279,7 +1403,7 @@ const ACT4: Mission[] = [
     outro: 'The Charter base on the Wheel is gone. The yard, the Chorus and the Gloam broke it together. Moss never did work out the odds.',
     fail: g => g.ms.alone ? 'Nobody from the yard came when an ally called. That ally left the Wheel, and the other two could not hold it.' : g.ms.allyDown ? 'One of your allies lost its last base. The other two could not hold the Wheel alone.' : g.ms.clock !== undefined && g.ms.clock <= 1 ? 'The order landed.' : 'The yard fell.',
   }),
-  job(42, 4, {
+  job(44, 4, {
     name: 'Fourteen Twenty', side: 0, foe: 0, map: 20, diff: 2, dusk: .62, charter: 'home', out: true, noHq: false, teaches: 'Everything, against the clock',
     brief: 'Needle\'s Eye, large, at sunset. Charter Security holds the yard, and the Quartermaster is inside the first Headframe, the one where you banked your first ore. The detonation order lands in forty minutes and nothing can stop it. Break that Headframe before it lands, so nobody is left to carry the order out.',
     allow: IRON_ALL, units: IRON_UNITS, raids: false, auto: false, clockLabel: 'Order lands in',
@@ -1312,13 +1436,13 @@ const SIDES: Mission[] = [
     objectives: [{ text: g => `Smash the Choir Stones without a Watchpost (${3 - g.stones().length}/3)`, done: g => !g.stones().length }],
     tick: (g, s, dt) => { s.t0 = (s.t0 || 0) + dt; once(g, s, 'l1', s.t0 > 3, MO, 'No Watchposts. Not one. Five to one says you crack and build one.'); },
     outro: 'Moss pays out. He says he knew you\'d do it, which is not what he said this morning.' },
-  { name: 'Discord', tag: 'Side job', act: 0, opens: 21, side: 1, foe: 1, out: true, map: 3, diff: 1, dusk: .3, teaches: 'Veyl against Veyl',
+  { name: 'Discord', tag: 'Side job', act: 0, opens: 22, side: 1, foe: 1, out: true, map: 3, diff: 1, dusk: .3, teaches: 'Veyl against Veyl',
     brief: 'A second Chorus wants to sing the yard under the glass right now, without waiting. Held Fifth disagrees. Silence every Choir Stone of the other Chorus.',
     allow: [...VEYL_ALL, 'choir'], units: VEYL_UNITS, raids: false, auto: true,
     objectives: [{ text: g => `Silence the other Chorus (${hq(g, them(g)).length} Stones left)`, done: g => !hq(g, them(g)).length }],
     tick: (g, s, dt) => { s.t0 = (s.t0 || 0) + dt; once(g, s, 'l1', s.t0 > 3, H5, 'THEY SING THE SAME SONG AS US, TOO SOON. STOP THEM.'); },
     outro: 'The other Chorus has stopped singing. The yard is still above the glass.' },
-  { name: 'Rot', tag: 'Side job', act: 0, opens: 35, side: 2, foe: 2, out: true, map: 3, diff: 1, dusk: .4, teaches: 'Gloam against Gloam',
+  { name: 'Rot', tag: 'Side job', act: 0, opens: 37, side: 2, foe: 2, out: true, map: 3, diff: 1, dusk: .4, teaches: 'Gloam against Gloam',
     brief: 'An older patch of Gloam is rooting on the same ore fields and biting your Grazers. Squash every one of its Mother Caps.',
     allow: GLOAM_ALL, units: GLOAM_UNITS, raids: false, auto: true,
     objectives: [{ text: g => `Squash the old Mother Caps (${hq(g, them(g)).length} left)`, done: g => !hq(g, them(g)).length }],
@@ -1360,7 +1484,7 @@ function guide(g: Game) {
   for (const b of g.buildings) { if (!b.alive || b.team !== me(g) || seen.has(b.kind)) continue; seen.add(b.kind); say(g, 'Field guide', `${BLD[b.kind].name}: ${BLD[b.kind].blurb}.`, 'in'); }
 }
 
-/** The 42 story jobs in order, then the side jobs. `STORY_JOBS` story jobs make up the main campaign. */
+/** The 44 story jobs in order, then the side jobs. `STORY_JOBS` story jobs make up the main campaign. */
 export const MISSIONS: Mission[] = [...ACT1, ...ACT2, ...ACT3, ...ACT4, ...SIDES];
 // An objective stays ticked once it is done. Without this a job could not finish when something done earlier was undone later: Tenders
 // killed after the eighth was woken, a Bunkhouse burnt down, a Machine Shop lost in a raid. Timed holds keep their own clocks, so a
@@ -1370,18 +1494,37 @@ for (const m of MISSIONS) m.objectives = m.objectives.map((o, i) => ({ text: o.t
 export const STORY_JOBS = ACT1.length + ACT2.length + ACT3.length + ACT4.length;
 /** Saves count the jobs done as an index into the job list. A save from before the full-depth Act 1 (`st: 2`) counts on the old list of 24;
  *  one from before the full-depth Veyl and Gloam arcs (`st: 3`) on the list of 28; one from before the scouting and command jobs (`st: 4`)
- *  on the list of 38. Each is moved to the same next job on the new list, by name; the new jobs before it open as if done, and can be
- *  played from the job list. */
+ *  on the list of 38; one from before Cold Furnace and Under the Caps (`st: 5`) on the list of 42. Each is moved to the same next job on the new
+ *  list, by name. The jobs added at `st: 5` that come before it open as if done; the two added at `st: 6` open as not done (see loadCamp). */
 const LIST3 = ['First Shift', 'Payroll', 'Gas Money', 'Tools of the Trade', 'Night Shift', 'Core Sample', 'Heavy Metal', 'Ground Rules', 'Lamps', 'Air Freight', 'Off the Books', 'Ore Else',
   'Wrong Body', 'Brood', 'Salt Road', 'Old Friends', 'Hold the Note', 'Open Hands', 'The Last Verse', 'Rooted', 'Two to a Bud', 'The Garden', 'What It Remembers', 'Spore Season',
   'Old Opening', 'Needle\'s Eye Road', 'Rig Breakers', 'Fourteen Twenty'];
 const NEW5 = ['Desk Job', 'Lost Property', 'Second Cap', 'Behind the Wall'];
+/** The 42 story jobs of a `st: 5` save, in its order. */
+const LIST5 = ['First Shift', 'Payroll', 'Gas Money', 'Tools of the Trade', 'Night Shift', 'Core Sample', 'Heavy Metal', 'Ground Rules', 'Lamps', 'Air Freight', 'Off the Books', 'Desk Job', 'Lost Property', 'Ore Else',
+  'Wrong Body', 'Brood', 'Salt Road', 'Old Friends', 'Quiet Feet', 'Listening Post', 'Hold the Note', 'Second Cap', 'Sky Choir', 'Open Hands', 'Long Stride', 'The Last Verse',
+  'Rooted', 'Two to a Bud', 'The Garden', 'Under the Road', 'Elder', 'What It Remembers', 'Wings', 'Behind the Wall', 'Deep Roots', 'Spore Season',
+  'Old Opening', 'Needle\'s Eye Road', 'Rig Breakers', 'Common Ground', 'Three Voices', 'Fourteen Twenty'];
+/** The jobs added at `st: 6`. A save from before them that has gone past where they sit keeps them as not done. */
+const NEW6 = ['Cold Furnace', 'Under the Caps'];
+/** The save version this build writes. */
+export const SAVE_ST = 6;
 export const fromOldSave = (camp: number, st = 3) => {
-  if (st === 4) { const list4 = MISSIONS.slice(0, STORY_JOBS).map(m => m.name).filter(n => !NEW5.includes(n)); if (camp >= list4.length) return STORY_JOBS; const i = MISSIONS.findIndex(m => m.name === list4[camp]); return i < 0 ? 0 : i; }
+  const at = (n: string) => { const i = MISSIONS.findIndex(m => m.name === n); return i < 0 ? 0 : i; };
+  if (st === 5) return camp >= LIST5.length ? STORY_JOBS : at(LIST5[camp]);
+  if (st === 4) { const list4 = LIST5.filter(n => !NEW5.includes(n)); return camp >= list4.length ? STORY_JOBS : at(list4[camp]); }
   const c3 = st === 2 ? (camp < 8 ? [0, 1, 3, 4, 5, 6, 10, 11][camp] : camp + 4) : camp;
-  if (c3 >= LIST3.length) return STORY_JOBS;
-  const i = MISSIONS.findIndex(m => m.name === LIST3[c3]); return i < 0 ? 0 : i;
+  return c3 >= LIST3.length ? STORY_JOBS : at(LIST3[c3]);
 };
+/** A save's story progress on this build: `camp` story jobs counted in order, less `skip`, the jobs before it that are open but not done (by
+ *  name). A save from this version keeps both; an older one lands on the same next job, with the jobs added since that sit before it not done. */
+export function loadCamp(camp: number, st: number, skip: unknown = []): { camp: number; skip: string[] } {
+  if (st >= SAVE_ST) return { camp: Math.max(0, Math.min(STORY_JOBS, camp | 0)), skip: Array.isArray(skip) ? skip.filter((n): n is string => typeof n === 'string' && MISSIONS.some(m => m.name === n)) : [] };
+  const c = Math.min(STORY_JOBS, fromOldSave(camp, st));
+  return { camp: c, skip: NEW6.filter(n => MISSIONS.findIndex(m => m.name === n) < c) };
+}
+/** The story jobs a progress record counts as done, by name. */
+export const doneJobs = (camp: number, skip: string[]) => MISSIONS.slice(0, STORY_JOBS).filter((m, i) => i < camp && !skip.includes(m.name)).map(m => m.name);
 export const ACTS = [
   { n: 1, name: 'Dig', side: 'Ironhold Charter' }, { n: 2, name: 'Sing', side: 'Veyl Chorus' }, { n: 3, name: 'Grow', side: 'The Gloam' }, { n: 4, name: 'Or Else', side: 'All three' },
 ];

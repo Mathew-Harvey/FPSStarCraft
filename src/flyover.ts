@@ -56,7 +56,7 @@ export const TUNED: Record<number, Tune> = {
   // Needle's Eye: the arch over the east road is the landmark; the dive comes in low under the north ridge and threads past it.
   0: { mark: undefined, markName: "The Needle's Eye", swing: -.32, high: 230, pass: 34, lift: 60, side: 1 },
   // Switchback: a tight canyon, so the dive stays higher over the buttes and the crew at the far base stands on the open side.
-  1: { markName: 'The broken bridge', swing: .45, high: 225, pass: 58, lift: 64, side: -1 },
+  1: { expo: .8, markName: 'The broken bridge', swing: .45, high: 225, pass: 58, lift: 64, side: -1 },
   // Glass Flats: wide open salt, so the dive can skim it and the lift can go higher; the lines meet short of the arch's mesa, which
   // would otherwise fill half the first body's view.
   2: { fight: .3, markName: 'The singing pillars', swing: -.2, high: 220, pass: 26, lift: 66, side: 1 },
@@ -502,6 +502,9 @@ export class Flyover {
   private render(dt: number) {
     const g = this.g!; this.drawnT = this.t; this.pose(); g.shot = this.posed ? { pos: this.posed.p, look: this.posed.focus, fov: this.posed.fov } : null;
     if (this.mode === 'fp') { g.shot = null; }
+    // Smoke and fire puffs the flown camera would sit inside (a blast by the fallen body, say) are left out of this frame's picture: a
+    // puff that close is a wall of flat colour, not smoke. Drawing only; the puffs live on as before.
+    if (this.posed) { const P = this.posed.p, own = (g.fx as any).g; for (const pool of [g.puffs, own && own !== g ? own.puffs : null]) if (pool) for (const f of pool as any[]) if (f.t > 0 && f.m.visible && f.m.position.distanceTo(P) < f.m.scale.x * 1.15 + 2.2) f.m.visible = false; }
     const hud = document.getElementById('hud'); if (hud) { const fp = this.mode === 'fp'; hud.classList.toggle('flyhud', true); g.hud.show(fp); }
     Game.prototype.render.call(g, dt);
     if (!this.o!.pic && (this.c || this.mode === 'map')) { setTheme(fac(this.o!.P)); setMood(this.mode === 'map' ? (this.t < INTRO.card ? .55 : .3) : this.t > INTRO.fall ? 1 : .85); }

@@ -228,7 +228,8 @@ export function dpsOf(kind: string, worth: number): number { return KINDS[kind]?
 
 /** The meter. Full is 1. A player keeps one meter whatever body they are in. */
 export const METER = {
-  /** Seconds of steady fighting a full meter takes. */ full: 90,
+  /** Seconds of steady fighting a full meter takes (a body dealing its whole dps the whole time). Scripted first person matches fill at about a
+   *  tenth of that rate (measured: 0.54 of a meter in 8 minutes at 90), so 45 gives about one charged move in an 8 minute match. */ full: 45,
   /** Shares of the fill: from damage dealt (at the body's own dps), from damage taken (at `takeRef` of its most health a second), and from
    *  time spent in a fight (a hit dealt or taken in the last `fightT` seconds). They add to 1 when a body deals its dps and takes its share. */
   dealt: .6, took: .25, time: .15, takeRef: 1 / 30, fightT: 3,

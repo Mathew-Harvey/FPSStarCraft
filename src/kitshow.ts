@@ -28,7 +28,9 @@ function matOf(col: number) { let m = mats.get(col); if (!m) mats.set(col, m = n
 function mark(g: Game, geo: THREE.BufferGeometry, col: number, x: number, y: number, z: number, s0: number, grow: number, life: number, follow: Unit | null = null, flat = true) {
   let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] });
   let k = S.marks.find(q => q.t <= 0); if (!k) { if (S.marks.length >= 48) return; const m = new THREE.Mesh(geo, matOf(col).clone()); m.renderOrder = 5; m.frustumCulled = false; g.scene.add(m); k = { m, t: 0, life: 1, grow: 0, s0: 1, follow: null, y: 0, spin: 0 }; S.marks.push(k); }
-  k.m.geometry = geo; (k.m.material as THREE.MeshBasicMaterial).color.setHex(col); k.m.position.set(x, y, z); k.m.rotation.set(flat ? -Math.PI / 2 : 0, 0, 0); k.t = k.life = life; k.grow = grow; k.s0 = s0; k.follow = follow; k.y = y; k.spin = flat ? 0 : 1; k.m.visible = true; k.m.scale.setScalar(s0);
+  k.m.geometry = geo; (k.m.material as THREE.MeshBasicMaterial).color.setHex(col);
+  // columns and domes draw their outer face only: a camera inside one (the driver, or the other half of a split screen) sees the scene untinted
+  (k.m.material as THREE.MeshBasicMaterial).side = geo === RING ? THREE.DoubleSide : THREE.FrontSide; k.m.position.set(x, y, z); k.m.rotation.set(flat ? -Math.PI / 2 : 0, 0, 0); k.t = k.life = life; k.grow = grow; k.s0 = s0; k.follow = follow; k.y = y; k.spin = flat ? 0 : 1; k.m.visible = true; k.m.scale.setScalar(s0);
   return k;
 }
 const fam = (u: Unit) => FAMILY[(KIT[u.kind]?.side ?? 0) as 0 | 1 | 2];

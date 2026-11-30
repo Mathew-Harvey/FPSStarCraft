@@ -9,7 +9,7 @@ import { near as nearGround, h as groundH } from './terrain';
 export type Dice = (a?: number, b?: number) => number;
 export const dice = (s: number): Dice => { let v = (Math.abs(Math.floor(s)) % 2147483645) + 1; return (a = 0, b = 1) => { v = (v * 16807) % 2147483647; return a + (b - a) * (v - 1) / 2147483646; }; };
 /** One plain piece of rock noted while the world was laid out, with the numbers it was laid out with (see buildWorld). */
-export interface Pending { id: number; kind: 'mesa' | 'butte' | 'spire' | 'rock' | 'crystal' | 'archLeg' | 'archTop' | 'hauler'; a: Record<string, number> }
+export interface Pending { id: number; kind: 'mesa' | 'butte' | 'spire' | 'rock' | 'crystal' | 'archLeg' | 'archTop' | 'hauler' | 'furnace' | 'stoves'; a: Record<string, number> }
 /** A theme's shape for one kind of rock: it builds into `g` in world metres (the arch in its own frame, x along the road), using `D` for any variety. */
 export type Shape = (g: THREE.Group, a: Record<string, number>, D: Dice) => void;
 export interface Art {

@@ -21,7 +21,7 @@ function match(map: number, home = 0, out = 2) {
 }
 const run = (g: Game, secs: number, each?: () => void) => { for (let i = 0; i < secs * 30 && g.phase !== 'over'; i++) { each?.(); g.update(1 / 30); g.evq!.length = 0; } };
 /** Every skirmish map code: three maps, four sizes, a Vast map turned a few ways. */
-const CODES: number[] = []; for (let size = 0; size < SIZES.length; size++) for (let base = 0; base < 3; base++) for (const turn of size === 3 ? [1, 9, 17] : [0]) CODES.push(base + 10 * size + 100 * turn);
+const CODES: number[] = []; for (let size = 0; size < SIZES.length; size++) for (const base of [0, 1, 2, 8, 9]) for (const turn of size === 3 ? [1, 9, 17] : [0]) CODES.push(base + 10 * size + 100 * turn);
 const near = (a: number[], b: number[], tol = .3) => Math.hypot(a[0] - b[0], a[1] - b[1]) < tol;
 
 // 1. Fair by symmetry. With the fair layout (any match two economies fight), every ridge, ramp, vent, beacon, rock wall and island field has a
@@ -37,13 +37,14 @@ const near = (a: number[], b: number[], tol = .3) => Math.hypot(a[0] - b[0], a[1
     for (const b of TER.beacons) if (!TER.beacons.some(c => near([c.x, c.z], swapEnd(b.x, b.z)))) bad.push(name + ' beacon');
     for (const w of TER.walls) if (!TER.walls.some(q => near(q, swapEnd(w[0], w[1])) && Math.abs(q[3] - w[3]) < .01)) bad.push(name + ' wall');
     for (const f of TER.fields) if (!TER.fields.some(q => near([q.x, q.z], swapEnd(f.x, f.z)))) bad.push(name + ' island field');
+    for (const B of TER.bars) if (!TER.bars.some(q => q.kind === B.kind && Math.abs(q.r - B.r) < .01 && near([q.ax, q.az], swapEnd(B.ax, B.az)) && near([q.bx, q.bz], swapEnd(B.bx, B.bz)))) bad.push(name + ' bar');
     if (TER.bright.length && !(TER.bright.length === 2 && MAP.sites![TER.bright[1]][2] === 1 && TER.bright[1] === TER.bright[0] + 1)) bad.push(name + ' bright');
     // Vents: two by each base, two by every field. Beacons in pairs.
     if (TER.vents.length !== 4 + 2 * MAP.sites!.length + 2 * TER.fields.length) bad.push(`${name} has ${TER.vents.length} vents`);
     all.vents += TER.vents.length; all.beacons += TER.beacons.length; all.walls += TER.walls.length; all.bright += TER.bright.length;
     if (!TER.ridges.some(R => R.ramps.length)) bad.push(name + ' has no high ground with a ramp');
   }
-  check(!bad.length, `all ${maps} skirmish maps: every ridge, ramp, vent, beacon, rock wall and island field has its twin at the other end${bad.length ? ' (' + bad.slice(0, 6).join('; ') + ')' : ''}`);
+  check(!bad.length, `all ${maps} skirmish maps: every ridge, ramp, vent, beacon, rock wall, island field, trunk wall and lava channel has its twin at the other end${bad.length ? ' (' + bad.slice(0, 6).join('; ') + ')' : ''}`);
   console.log(`  over those maps: ${all.ledge} ledges, ${all.ridge} natural ridge pieces, ${all.island} islands, ${ramps} ramps, ${all.vents} vents, ${all.beacons} beacons, ${all.walls} rock walls, ${all.bright / 2} bright pairs`);
   check(all.island > 0 && all.walls > 0 && all.beacons > 0 && all.bright > 0, 'the maps between them have island fields, rock walls, beacons and bright seams');
   // The same code gives the same ground every time, and the match's own dice are not touched.
@@ -204,6 +205,28 @@ const near = (a: number[], b: number[], tol = .3) => Math.hypot(a[0] - b[0], a[1
   const g = match(0), u = g.spawn('rigger' as any, 0, 10, 10), x = u.pos.x, z = u.pos.z;
   const arrived = g.moveTo(u, x, z, 1 / 30, 0);
   check(Number.isFinite(u.pos.x) && Number.isFinite(u.pos.z) && u.pos.x === x && u.pos.z === z && arrived, `a body already on its stop point stays put and arrives (${u.pos.x}, ${u.pos.z})`);
+}
+
+// 10. Ground nobody walks on: the trunk walls of Capwood and the lava of the Slagworks. Only those two maps have any. A body pushed straight at it stays
+//     on its own side; the computer walks every lane from one base to the other (the road, the flank and the flank's twin across the map), with every
+//     solid prop standing, and a Rigger reaches every ore field.
+{
+  let others = 0; for (const code of [0, 1, 2, 10, 21, 32, 6, 7, 531]) { LAYOUT.fair = true; setMap(code); others += TER.bars.length; }
+  check(others === 0, 'no other map has trunk walls or lava');
+  for (const code of [8, 9, 18, 29, 938, 939]) {
+    const g = match(code), [fx, fz] = swapEnd(0, 0), name = `map ${code} ${MAP.name}`;
+    const B = TER.bars.find(b => Math.hypot(b.bx - b.ax, b.bz - b.az) > 12 && Math.hypot((b.ax + b.bx) / 2, (b.az + b.bz) / 2) < 140)!;
+    if (code < 20) { const mx = (B.ax + B.bx) / 2, mz = (B.az + B.bz) / 2, l = Math.hypot(B.bx - B.ax, B.bz - B.az), nx = -(B.bz - B.az) / l, nz = (B.bx - B.ax) / l, u = g.spawn('linesman', 0, mx + nx * (B.r + 4), mz + nz * (B.r + 4));
+      for (let i = 0; i < 120; i++) { u.pos.x -= nx * .2; u.pos.z -= nz * .2; g.collide(u, mx - nx * 20, mz - nz * 20); }
+      check(segD(u.pos.x, u.pos.z, B.ax, B.az, B.bx, B.bz) >= B.r - .05 && (u.pos.x - mx) * nx + (u.pos.z - mz) * nz > 0, `${name}: a body pushed straight at the ${B.kind === 'lava' ? 'lava' : 'trunk wall'} stays on its own side`); }
+    // the lanes: the road, the flank, and the flank turned round the middle (the third lane), each walked from the yard to the far base
+    const fl = [...MAP.flank].reverse(), lanes: [string, number[][]][] = [['road', [[fx, fz]]], ['flank', [...fl.map(p => [p[0], p[1]]), [fx, fz]]], ['far flank', [...MAP.flank.map(p => swapEnd(p[0], p[1])).filter(([x, z]) => !TER.ridges.some(R => segD(x, z, R.ax, R.az, R.bx, R.bz) < R.r + 4)), [fx, fz]]]];   // the far flank is no bot's path: a point of it on high ground is left out
+    for (const [lane, pts] of lanes) { const l0 = Math.hypot(pts[0][0], pts[0][1]) || 1, u = g.spawn('linesman', 0, pts[0][0] / l0 * 16, pts[0][1] / l0 * 16); let k = 0, t = 0; for (; t < 150 * 30 && k < pts.length; t++) { g.time += 1 / 30; if (t % 15 === 0) g.poseUnits(0); const [x, z] = pts[k]; g.moveTo(u, x, z, 1 / 30, 3); g.collide(u, x, z); if (Math.hypot(u.pos.x - x, u.pos.z - z) < (k === pts.length - 1 ? 12 : 8)) k++; }
+      check(k === pts.length, `${name}: the computer walks the ${lane} from the yard to the far base (${(t / 30).toFixed(0)} s${k < pts.length ? `, stuck at ${Math.round(u.pos.x)}, ${Math.round(u.pos.z)} on the way to point ${k}` : ''})`); u.alive = false; }
+    const fields = (MAP.sites || []).map(s => [s[0], s[1]]); let missed: number[] = [];
+    fields.forEach(([x, z], i) => { const r = g.spawn('rigger', 0, 3, 3); let ok = false; for (let t = 0; t < 150 * 30; t++) { g.time += 1 / 30; if (t % 15 === 0) g.poseUnits(0); g.moveTo(r, x, z, 1 / 30, 3); g.collide(r, x, z); if (Math.hypot(r.pos.x - x, r.pos.z - z) < 7) { ok = true; break; } } if (!ok) missed.push(i); r.alive = false; });
+    check(!missed.length, `${name}: a Rigger walks from the yard to every ore field${missed.length ? ' (not ' + missed.map(i => `${i} at ${fields[i].map(Math.round)}`).join(', ') + ')' : ''}`);
+  }
 }
 
 void VHOME;

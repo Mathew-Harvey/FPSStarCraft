@@ -1,14 +1,15 @@
 // One clear picture per skirmish map, from above, with everything that makes it fair marked: starts, ore fields (rich ones in gold, island
 // ones ringed), Flux vents, Survey Beacons, high ground with its ramps, rock walls and roads. Under each map, how far each start is from its
 // nearest fields, vents and beacon, so anyone can see at a glance that every start gets the same.
-// Run with: node tools/run-ts.mjs tools/mapsheet.ts <out folder>   (writes one .svg per map; tools/mapsheet-png.cjs turns them into pictures)
-import { setMap, setSides, MAP, LAYOUT, SIZES, MAPS, ROAD, roadPt, VHOME } from '../src/data';
+// Run with: node tools/run-ts.mjs tools/mapsheet.ts <out folder> [bases, default all]   (writes one .svg per map; tools/mapsheet-png.cjs turns them into pictures)
+import { setMap, setSides, MAP, LAYOUT, SIZES, MAPS, ROAD, roadPt, VHOME, OUTPOST } from '../src/data';
 import { TER, BEACON } from '../src/terrain';
 import { writeFileSync, mkdirSync } from 'node:fs';
 setSides(0, 1); const OUT = process.argv[2] || '/tmp/claude-0/sheet'; mkdirSync(OUT, { recursive: true });
 const W = 1000, PAD = 30, TOP = 70, list: string[] = [];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;');
-for (let b = 0; b < MAPS.length; b++) { if ((MAPS[b] as any).set) continue; for (let size = 0; size < SIZES.length; size++) {
+const ONLY = process.argv[3] ? process.argv[3].split(',').map(Number) : null;
+for (let b = 0; b < MAPS.length; b++) { if ((MAPS[b] as any).set || (ONLY && !ONLY.includes(b))) continue; for (let size = 0; size < SIZES.length; size++) {
   if (size === 3 && MAPS[b].ring) continue;
   LAYOUT.fair = true; const code = b + 10 * size + (size === 3 ? 500 : 0); setMap(code);
   const [mx, mz] = MAP.mid!, R = MAP.rad!, S = (W - 2 * PAD) / (2 * R), X = (x: number) => PAD + (x - mx + R) * S, Z = (z: number) => TOP + (z - mz + R) * S;
@@ -23,6 +24,9 @@ for (let b = 0; b < MAPS.length; b++) { if ((MAPS[b] as any).set) continue; for 
   g += `<circle cx="${X(mx)}" cy="${Z(mz)}" r="${R * S}" fill="#b98a5c" stroke="#3a2a20" stroke-width="3"/>`;
   for (const p of TER.paint) g += `<circle cx="${X(p[0])}" cy="${Z(p[1])}" r="${p[2] * S}" fill="#000" opacity=".06"/>`;
   for (const r of MAP.roads || [[...roadPt(-25), ...roadPt(ROAD.len + 41)]]) g += `<line x1="${X(r[0])}" y1="${Z(r[1])}" x2="${X(r[2])}" y2="${Z(r[3])}" stroke="#d9b98a" stroke-width="${Math.max(4, 7 * S)}" stroke-linecap="round"/>`;
+  // the flank path the bots walk, dashed; ground nobody walks on: trunk walls dark violet, lava orange
+  if (!MAP.starts) { let d = `M${X(OUTPOST.x)},${Z(OUTPOST.z)}`; for (const [fx, fz] of MAP.flank) d += ` L${X(fx)},${Z(fz)}`; d += ` L${X(0)},${Z(0)}`; g += `<path d="${d}" stroke="#f2e6d0" stroke-width="3" stroke-dasharray="10 7" fill="none" opacity=".8"/>`; }
+  for (const Q of TER.bars) g += `<line x1="${X(Q.ax)}" y1="${Z(Q.az)}" x2="${X(Q.bx)}" y2="${Z(Q.bz)}" stroke="${Q.kind === 'lava' ? '#ff6a1a' : '#3b2c52'}" stroke-width="${Math.max(3, 2 * Q.r * S)}" stroke-linecap="round"/>`;
   // high ground: ledges amber, ridges brown, islands blue; ramps as white arrows from the foot to the top
   for (const Q of TER.ridges) g += `<line x1="${X(Q.ax)}" y1="${Z(Q.az)}" x2="${X(Q.bx)}" y2="${Z(Q.bz)}" stroke="#2a1d16" stroke-width="${2 * Q.r * S + 4}" stroke-linecap="round"/>`;
   for (const Q of TER.ridges) g += `<line x1="${X(Q.ax)}" y1="${Z(Q.az)}" x2="${X(Q.bx)}" y2="${Z(Q.bz)}" stroke="${Q.kind === 'island' ? '#7fb2d9' : Q.kind === 'ledge' ? '#d9a650' : '#8f6a4c'}" stroke-width="${2 * Q.r * S}" stroke-linecap="round"/>`;
@@ -38,7 +42,7 @@ for (let b = 0; b < MAPS.length; b++) { if ((MAPS[b] as any).set) continue; for 
   // title and key
   const name = `${MAPS[b].name} · ${SIZES[size].name}`;
   g += `<text x="${PAD}" y="${PAD + 4}" font-size="26" font-weight="bold" fill="#fff">${esc(name)}</text><text x="${PAD}" y="${PAD + 26}" font-size="14" fill="#cbb">map code ${code} · ${starts.length} starts · ${open.length} ore fields out on the map · ${TER.vents.length} vents · ${TER.beacons.length} beacons · ${TER.ridges.length} pieces of high ground</text>`;
-  const key: [string, string][] = [['#4fe3a0', 'ore field'], ['#ffc21a', 'rich field'], ['#ff4fc8', 'Flux vent'], ['#ffe600', 'Survey Beacon (sight ring)'], ['#d9a650', 'ledge'], ['#8f6a4c', 'ridge'], ['#7fb2d9', 'island (ringed fields: fliers only)'], ['#fff', 'ramp, arrow points up'], ['#555', 'rock wall (breakable)']];
+  const key: [string, string][] = [['#4fe3a0', 'ore field'], ['#ffc21a', 'rich field'], ['#ff4fc8', 'Flux vent'], ['#ffe600', 'Survey Beacon (sight ring)'], ['#d9a650', 'ledge'], ['#8f6a4c', 'ridge'], ['#7fb2d9', 'island (ringed fields: fliers only)'], ['#fff', 'ramp, arrow points up'], ['#555', 'rock wall (breakable)'], ...(TER.bars.length ? [[TER.bars[0].kind === 'lava' ? '#ff6a1a' : '#3b2c52', TER.bars[0].kind === 'lava' ? 'lava (gaps are the bridges)' : 'trunk wall (gaps are cut-throughs)'], ['#f2e6d0', 'flank path (dashed)']] as [string, string][] : [])];
   key.forEach(([c, t], i) => { const kx = PAD + (i % 3) * 320, ky = B0 + 14 + Math.floor(i / 3) * 22; g += `<rect x="${kx}" y="${ky}" width="14" height="14" fill="${c}" stroke="#111"/><text x="${kx + 20}" y="${ky + 12}" font-size="14" fill="#eee">${t}</text>`; });
   // the fairness table: each start's walk (straight line, metres) to its nearest fields, nearest vent and nearest beacon
   const near = (x: number, z: number, pts: { x: number; z: number }[], n: number) => pts.map(p => Math.hypot(p.x - x, p.z - z)).sort((a, c) => a - c).slice(0, n).map(d => Math.round(d));

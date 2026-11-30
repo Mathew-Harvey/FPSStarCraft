@@ -15,7 +15,7 @@ export const gloamB = (k: string, anim: ((t: number) => void)[]) => bake(GLOAM_B
 import { lathe, hard, spl, capsule, rbox, blob, nub, rod, blade, tube, plate, rrect, ring, shard, slab, warp, crag, boulder } from './sculpt';
 import { figure } from './meshes';
 import { buildTerrain } from './terrain-art';
-import { near as nearGround, h as groundH } from './terrain';
+import { near as nearGround, h as groundH, keepZones } from './terrain';
 import { themeWorld, type Pending } from './theme-art';
 export { brighten } from './terrain-art';
 
@@ -634,10 +634,15 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
     note('hauler', { x: wx, z: wz });
     for (const [x, z] of [[wx - 4, wz - 2], [wx + 4, wz + 2.4]]) { const part = prop('metal', 'Wrecked hauler', x, z, 2.6, 3.4, 1, { solid: true }); part.owner = hull; hull.link.push(part); }
     prop('crystal', 'Spilled ore', wx - 8, wz + 4, 3.5, 1.2, 80, {}, g => { for (let i = 0; i < 6; i++) mk(shard(.25, 1.1, 5, .3), M.ore, [wx - 8 + R(-4, 4), .4, wz + 4 + R(-3, 3)], [1, R(.8, 1.3), 1], [R(-1, 1), 0, R(-1, 1)], g); }); }
+  // The Slagworks: the cold blast furnace beside the middle of the road, and its hot blast stoves across the road from it, standing where the ground
+  // was kept clear for them (MapDef.keep). Each is one solid block that takes a long time to bring down; the theme draws them (theme-slag.ts).
+  if (MAP.bars?.kind === 'lava') { const [[fx, fz, q], [sx, sz]] = keepZones(), r = q * .62, ry = Math.atan2(sx - fx, sz - fz);
+    prop('metal', 'Blast furnace', fx, fz, r, 34, 20000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 22, 10, rnd, 3), M.steelD, [fx, 10.5, fz], 0, 0, g); note('furnace', { x: fx, z: fz, r, ry }); });
+    prop('metal', 'Hot blast stoves', sx, sz, r, 28, 16000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 18, 10, rnd, 3), M.steelD, [sx, 8.5, sz], 0, 0, g); note('stoves', { x: sx, z: sz, r, ry: ry + Math.PI }); }); }
   // base dressing
   for (const [x, z, r] of [[-9, 13, 0], [12, 16, .4], [-14, -4, 1.2], [9, -14, 2]] as P3[]) prop('metal', 'Floodlight', x, z, .4, 7.8, 160, {}, gg => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = r; gg.add(g); beam([0, 0, 0], [0, 7, 0], .12, M.steelD, g); beam([0, 7, 0], [1.2, 7.6, 0], .08, M.steelD, g); mk(G.box, M.visor, [1.4, 7.5, 0], [.9, .3, .7], [0, 0, -.5], g); mk(G.box, M.concrete, [0, .2, 0], [.8, .4, .8], 0, g); });
-  for (const [x, z] of [[-8, 9], [-9.4, 9.6], [-8.6, 10.6], [8.5, 8.2], [14, -4], [15.2, -3.4], ...(MAP.hid ? [] : [roadPt(30, 6), roadPt(31.2, 6.6), roadPt(58, -5), roadPt(59, -4.1), roadPt(88, 5), roadPt(96, -5.5), roadPt(97.2, -5.8)])]) prop('barrel', 'Fuel drum', x, z, .48, 1.25, 30, { solid: x < -7 }, g => { mk(can(.4, 1.2, .04), i3(x) ? M.wallR : M.bY, [x, .6, z], 0, [0, R(0, 3), 0], g); mk(ring(.405, .04), M.red, [x, 1.0, z], 0, [H2, 0, 0], g); mk(ring(.405, .03), M.nD, [x, .3, z], 0, [H2, 0, 0], g); });
-  for (const [x, z, m] of [[-11.5, 6, 0], [-11.2, 4.6, 1], [-11.6, 5.3, 2]] as P3[]) prop('metal', 'Crate', x, z, .75, m === 2 ? 2.4 : 1.2, 90, { solid: m !== 2, y0: m === 2 ? 1.15 : 0 }, g => { mk(slab(1.2, 1.2, 1.2, 1.2, .07), [M.wallT, M.wallR, M.wallY][m], [x, m === 2 ? 1.75 : .6, z], 0, [0, R(0, 1), 0], g); });
+  for (const [x, z] of [[-8, 9], [-9.4, 9.6], [-8.6, 10.6], [8.5, 8.2], [14, -4], [15.2, -3.4], ...(MAP.hid ? [] : [roadPt(30, 6), roadPt(31.2, 6.6), roadPt(58, -5), roadPt(59, -4.1), roadPt(88, 5), roadPt(96, -5.5), roadPt(97.2, -5.8)])]) prop('barrel', 'Fuel drum', x, z, .48, 1.25, 30, { solid: x < -7 && !MAP.bars }, g => { mk(can(.4, 1.2, .04), i3(x) ? M.wallR : M.bY, [x, .6, z], 0, [0, R(0, 3), 0], g); mk(ring(.405, .04), M.red, [x, 1.0, z], 0, [H2, 0, 0], g); mk(ring(.405, .03), M.nD, [x, .3, z], 0, [H2, 0, 0], g); });
+  for (const [x, z, m] of [[-11.5, 6, 0], [-11.2, 4.6, 1], [-11.6, 5.3, 2]] as P3[]) prop('metal', 'Crate', x, z, .75, m === 2 ? 2.4 : 1.2, 90, { solid: m !== 2 && !MAP.bars, y0: m === 2 ? 1.15 : 0 }, g => { mk(slab(1.2, 1.2, 1.2, 1.2, .07), [M.wallT, M.wallR, M.wallY][m], [x, m === 2 ? 1.75 : .6, z], 0, [0, R(0, 1), 0], g); });
   { const pipe = prop('metal', 'Pipeline', 13.5, -5, .5, .6, 260, {}, g => { beam([7, .25, 1], [20, .25, -11], .22, M.steelD, g); beam([7, .25, 1], [7, .25, 4], .22, M.steelD, g); for (let i = 0; i < 5; i++) mk(G.box, M.concrete, [8.6 + i * 2.6, .2, -.5 - i * 2.4], [.6, .5, .6], 0, g); });
     for (let i = 0; i <= 6; i++) { if (i === 3) continue; const part = prop('metal', 'Pipeline', 7 + 13 * i / 6, 1 - 12 * i / 6, .5, .6, 1, {}); part.owner = pipe; pipe.link.push(part); } }
   for (let i = 0; i < 7; i++) { const a = -2.2 + i * .34, x = Math.cos(a) * 36, z = Math.sin(a) * 36; prop('metal', 'Fence', x, z, .35, 1.6, 40, {}, g => { beam([x, 0, z], [x, 1.5, z], .07, M.steelD, g); if (i) beam([x, 1.2, z], [Math.cos(a - .34) * 36, 1.2, Math.sin(a - .34) * 36], .04, M.rubber, g); }); }

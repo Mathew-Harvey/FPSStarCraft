@@ -292,7 +292,10 @@ vec3 cliffAt(vec3 w, vec3 wn){
   // Wet rock: dark streaks where water runs down off every ledge, and bright threads of it running down them.
   { float cu=floor(u/1.7), wet=smoothstep(.45,.7,vnoise(vec2(cu*.7,w.y*.04)+2.))*(1.-smoothstep(.55,.75,wn.y)); col*=1.-wet*.32;
     float th=(1.-smoothstep(.04,.04+fu,abs(fract(u/1.7)-.5-(vnoise(vec2(cu,w.y*.3))-.5)*.3)))*wet, run=smoothstep(.7,.95,fract(w.y*.11+uTime*.55+hash(vec2(cu,1.))));
-    col=mix(col,vec3(.78,.86,.9),th*run*.55*clamp(.12/fu,0.,1.)); ink=max(ink,th*.25*clamp(.12/fu,0.,1.)); }
+    col=mix(col,vec3(.78,.86,.9),th*run*.55*clamp(.12/fu,0.,1.)); ink=max(ink,th*.25*clamp(.12/fu,0.,1.));
+    // so it reads as a cliff through the rain: a dark wet foot, a pale rain-wet lip along the top, and the beds inked in across it
+    col*=mix(.42,1.,smoothstep(.5,7.,w.y)); col=mix(col,vec3(.7,.78,.82),smoothstep(.5,.8,wn.y)*.7);
+    float bd=abs(fract(w.y*.34+vnoise(vec2(u*.05,w.y*.1))*.6)-.5); ink=max(ink,(1.-smoothstep(.07,.07+max(fwidth(w.y*.34),.004)*1.5,bd))*(1.-smoothstep(.5,.7,wn.y))*.95); }
 #endif
   return mix(col,inkc,ink*.85*(.4+.6*far));
 }

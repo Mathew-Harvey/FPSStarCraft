@@ -132,8 +132,10 @@ function bridge(g: THREE.Group, k: Kit, D: Dice) {
   // the water breaking round the fallen end and the broken pier
   for (let i = 0; i < 16; i++) { const a = D(0, 6.28), r = D(1, 4.2), cx = i % 2 ? 1.2 : 6; mk(nub(D(.8, 1.8), D(.12, .3), D(.5, 1.1)), M.stFoam, [cx + Math.cos(a) * r, .1, Math.sin(a) * r * 1.3], 0, [0, D(0, 3), 0], g); }
   // a cart that went over with the span, and planks caught on the banks
-  { const c = new THREE.Group(); c.position.set(2.6, .5, -2.8); c.rotation.set(.5, .8, 1.2); g.add(c); mk(rbox(3.2, 1.4, 2, .08), M.stIron, [0, .7, 0], 0, 0, c); mk(rbox(3, .2, 1.8, .04), M.wood, [0, 1.45, 0], 0, 0, c); for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) mk(can(.45, .25), M.nD, [x, 0, z], 0, [H2, 0, 0], c); }
-  for (let i = 0; i < 9; i++) mk(slab(.55, .14, D(1.8, 4), 1, .02), M.wood, [D(-4, 9), .1, D(-7, 7)], 0, [D(-.2, .2), D(0, 3), D(-.1, .1)], g);
+  { const c = new THREE.Group(); c.position.set(.6, .2, 1.2); c.rotation.set(.35, .6, .5); g.add(c); mk(rbox(3.6, 1.5, 2.2, .08), M.stYel, [0, .75, 0], 0, 0, c); mk(rbox(3, .2, 1.8, .04), M.wood, [0, 1.45, 0], 0, 0, c); for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) mk(can(.45, .25), M.nD, [x, 0, z], 0, [H2, 0, 0], c); }
+  // a lamp on the near bank, low over the water, so the channel carries its light
+  { const l = new THREE.Group(); l.position.set(-3.2, 0, 4.4); l.rotation.y = H2; g.add(l); lampPole(l, k, D, 3.4); k.lamp(l, [1.25, 1.6, 0], 10, [1, .78, .5], 1.4); }
+  for (let i = 0; i < 9; i++) mk(rbox(.55, .14, D(1.8, 4), .02), M.wood, [D(-4, 9), .1, D(-7, 7)], 0, [D(-.2, .2), D(0, 3), D(-.1, .1)], g);
   { const f = new THREE.Group(); f.position.set(-3.6, 0, -4.2); g.add(f); marker(f, D, 3.6); }
   for (const sx of [-1, 1]) { const b = new THREE.Group(); b.position.set(sx * 21, 0, sx * 4.5); b.rotation.y = H2; g.add(b); sandbags(b, D, 7, 3, .4); }
   { const l = new THREE.Group(); l.position.set(20.5, 0, -4.4); l.rotation.y = Math.PI; g.add(l); lampPole(l, k, D, 5.4); }

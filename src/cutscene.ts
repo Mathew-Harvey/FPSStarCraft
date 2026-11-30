@@ -122,7 +122,7 @@ export const CUTS: Record<string, Cut> = {
   timber: { id: 'timber', title: 'Timber', sides: [0, 2], map: 8, dusk: .9, charter: 'home', panels: [
     { shot: () => ({ cam: offCap(-26, 9, 6), look: offCap(0, 0, 7), to: offCap(-22, 8, 5), fov: 50 }), cap: 'Capwood. The biggest cap in the wood grew too tall for its stem and fell across the middle lane. Its gills still glow.' },
     { shot: () => ({ cam: [10, 3, 14], look: [3, 1.8, 6], to: [9, 2.8, 13], fov: 44 }), stage: g => { put(g, 'linesman', 0, 3, 6, 10, 14); put(g, 'breacher', 0, 5, 4.6, 10, 14); put(g, 'dustbike', 0, .6, 4, 10, 14); },
-      say: [['Abbot-Lyle', 'The fallen cap at Capwood has been sold to a buyer off-world as building timber, in twelve-metre lengths. Kind regards.'], ['Quartermaster', '(Charter Security channel) Three cutting crews are booked. The cap is not company property. The sale is.']] },
+      say: [['Abbot-Lyle', 'The fallen cap at Capwood has been sold to a buyer off-world as building timber, in twelve-metre lengths. Kind regards.'], ['Quartermaster', '(Charter Security channel) Three cutting crews are booked for the fallen cap. Pay is by the length.']] },
     { shot: () => ({ cam: offCap(-9, -10, 2.4), look: offCap(-2, -3, 1.6), fov: 44 }), stage: g => { const [mx, , mz] = offCap(-3, -4, 0), [cx, , cz] = offCap(-9, -10, 0); who(g, 'Moss', 'mulcher', 2, mx, mz, cx, cz); for (let i = 0; i < 4; i++) { const [x, , z] = offCap(-1 + i * 1.6, -6.5 + (i % 2), 0); put(g, i % 2 ? 'grazer' : 'snapper', 2, x, z, cx, cz); } },
       say: [['Moss', 'They\'ve sold it. They don\'t own it, and they\'ve sold it.'], ['The Gloam', 'THE CAP IS OURS. NO UNAUTHORISED CUTTING.'], ['Moss', 'Three to one they get it cut. I\'d like to lose this one.']] },
   ] },

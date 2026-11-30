@@ -426,7 +426,7 @@ const ACT1: Mission[] = [
       once(g, s, 'l2', s.t0 > 16, QM, 'The Slagworks is a closed site. A closed site has no safety budget. Noted.');
       once(g, s, 'l3', s.t0 > 40, MO, 'Four to one you step in the lava before the shift is out. Please don\'t make me win.');
       once(g, s, 'l4', dugs > 0, QM, 'Dugout dug. One hundred ore for a hole with a roof on it. Noted.');
-      once(g, s, 'l5', full, MO, 'Four of them in a hole. Two to one the Veyl just walk round it.');
+      once(g, s, 'l5', full, MO, 'Four of them in a hole. Two to one the Veyl walk round it.');
       if (s.l5 && !s.l5t) s.l5t = s.t0; once(g, s, 'l6', !!s.l5t && s.t0 > s.l5t + 5, AG, 'They can\'t walk round it. That\'s what the lava is for.');
       once(g, s, 'l7', !!s.at, AG, 'That\'s the furnace. The plug is in the tap hole at the bottom. Drill it out.');
       once(g, s, 'l8', (s.plug || 0) >= 20, AG, 'Plug\'s out. Everybody stand back from the tap hole.', 'al');
@@ -1120,7 +1120,7 @@ const ACT3: Mission[] = [
       once(g, s, 'l4', cutters > 0, GL, 'THEY ARE CUTTING THE CAP.', 'al');
       once(g, s, 'l5', n >= 3, MO, 'Not one length. I had three to one they\'d get it. Pay me nothing, I\'m used to it.');
     },
-    fail: g => g.ms.lose && capLeft(g) <= 0 ? 'A crew cut through a root pillar and the fallen cap came down. The buyer is very pleased.' : 'The Mother Cap is burnt. The crews had the wood to themselves.',
+    fail: g => g.ms.lose && capLeft(g) <= 0 ? 'A crew cut through a root pillar and the fallen cap came down. The buyer is pleased.' : 'The Mother Cap is burnt. The crews had the wood to themselves.',
     outro: 'All three crews are down in the lanes and the fallen cap is in one piece. The buyer has asked for a refund.',
   }),
   job(33, 3, {

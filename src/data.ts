@@ -148,6 +148,9 @@ export const STORY = {
   /** Ore banked across every finished campaign job, for the Quartermaster's last line. */
   oreTotal: 0,  /** A story job is being set up or played. Its map keeps the ore fields the job was written round. */
   on: false,
+  /** The set piece the job adds to its map (Mission.props), for a Game made without the job itself: the player's screen of a job that runs
+   *  on a local host. Set with `on`, and cleared with it. */
+  props: '' as '' | 'rigs',
 };
 /** How the ore fields are laid out. `fair` is on for any match two economies fight that is not a story job: the fields then come in pairs, one
  *  for each end, the same walk from each home building, and each end's home seams and first field are the other's turned round. A Game sets it

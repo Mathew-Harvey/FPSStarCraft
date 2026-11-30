@@ -577,7 +577,7 @@ function tufts() {
     for (let k = 0; k < m; k++) { const a = k / m * 6.28 + D(-.5, .5), l = D(.2, .5), o = D(.5, 1.2), d = D(.08, .26), ca = Math.cos(a), sa = Math.sin(a); out.push(blade([ca * d, 0, sa * d], [ca * (d + l * o * .5), l * .6, sa * (d + l * o * .5)], [ca * (d + l * o), l * .85, sa * (d + l * o)], D(.022, .032))); }
     return [mergeGeometries(out)]; });
 }
-export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number) => void)[]) {
+export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number) => void)[], extra?: 'rigs') {
   const w = new THREE.Group(); scene.add(w); reseed(7919 + Math.round(MAP.out[0] * 31 + MAP.out[1] * 17));
   // The theme's own shapes for rock (theme-art.ts): each piece is noted here with the numbers it was laid out with, and built over the plain one at
   // the end on dice of its own. Nothing about the pieces themselves changes: where they stand, how big, how tough, and the dice that laid them out.
@@ -670,6 +670,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + .8; mk(shard(.2, 1.3, 5, .28), M.vC, [Math.cos(a) * 3, .4, Math.sin(a) * 3], 0, [R(-.4, .4), 0, R(-.4, .4)], g); } });
   for (const [x, z] of [[-20, -15], [22, -5], [10, 25], [-24, 11], [-6, 27], [20, -21]].map(([a, b]) => veylPt(a, b))) prop('veyl', GL ? 'Stalk stand' : 'Reed stand', x, z, 2.4, 9, 140, {}, g => { for (let k = 0; k < 6; k++) { const h = R(5, 11), rx = x + R(-2, 2), rz = z + R(-2, 2), lean = R(-.6, .6); const tz = rz + R(-.5, .5); mk(tube([[rx, 0, rz], [rx + lean * .2, h * .5, (rz + tz) / 2], [rx + lean, h, tz]], [.12, .09, .04], 6), (GL ? M.gB : M.vL), 0, 0, 0, g); mk(shard(.13, .8, 4, .35), (GL ? M.gS : M.teal), [rx + lean, h + .1, tz], 0, 0, g); } });
   if (MAP.set) storySet(MAP.set, prop, w, scene, anim);
+  if (extra === 'rigs' && MAP.set !== 'drill') chargeRigs(prop, scene, anim);
   if (!GL) { mk(G.hexT, M.indigoL, [OUTPOST.x, .06, OUTPOST.z], [11, .12, 11], 0, w); mk(G.torusF, M.teal, [OUTPOST.x, .16, OUTPOST.z], [4.6, 4.6, .6], [Math.PI / 2, 0, 0], w); } mk(G.torusF, GL ? M.gD : M.mag, [OUTPOST.x, .16, OUTPOST.z], [2.2, 2.2, .6], [Math.PI / 2, 0, 0], w);
   buildTerrain(prop, w, anim);
   // Set dressing: the litter of a working frontier. Dry scrub, loose stones, scrap, old bones and spoil heaps, none of it in anybody's way.
@@ -763,11 +764,16 @@ function storySet(set: 'crack' | 'stone' | 'drill', prop: PropFn, w: THREE.Group
       for (const [x, z] of c) mk(G.box, M.visor, [tx + x * .4, top + 4.4, tz + z * .4], [.8, .4, .8], 0, g); });
     for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, x = tx + Math.cos(a) * 14, z = tz + Math.sin(a) * 14; prop('metal', 'Fence', x, z, .35, 2.2, 60, {}, g => { beam([x, 0, z], [x, 2.1, z], .08, M.steelD, g); beam([x, 1.8, z], [tx + Math.cos(a + .52) * 14, 1.8, tz + Math.sin(a + .52) * 14], .05, M.hazard1, g); }); }
     for (const [x, z, r] of [[tx + 10, tz - 9, .6], [tx - 11, tz + 8, 2.4], [tx + 9, tz + 10, 4]] as P3[]) prop('metal', 'Floodlight', x, z, .4, 9, 160, {}, gg => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = r; gg.add(g); beam([0, 0, 0], [0, 8.4, 0], .14, M.steelD, g); mk(G.box, M.visor, [1.2, 8.6, 0], [1.4, .5, 1], [0, 0, -.5], g); mk(G.box, M.concrete, [0, .2, 0], [.9, .4, .9], 0, g); });
-    const sites = (MAP.sites || []).slice(1, 4);
-    sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1, x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
-      prop('metal', 'Deep Charge rig', x, z, 2.4, 6, 2200, { solid: true, stages: 1 }, g => { mk(can(1.8, 4.2, .2), M.steelD, [x, 2.1, z], 0, 0, g); for (const y of [1, 2.4, 3.8]) mk(ring(1.85, .14, 1, 28), M.red, [x, y, z], 0, [Math.PI / 2, 0, 0], g); mk(G.box, M.hazard, [x, 4.6, z], [2.6, .6, 2.6], 0, g); for (let k = 0; k < 3; k++) { const a = k * 2.1; beam([x + Math.cos(a) * 1.8, 0, z + Math.sin(a) * 1.8], [x + Math.cos(a) * 4, 0, z + Math.sin(a) * 4], .16, M.rubber, g); } });
-      const lamp = mk(G.sph, M.red, [x, 5.4, z], [.6, .6, .6], 0, scene); anim.push(t => { lamp.visible = Math.sin(t * 5 + i) > 0; }); });
+    chargeRigs(prop, scene, anim);
   }
+}
+/** Three Deep Charge rigs, each on one of the ore fields after the first, 10 m short of it on the yard side. The drill site has them, and so does
+ *  any map a story job asks for them on (Mission.props). */
+function chargeRigs(prop: PropFn, scene: THREE.Scene, anim: ((t: number) => void)[]) {
+  const sites = (MAP.sites || []).slice(1, 4);
+  sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1, x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
+    prop('metal', 'Deep Charge rig', x, z, 2.4, 6, 2200, { solid: true, stages: 1 }, g => { mk(can(1.8, 4.2, .2), M.steelD, [x, 2.1, z], 0, 0, g); for (const y of [1, 2.4, 3.8]) mk(ring(1.85, .14, 1, 28), M.red, [x, y, z], 0, [Math.PI / 2, 0, 0], g); mk(G.box, M.hazard, [x, 4.6, z], [2.6, .6, 2.6], 0, g); for (let k = 0; k < 3; k++) { const a = k * 2.1; beam([x + Math.cos(a) * 1.8, 0, z + Math.sin(a) * 1.8], [x + Math.cos(a) * 4, 0, z + Math.sin(a) * 4], .16, M.rubber, g); } });
+    const lamp = mk(G.sph, M.red, [x, 5.4, z], [.6, .6, .6], 0, scene); anim.push(t => { lamp.visible = Math.sin(t * 5 + i) > 0; }); });
 }
 export { V3 };
 

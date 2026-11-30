@@ -95,7 +95,7 @@ const rifle: FamilyAnim = {
   reload(i, o, a) {
     const r = i.reload!, k = r.k;
     // the gun turns over a little to the left so the well faces the left hand; and back up at the end
-    const roll = r.stage === 'tilt' ? ramp(k, 0, 1) : r.stage === 'back' || r.stage === 'charge' ? 1 - ramp(k, .2, 1) : 1; add6(o.rig, [-.02, .03, .02, .18, -.2, .45], roll);
+    const roll = r.stage === 'tilt' ? ramp(k, 0, 1) : r.stage === 'back' || r.stage === 'charge' ? 1 - ramp(k, .2, 1) : 1; add6(o.rig, [-.07, .1, -.05, .14, .22, -.5], roll);
     if (r.stage === 'tilt') { o.left = mix(a.fore, plus(a.well, [-.02, -.06, .02]), ramp(k, .2, 1)); }
     else if (r.stage === 'out') magOut(o, a, k, [0, -1, .15]);
     else if (r.stage === 'drop') { magDrop(o, a, k * r.t, [0, -1, .15]); o.left = mix(plus(a.well, [-.02, -.06, .02]), POCKET, ramp(k, .1, 1)); }
@@ -127,7 +127,7 @@ const burst: FamilyAnim = {
   reload(i, o, a) {
     const r = i.reload!, k = r.k;
     // the burst wheel goes to safe first (the left thumb), then the long magazine comes straight down and out
-    const tilt = r.stage === 'safe' ? ramp(k, 0, 1) : r.stage === 'set' ? 1 - ramp(k, .3, 1) : 1; add6(o.rig, [.02, .04, .02, .25, .15, -.3], tilt);
+    const tilt = r.stage === 'safe' ? ramp(k, 0, 1) : r.stage === 'set' ? 1 - ramp(k, .3, 1) : 1; add6(o.rig, [-.03, .09, -.04, .25, .15, -.4], tilt);
     const sel = part(o, 'selector'); sel[3] += r.stage === 'safe' ? ramp(k, .4, .8) * .9 : r.stage === 'set' ? .9 * (1 - ramp(k, .1, .5)) : .9;
     if (r.stage === 'safe') o.left = mix(a.fore, plus(a.work, [-.02, -.02, 0]), hump(k, 0, .35, .8, 1));
     else if (r.stage === 'out') magOut(o, a, k, [0, -1, .03]);
@@ -159,7 +159,7 @@ const scatter: FamilyAnim = {
   reload(i, o, a) {
     const r = i.reload!, k = r.k;
     // the gun rolls over to show the loading gate, shells are pushed in one by one, then it rolls back (and racks if it was empty)
-    const roll = r.stage === 'open' ? ramp(k, 0, 1) : r.stage === 'rack' || r.stage === 'close' ? 1 - ramp(k, 0, .6) : 1; add6(o.rig, [-.03, .05, .0, .3, .15, .75], roll);
+    const roll = r.stage === 'open' ? ramp(k, 0, 1) : r.stage === 'rack' || r.stage === 'close' ? 1 - ramp(k, 0, .6) : 1; add6(o.rig, [-.07, .1, -.05, .28, .2, -.7], roll);
     const gate = part(o, 'gate');
     if (r.stage === 'open') o.left = mix(a.fore, POCKET, ramp(k, .3, 1));
     else if (r.stage === 'shell') {
@@ -199,7 +199,7 @@ const long: FamilyAnim = {
   reload(i, o, a) {
     const r = i.reload!, k = r.k, s = r.stage;
     // the gun rolls a little right so the open action faces up; the bolt is opened, rounds go in from the top, the bolt closes
-    const roll = s === 'up' ? ramp(k, 0, .6) : s === 'down' ? 1 - ramp(k, .3, 1) : 1; add6(o.rig, [.02, .04, .02, .2, -.25, -.35], roll);
+    const roll = s === 'up' ? ramp(k, 0, .6) : s === 'down' ? 1 - ramp(k, .3, 1) : 1; add6(o.rig, [-.04, .08, -.04, .2, .12, .35], roll);
     const opened = s === 'up' ? [ramp(k, .3, 1), 0] : s === 'back' ? [1, ramp(k, 0, .8)] : s === 'forward' ? [1, 1 - ramp(k, .2, .9)] : s === 'down' ? [1 - ramp(k, 0, .6), 0] : [1, 1];
     bolt(o, opened[0], opened[1]);
     if (s === 'up' || s === 'back' || s === 'forward' || s === 'down') { o.right = mix(a.grip, plus(a.work, [.01, -.005, BOLT_BACK * opened[1]]), s === 'down' ? 1 - ramp(k, .5, 1) : s === 'up' ? ramp(k, 0, .4) : 1); o.left = mix(a.fore, plus(a.fore, [0, -.02, .05]), .5); }
@@ -235,7 +235,7 @@ const pistol: FamilyAnim = {
   reload(i, o, a) {
     const r = i.reload!, k = r.k;
     // the pistol tips toward the left hand; the magazine comes out of the bottom of the grip and a full one is slapped in
-    const tip = r.stage === 'out' || r.stage === 'drop' ? ramp(k, 0, .4) : r.stage === 'ready' || r.stage === 'slide' ? 1 - ramp(k, .5, 1) : 1; add6(o.rig, [-.03, .05, -.02, .35, -.3, .5], tip);
+    const tip = r.stage === 'out' || r.stage === 'drop' ? ramp(k, 0, .4) : r.stage === 'ready' || r.stage === 'slide' ? 1 - ramp(k, .5, 1) : 1; add6(o.rig, [-.06, .1, -.06, .35, .25, -.5], tip);
     if (r.stage === 'out') magOut(o, a, k, [0, -1, .2]);
     else if (r.stage === 'drop') { magDrop(o, a, k * r.t, [0, -1, .25]); o.left = mix(o.left, POCKET, ramp(k, 0, .7)); }
     else if (r.stage === 'in') magIn(o, a, k, [0, -1, .2]);

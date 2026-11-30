@@ -28,7 +28,7 @@ def f1(x): return '' if x is None else f'{x:.1f}'
 def summary(rows, before=None):
     L = []
     kinds = sorted({(r['side'], r['kind'], r['air']) for r in rows})
-    L.append('# Read bench: how each body reads against the ground (first person, 1600x900)\n')
+    L.append('# Read bench: how each body reads against the ground (first person)\n')
     L.append('dL = |L* body - L* ring|, ring = ground pixels 1 to 3 body heights from the body (no sky). Targets at 30 m: dL >= 18 in day and dusk, >= 12 in storm, on every ground; body noise at 60 m <= ring noise; side medians within 4 of each other.\n')
     # per side: median and worst dL at 30 m, per light
     L.append('## Per side, 30 m: median / worst dL (ground bodies; fliers are measured against the sky, see their own column)\n')

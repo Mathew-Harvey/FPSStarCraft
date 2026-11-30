@@ -10,8 +10,9 @@
 // It writes frames.csv (one row a frame) and summary.md (worst first) to the folder given, plus a picture of each frame to <out>/frames/.
 // Bodies are held by wrapping g.update (never __ore.hold, which leaves frames black). One browser at a time.
 //
-// Run: node tools/readbench.mjs <out> [sides=i,v,g] [grounds=road,open,rock,creep,veyl] [lights=day,dusk,storm] [dists=10,30,60] [kinds=a,b] [shots=1]
+// Run: node tools/readbench.mjs <out> [sides=i,v,g] [grounds=road,open,rock,creep,veyl] [lights=day,dusk,storm] [dists=10,30,60] [kinds=a,b] [shots=1] [size=1600x900]
 //   A row already in <out>/frames.csv is not taken again, so a run that stops can be started again with the same line.
+//   set={json} merges dials into the page's read rules (src/gfx.ts READ) first, for trying a setting without a build.
 //   shots=0 keeps no pictures (faster). DIST=<path to a dist folder> measures another build. BROWSER=<path> runs another Chromium binary.
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
@@ -24,7 +25,7 @@ const require = createRequire(join(ROOT, 'package.json')); const { chromium } = 
 const OUT = process.argv[2]; if (!OUT) { console.log('usage: node tools/readbench.mjs <out> [sides=i,v,g] [grounds=...] [lights=...] [dists=...] [kinds=...] [shots=1]'); process.exit(1); }
 const opt = Object.fromEntries(process.argv.slice(3).map(a => a.split('=')));
 const SIDES = (opt.sides || 'i,v,g').split(','), GROUNDS = (opt.grounds || 'road,open,rock,creep,veyl').split(','), LIGHTS = (opt.lights || 'day,dusk,storm').split(','), DISTS = (opt.dists || '10,30,60').split(',').map(Number);
-const ONLY = opt.kinds ? opt.kinds.split(',') : null, SHOTS = opt.shots !== '0', W = 1600, H = 900;
+const ONLY = opt.kinds ? opt.kinds.split(',') : null, SHOTS = opt.shots !== '0', [W, H] = (opt.size || '1600x900').split('x').map(Number);   // size=1280x720 for a quicker run
 const LIGHT = { day: [14, 'clear'], dusk: [18.8, 'clear'], storm: [14, 'dust'] };
 const FAC = { i: 0, v: 1, g: 2 };
 mkdirSync(join(OUT, 'frames'), { recursive: true });
@@ -39,7 +40,7 @@ function setup() {
   const T = g.me.team, foeT = window.__benchFoe;
   const me = g.spawn('linesman', T, g.me.pos.x, g.me.pos.z); g.possess(me, true); g.phase = 'play';
   const B = window.B = { frozen: true, body: null, cam: [0, 0], look: [0, 0, 0], patch: null, t0: 400.3 };
-  const up0 = g.update.bind(g);
+  const up0 = window.__realUpdate || g.update.bind(g);
   g.update = (dt) => { if (B.frozen) return; if (g.phase === 'card') g.phase = 'play'; const u = B.body;
     g.me.pos.x = B.cam[0]; g.me.pos.z = B.cam[1]; g.me.hp = g.me.maxHp; g.me.moving = false;
     if (u && u.alive) { u.pos.x = B.at[0]; u.pos.z = B.at[1]; u.nx = B.at[0]; u.nz = B.at[1]; u.cd = 9; u.moving = false; u.target = g.me; u.order = { type: 'guard', x: B.at[0], z: B.at[1] }; u.yaw = Math.atan2(B.cam[0] - B.at[0], B.cam[1] - B.at[1]); u.hp = u.maxHp; }
@@ -92,6 +93,9 @@ function place(kind, ground) {
   if (B.patch) { g.scene.remove(B.patch); B.patch = null; }
   B.at = S.at; B.dir = S.dir; B.cam = [S.at[0] - S.dir[0] * 30, S.at[1] - S.dir[1] * 30];
   const u = g.spawn(kind, window.__benchFoe, S.at[0], S.at[1]); u.home = S.at; B.body = u;
+  // Always-cloaked kinds (Mute, Listener) are measured as they look once revealed (solid); a Shard dies without its Lyre, so it gets a stand-in one.
+  if (kind === 'mute' || kind === 'listener') (u.status || (u.status = [])).push({ k: 'revealed', t: Infinity });
+  if (kind === 'shard') u.lyre = { alive: true, pos: u.pos, target: null };
   if (S.creep) { const p = __ore.gloamBloom(7, 15); p.position.set(S.at[0], u.pos.y, S.at[1]); g.scene.add(p); B.patch = p; }
   B.frozen = false; g.noRender = true; for (let i = 0; i < 50; i++) g.update(1 / 30); g.noRender = false; B.frozen = true;
   return 'ok';
@@ -164,15 +168,15 @@ function shoot(d, hour, wx, keep, masks) {
 const DIST = process.env.DIST;
 async function page() {
   const { serveDist, testPage } = await import(join(ROOT, 'test/page.mjs'));
-  if (!DIST) return testPage();
+  if (!DIST) return testPage().then(u => u.replace('?art=all', ''));
   // another build: serve its folder the same way
   const { createServer } = await import('node:http');
   const srv = createServer((req, res) => { const p = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'play.html', file = join(DIST, p); if (!file.startsWith(DIST) || !existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': { html: 'text/html', js: 'text/javascript', webp: 'image/webp', wasm: 'application/wasm' }[p.split('.').pop()] || 'application/octet-stream' }); res.end(readFileSync(file)); });
-  await new Promise(r => srv.listen(0, '127.0.0.1', r)); srv.unref(); void serveDist; return `http://127.0.0.1:${srv.address().port}/play.html?art=all`;
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); srv.unref(); void serveDist; return `http://127.0.0.1:${srv.address().port}/play.html`;
 }
 
 const PROF = process.env.PROFILE || join(tmpdir(), 'readbench-' + process.pid);
-async function session(map, grounds, kindsOf) {
+async function session(map, grounds, kindsOf, foeF) {
   rmSync(PROF, { recursive: true, force: true });
   // its own profile folder: a browser started with Playwright's default profile can be closed under us by other jobs on the machine that tidy those away
   const b = await chromium.launchPersistentContext(PROF, { ...(process.env.BROWSER ? { executablePath: process.env.BROWSER } : {}), viewport: { width: W, height: H }, args: ['--js-flags=--max-old-space-size=2200', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
@@ -180,19 +184,29 @@ async function session(map, grounds, kindsOf) {
   try {
     const p = b.pages()[0] || await b.newPage(); p.setDefaultTimeout(600000);
     p.on('pageerror', e => errs.push(e.message.slice(0, 300)));
+    p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text().slice(0, 600)); });   // a shader that does not compile is reported here
+    // set= is merged in as the page's read rules are made (some are read once, when a far model is first unpacked), and again below
+    if (opt.set) await b.addInitScript((js) => { const put = (t, v) => { for (const k in v) { if (v[k] && typeof v[k] === 'object' && !Array.isArray(v[k]) && t[k] && typeof t[k] === 'object') put(t[k], v[k]); else if (Array.isArray(v[k]) && Array.isArray(t[k]) && v[k].some(x => x && typeof x === 'object')) v[k].forEach((x, i) => x && typeof x === 'object' ? put(t[k][i], x) : (t[k][i] = x)); else t[k] = v[k]; } };
+      Object.defineProperty(globalThis, '__oreRead', { configurable: true, get() { return undefined; }, set(R) { put(R, JSON.parse(js)); Object.defineProperty(globalThis, '__oreRead', { value: R, writable: true, configurable: true }); } }); }, opt.set);
     await p.goto(await page()); await p.waitForFunction('window.__ore && __ore.game');
     await p.evaluate(() => { localStorage.setItem('ore-else', JSON.stringify({ q: 3 })); }); await p.reload(); await p.waitForFunction('window.__ore && __ore.game');
     await p.waitForTimeout(800);
     // Always Ironhold (driven) against the Gloam: every kind looked at is stood on the Gloam's team. A body wears no team colour outside a
     // mirror match (game.ts tintMirror), so a Veyl or Ironhold body on that team looks as it does on its own.
-    await p.evaluate(([map]) => { __ore.turn = 1; __ore.setFree(true); __ore.pickSide(0, 1); __ore.pickMap(map); __ore.start(); }, [map]);
-    await p.waitForFunction(() => __ore.game.me && __ore.game.phase !== 'menu', null, { timeout: 120000 });
+    await p.evaluate(([map, foeF]) => { __ore.turn = 1; __ore.setFree(true); __ore.pickSide(0, foeF); __ore.pickMap(map); __ore.start(); }, [map, foeF]);
+    await p.waitForFunction(() => __ore.game.me && __ore.game.phase !== 'menu', null, { timeout: 600000, polling: 1000 });
+    // the game is held still at once (nothing drawn while the art comes in: a page drawing frames no one shows grows by tens of MB a second)
+    await p.evaluate(() => { const g = __ore.game, up = g.update.bind(g); window.__realUpdate = up; g.update = () => { }; });
     const foe = await p.evaluate(() => { const g = __ore.game; const t = [...new Set(g.units.map(u => u.team))].find(t => t !== g.me.team); window.__benchFoe = t; return t; });
     if (foe === undefined) throw new Error('no foe in this match');
+    // only the two sides' art is fetched (all of it at once does not fit beside the other jobs on this machine): wait until it has all come
+    { let n = -1, still = 0; for (let i = 0; i < 120 && still < 4; i++) { const m = await p.evaluate(() => performance.getEntriesByType('resource').length); still = m === n ? still + 1 : 0; n = m; await p.waitForTimeout(1000); } }
     await p.waitForTimeout(500);
     const info = await p.evaluate(setup);
     console.log('match', JSON.stringify(info));
     await p.evaluate(`window.place = ${place.toString()}; window.shoot = ${shoot.toString()};`);
+    // set={...}: dials of the build's read rules (src/gfx.ts READ, on the page as __oreRead) for this run, merged in
+    if (opt.set) console.log('set', await p.evaluate((js) => { const R = globalThis.__oreRead; if (!R) return 'this build has no __oreRead'; const put = (t, v) => { for (const k in v) { if (v[k] && typeof v[k] === 'object' && !Array.isArray(v[k]) && t[k] && typeof t[k] === 'object') put(t[k], v[k]); else if (Array.isArray(v[k]) && Array.isArray(t[k]) && v[k].some(x => x && typeof x === 'object')) v[k].forEach((x, i) => x && typeof x === 'object' ? put(t[k][i], x) : (t[k][i] = x)); else t[k] = v[k]; } }; put(R, JSON.parse(js)); return JSON.stringify(R); }, opt.set));
     const kinds = await p.evaluate(kindsOf); let taken = 0;
     for (const gr of grounds) {
       if (!info.spots[gr]) { console.log('no spot for', gr); continue; }
@@ -217,16 +231,17 @@ async function session(map, grounds, kindsOf) {
   return false;
 }
 const MAXF = +(opt.per || 30);
-async function run(map, grounds, kindsOf) { for (let t = 0; t < 30; t++) { try { if (!await session(map, grounds, kindsOf)) return; } catch (e) { console.log('browser lost, starting again:', String(e.message).split('\n')[0].slice(0, 160)); } } }
+async function run(map, grounds, kindsOf, foeF) { for (let t = 0; t < 30; t++) { try { if (!await session(map, grounds, kindsOf, foeF)) return; } catch (e) { console.log('browser lost, starting again:', String(e.message).split('\n')[0].slice(0, 160)); } } }
 
 // The kinds a person can meet in first person: every body of the side, but not the ones that are another body's pose (a set piledriver, a
 // walker that is a Gantry with a flak gun) or that have no body of their own (a mine).
 const SKIP = new Set(['piledriverset', 'gantryflak', 'flakwalker', 'shaftmine']);
-const SIDE_N = SIDES.map(x => FAC[x]);
-const kindsOf = `Object.keys(__ore.reg.UNIT).filter(k => ${JSON.stringify(SIDE_N)}.includes(__ore.reg.UNIT[k].team) && !${JSON.stringify([...SKIP])}.includes(k))`;
-
+// One match a side looked at, Ironhold driving: against the Gloam for Ironhold and Gloam bodies, against the Veyl for Veyl bodies, so the
+// page holds only those two sides' art.
+const kindsOf = (side) => `Object.keys(__ore.reg.UNIT).filter(k => __ore.reg.UNIT[k].team === ${side} && !${JSON.stringify([...SKIP])}.includes(k))`;
 const g0 = GROUNDS.filter(x => x !== 'veyl');
-if (g0.length) await run(0, g0, kindsOf);
-if (GROUNDS.includes('veyl')) await run(2, ['veyl'], kindsOf);
+for (const x of SIDES) { const side = FAC[x], foeF = side === 1 ? 0 : 1;
+  if (g0.length) await run(0, g0, kindsOf(side), foeF);
+  if (GROUNDS.includes('veyl')) await run(2, ['veyl'], kindsOf(side), foeF); }
 rmSync(PROF, { recursive: true, force: true });
 console.log('done', OUT);

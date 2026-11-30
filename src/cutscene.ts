@@ -210,7 +210,7 @@ export const CUTS: Record<string, Cut> = {
   ] },
   mossstays: { id: 'mossstays', title: 'Moss stays', sides: [0, 2], map: 29, dusk: .6, charter: 'home', panels: [
     { shot: () => ({ cam: [OUTPOST.x - 12, 4, OUTPOST.z + 24], look: [OUTPOST.x - 3, 2, OUTPOST.z + 8], fov: 48 }), stage: g => { who(g, 'Moss', 'mulcher', 2, OUTPOST.x - 6, OUTPOST.z + 11.5, OUTPOST.x - 12, OUTPOST.z + 24); for (let i = 0; i < 12; i++) put(g, i % 3 ? 'snapper' : 'grazer', 2, OUTPOST.x - 8 + (i % 4) * 3, OUTPOST.z + 4 + Math.floor(i / 4) * 3, OUTPOST.x - 12, OUTPOST.z + 24); }, say: [['Moss', 'I\'m staying, Nineteen. The odds are good down here.'], ['Moss', 'I bet against you twenty-three times and lost every one. That was the idea. Here\'s what I owe.']] },
-    { shot: () => ({ cam: [OUTPOST.x - 11, 1.4, OUTPOST.z + 11], look: [OUTPOST.x - 6, .6, OUTPOST.z + 6], fov: 44 }), sfx: 'bank', cap: 'The Grazers cough up three hundred and twelve ore at your feet, in chewed lumps.', say: [['Moss', 'Count it. I know it\'s damp.']] },
+    { shot: () => ({ cam: [OUTPOST.x - 11, 1.4, OUTPOST.z + 11], look: [OUTPOST.x - 6, .6, OUTPOST.z + 6], fov: 44 }), stage: g => { who(g, 'Moss', 'mulcher', 2, OUTPOST.x - 6, OUTPOST.z + 11.5, OUTPOST.x - 11, OUTPOST.z + 11); }, sfx: 'bank', cap: 'The Grazers cough up three hundred and twelve ore at your feet, in chewed lumps.', say: [['Moss', 'Count it. I know it\'s damp.']] },
   ] },
   reserve: { id: 'reserve', title: 'Reserve price', sides: [0, 1], map: 0, dusk: .65, panels: [
     { shot: black, black: true, sfx: 'blip', cap: 'Forty minutes later, head office replies. The Deep Charge did not go off. Claim 4471-T is written off and put up for auction. Reserve price: one ore.' },

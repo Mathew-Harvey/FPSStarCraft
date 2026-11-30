@@ -734,17 +734,17 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 /* banner and objectives: one thin line, opened for a moment when they change or while the Show HUD key (I) is held */
 .hud.slim .play{top:8px;transform:translateX(-50%) skewX(-7deg) scale(.72);transform-origin:50% 0}
 .hud.slim:not(.slimo) .play,.hud.slim:not(.slimo) .qm{display:none}
-.hud.slim .goal{top:8px;font-size:16px;letter-spacing:.06em;background:rgba(14,13,20,.6);padding:2px 12px 3px;max-width:760px;overflow:hidden;text-overflow:ellipsis}
+.hud.slim .goal{top:8px;font-size:17px;letter-spacing:.06em;background:rgba(14,13,20,.6);padding:2px 12px 3px;max-width:760px;overflow:hidden;text-overflow:ellipsis}
 .hud.slim.slimo .goal{top:46px}
 .hud.slim .objs{right:14px;top:96px;width:290px;font-size:15px;gap:3px}
 .hud.slim .objs h6{font-size:11px}
 .hud.slim:not(.slimo) .objs{right:auto;left:50%;top:8px;width:auto;max-width:760px;transform:translateX(-50%)}
 .hud.slim:not(.slimo) .objs h6,.hud.slim:not(.slimo) .objs div:not(.nx){display:none}
-.hud.slim:not(.slimo) .objs div.nx{padding:2px 12px 3px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left-width:4px}
+.hud.slim:not(.slimo) .objs div.nx{padding:2px 12px 3px;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left-width:4px}
 .hud.slim.teach:not(.slimo) .goal{display:none}
 /* the purse and the clock, smaller, in one row */
 .hud.slim .res{right:14px;top:10px;gap:6px}
-.hud.slim .res span{font-size:21px;padding:1px 9px 2px 7px;gap:5px;border-width:3px;box-shadow:2px 2px 0 var(--ink)}
+.hud.slim .res span{font-size:22px;padding:1px 9px 2px 7px;gap:5px;border-width:3px;box-shadow:2px 2px 0 var(--ink)}
 .hud.slim .res i{width:12px;height:12px;border-width:2px}
 .hud.slim .clock{right:16px;top:46px;font-size:18px}
 .hud.slim .qm{right:16px;top:70px;font-size:13px}
@@ -764,7 +764,7 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 .hud.slim .who .nm{left:2px;top:-6px;font-size:24px;opacity:0;transition:opacity .6s}
 .hud.slim.named .who .nm{opacity:1;transition:none}
 .hud.slim .who .bar{left:6px;top:26px;width:230px;height:14px;border-width:2px}
-.hud.slim .who .hp{left:248px;top:17px;font-size:26px}
+.hud.slim .who .hp{left:248px;top:15px;font-size:28px}
 /* abilities: small tiles with the key, a short name and a sweep for the wait */
 .hud.slim .abil{left:14px;bottom:72px;gap:5px}
 .hud.slim .abil div{display:block;min-width:0;width:56px;height:48px;padding:2px 3px;overflow:hidden;box-shadow:2px 2px 0 var(--ink);border-width:2px}
@@ -774,13 +774,13 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 .hud.slim .abil div::after{content:"";position:absolute;inset:0;background:conic-gradient(rgba(8,6,12,.72) calc(var(--cd,0) * 360deg),transparent 0);pointer-events:none}
 .hud.slim .abil div.off{opacity:.6}
 /* key hints: along the bottom middle only while they are wanted */
-.hud.slim .hint{left:50%;right:auto;bottom:12px;transform:translateX(-50%);max-width:820px;justify-content:center;font-size:15px;gap:5px 14px}
+.hud.slim .hint{left:50%;right:auto;bottom:12px;transform:translateX(-50%);max-width:820px;justify-content:center;font-size:16px;gap:5px 14px}
 .hud.slim:not(.hintson) .hint{display:none}
 .hud.slim .edge{bottom:46px;font-size:14px}
 /* ammo, heat and gland: compact, bottom right; worker slots and found-gun slots stacked above it */
 .hud.slim .ammo{right:16px;bottom:12px;max-width:300px}
-.hud.slim .ammo .n{font-size:48px}.hud.slim .ammo .n small{font-size:21px}
-.hud.slim .ammo .l{font-size:14px;line-height:1.25}.hud.slim .ammo .l .k{font-size:12px}
+.hud.slim .ammo .n{font-size:54px}.hud.slim .ammo .n small{font-size:23px}
+.hud.slim .ammo .l{font-size:15px;line-height:1.25}.hud.slim .ammo .l .k{font-size:13px}
 .hud.slim .slots{right:14px;bottom:12px;gap:6px}
 .hud.slim .slots div{width:76px;height:52px;padding:2px 6px;border-width:3px;box-shadow:2px 2px 0 var(--ink)}
 .hud.slim .slots b{font-size:19px}.hud.slim .slots span{font-size:12px;letter-spacing:.06em}

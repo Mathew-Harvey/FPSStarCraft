@@ -101,7 +101,7 @@ export function buildGun(code: number, level: Level): GunMesh {
     const port = new THREE.Object3D(); port.position.set(A.port[0], A.port[1], A.port[2]); (groups.slide || rig).add(port); if (groups.slide) port.position.sub(groups.slide.position);
     let armL: THREE.Group | null = null, armR: THREE.Group | null = null, shell: THREE.Group | null = null, clip: THREE.Group | null = null;
     if (level === 'fp') {
-      armR = arm(1, M.fab, M.leaB); armL = arm(-1, M.fab, M.leaB); rig.add(armR, armL);
+      armR = bake(arm(1, M.fab, M.leaB)); armL = bake(arm(-1, M.fab, M.leaB)); rig.add(armR, armL);
       if (r.family === 'scatter' || r.family === 'long') { shell = roundMesh(r.family); shell.visible = false; rig.add(shell); }
       if (r.family === 'long') { clip = new THREE.Group(); put(rbox(.012, .01, .07, .003), M.gunB, clip); for (let i = 0; i < 5; i++) { const s = roundMesh('long'); s.rotation.x = -H2; s.position.set(0, .03, -.026 + i * .013); clip.add(s); } clip.visible = false; rig.add(clip); }
       root.traverse(o => { o.layers.set(L_VM); const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) m.material = heldMaterial(m.material); });

@@ -115,7 +115,7 @@ const rifle: FamilyAnim = {
 // ---------------------------------------------------------------- the burst rifle
 const burst: FamilyAnim = {
   idle(i, o) { const b = Math.sin(i.t * 1.3) * .0026, s = Math.cos(i.t * .6) * .0016; add6(o.rig, [s, b, 0, b, 0, s * 1.5]); },
-  draw(i, o) { const k = ease(i.draw); add6(o.rig, [-.06 * k, -.14 * k, .04 * k, -.3 * k, .3 * k, .5 * k]); part(o, 'selector')[3] += (1 - ramp(i.draw, 0, .3)) * 0 + ramp(i.draw, .1, .3) * -.6; o.left = mix(o.left, POCKET, ramp(i.draw, .4, .8)); },
+  draw(i, o) { const k = ease(i.draw); add6(o.rig, [-.06 * k, -.14 * k, .04 * k, -.3 * k, .3 * k, .5 * k]); part(o, 'selector')[3] += (ramp(i.draw, .1, .2) - ramp(i.draw, .28, .4)) * -.6;   /* the thumb flicks the selector off and back */ o.left = mix(o.left, POCKET, ramp(i.draw, .4, .8)); },
   holster(i, o) { const k = ease(i.holster); add6(o.rig, [-.1 * k, -.18 * k, .06 * k, -.6 * k, .4 * k, .7 * k]); o.left = mix(o.left, POCKET, ramp(i.holster, 0, .4)); },
   fire(i, o) {
     // each round of a burst works the bolt; the wheel turns a third when a burst ends; the third round kicks hardest

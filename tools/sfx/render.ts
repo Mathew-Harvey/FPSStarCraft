@@ -4,8 +4,11 @@ import { initAudio, sets, soundsReady, renderOffline, kit, babble, playTheme, TH
 import { CAST, lowNote } from '../../src/sound-abilities';
 type Job = [string, number, () => void];
 const jobs: Job[] = [];
-const ARGS: Record<string, any[]> = { ko: [1, true], step: [false, false], streak: [4], reload: [1.5], impact: [1, 0, true], ricochet: [1, 2], bodyfall: [1, 0], shatter: [1, true], splat: [1, true], zoom: [true] };
+const ARGS: Record<string, any[]> = { ko: [1, true], step: [false, false], streak: [4], reload: [1.5, 'linesman'], impact: [1, 0, true], ricochet: [1, 2], bodyfall: [1, 0], shatter: [1, true], splat: [1, true], zoom: [true], whiz: [1, 0, 1, 0], brass: [.05, 0], tail: [1, 0], chain: [1] };
 for (const k of Object.keys(sets.sampled)) jobs.push(['ui-' + k, k === 'win' || k === 'lose' || k === 'reload' ? 2.4 : 1.6, () => (sets.sampled as any)[k](...(ARGS[k] || []))]);
+// the show side of shooting (stage 1b): the other settings of the new sounds
+const MORE: [string, string, any[]][] = [['whiz-far', 'whiz', [.35, 0, 0, 0]], ['whiz-left', 'whiz', [1, -1, .7, 0]], ['brass-long', 'brass', [.05, 1]], ['brass-shell', 'brass', [.05, 2]], ['tail-open', 'tail', [0, 0]], ['tail-wall-long', 'tail', [1, 2]], ['tail-open-scatter', 'tail', [0, 1]], ['chain-6', 'chain', [6]], ['kill-weak', 'kill', [true]], ['reload-scatter', 'reload', [1.5, 'breacher']], ['reload-long', 'reload', [2, 'longshot']], ['reload-pistol', 'reload', [1.2, 'patch']], ['ricochet-wood', 'ricochet', [1, 5]], ['ricochet-ooze', 'ricochet', [1, 6]]];
+for (const [n, k, a] of MORE) jobs.push(['ui-' + n, 2.4, () => (sets.sampled as any)[k](...a)]);
 for (const k of Object.keys(CAST)) jobs.push(['ab-' + k, 3.2, () => CAST[k](1)]);
 jobs.push(['ab-player.lownote', 3.2, () => lowNote(1)]);
 for (const k of ['brew', 'buzz', 'veylhum', 'engine_low', 'engine_small', 'rotor', 'crickets', 'swamp']) jobs.push(['loop-' + k, 2.5, () => kit.S(k, .4, { jit: 0 })]);

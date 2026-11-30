@@ -99,7 +99,7 @@ const synth = {
   alarm: () => { tone(520, 520, .18, .22); later(() => tone(390, 390, .22, .22), 200); },
   callout: () => { tone(520, 780, .08, .14, 'triangle'); },
   /** Magazine out, magazine in, then the bolt, spread across however long this gun takes. */
-  reload: (dur = 1.5) => { noise(.05, 3000, .25, 'highpass'); tone(500, 300, .03, .08); later(() => { noise(.07, 1400, .32, 'bandpass'); tone(180, 120, .05, .16, 'square'); }, dur * 520); later(() => { noise(.04, 3600, .3, 'highpass'); tone(700, 900, .04, .1, 'triangle'); }, dur * 860); },
+  reload: (dur = 1.5, gun = GUN.kind) => { if (gun === 'breacher') { for (let i = 0; i < 3; i++) later(() => noise(.04, 1800, .26, 'bandpass'), dur * (180 + i * 200)); later(() => { noise(.08, 1200, .3, 'bandpass'); tone(160, 110, .04, .12, 'square'); }, dur * 860); return; } noise(.05, 3000, .25, 'highpass'); tone(500, 300, .03, .08); later(() => { noise(.07, 1400, .32, 'bandpass'); tone(180, 120, .05, .16, 'square'); }, dur * 520); later(() => { noise(.04, 3600, .3, 'highpass'); tone(700, 900, .04, .1, 'triangle'); }, dur * 860); },
   // Each gun the player fires has its own voice. `low` rises from 0 to 1 over the last quarter of the magazine, so the gun sounds emptier as it runs dry.
   rifle: (low = 0) => { noise(.11, 2400, .5); tone(240 + low * 140, 60, .08, .26, 'sawtooth'); noise(.3, 520, .12); },
   pistol: (low = 0) => { noise(.07, 3400, .42, 'bandpass'); tone(420 + low * 160, 120, .06, .22, 'square'); noise(.2, 700, .08); },
@@ -107,12 +107,24 @@ const synth = {
   scatter: () => { noise(.3, 1100, .85); tone(130, 36, .24, .5, 'sawtooth'); noise(.07, 4200, .3, 'highpass'); later(() => noise(.05, 2600, .22, 'bandpass'), 330); later(() => { noise(.06, 1500, .26, 'bandpass'); tone(160, 110, .04, .12, 'square'); }, 470); },
   cannon: (vol = 1) => { noise(.22, 800, .8 * vol); tone(95, 30, .26, .6, 'sine'); tone(300, 80, .08, .3, 'square'); noise(.4, 300, .25); },
   dry: () => { tone(1100, 900, .03, .12, 'square'); noise(.03, 5000, .15, 'highpass'); },
-  kill: () => { tone(660, 990, .07, .16, 'triangle'); later(() => tone(990, 1480, .1, .14, 'triangle'), 60); },
+  kill: (weak = false) => { tone(660, 990, .07, .16, 'triangle'); later(() => tone(990, 1480, .1, .14, 'triangle'), 60); if (weak) later(() => tone(1320, 1320, .25, .1, 'triangle'), 120); },
+  /** A round going past the player's head: `pan` -1 left to 1 right, `near` 0 (2 m off) to 1 (brushing the ear), `at` a delay in seconds. */
+  whiz: (vol = 1, pan = 0, near = 0, at = 0) => { void pan; void at; noise(.05, 3800 + near * 2000, (.2 + near * .25) * vol, 'highpass'); noise(.14, 2400, .1 * vol, 'bandpass'); },
+  /** A ricochet's whine. */
+  whine: (vol = 1) => { tone(3200, 1100, .28, .05 * vol, 'sine'); },
+  /** A spent case landing and ringing. `at` is when it lands; `kind` 0 rifle, 1 Long Rifle, 2 scattergun shell. */
+  brass: (at = .4, kind = 0) => { later(() => tone(kind === 2 ? 900 : 3600, kind === 2 ? 700 : 3400, .06, .05, 'triangle'), at * 1000); },
+  /** The tail after the player's own shot: `close` 0 open ground (a long low roll) to 1 a wall beside them (a quick slap back). `kind` 0 rifle, 1 scattergun, 2 Long Rifle, 3 cannon, 4 pistol. */
+  tail: (close = 0, kind = 0) => { void kind; later(() => noise(.08, 1800, .12 * close, 'bandpass'), 40); noise(.6, 300, .06 * (1 - close)); },
+  /** One heartbeat under low health. */
+  heart: (vol = 1) => { tone(60, 40, .1, .25 * vol, 'sine'); later(() => tone(55, 38, .09, .18 * vol, 'sine'), 170); },
+  /** The bell for a weak-point hit, a step higher for each one in a row (1 to 6). */
+  chain: (n = 1) => { const f = 880 * Math.pow(2, 2 * (Math.max(1, n) - 1) / 12); tone(f, f, .25, .1, 'triangle'); },
   win: () => { [523, 659, 784, 1046].forEach((f, i) => later(() => tone(f, f, .25, .2, 'triangle'), i * 140)); },
   lose: () => { [392, 330, 262, 196].forEach((f, i) => later(() => tone(f, f, .3, .2, 'sawtooth'), i * 180)); },
   // A bullet landing on a body. `kind` 0 is Ironhold plate, 1 Veyl crystal, 2 Gloam hide, 3 a shield.
   impact: (vol = 1, kind = 0, heavy = false) => { noise(.05, kind === 1 ? 3600 : kind === 2 ? 500 : 1400, .3 * vol, kind === 2 ? 'lowpass' : 'bandpass'); if (heavy) tone(160, 60, .09, .2 * vol, 'sine'); },
-  // A bullet landing on the world. `kind` 0 dirt, 1 rock, 2 metal, 3 crystal, 4 Gloam growth.
+  // A bullet landing on the world. `kind` 0 dirt, 1 rock, 2 metal, 3 crystal, 4 Gloam growth, 5 wood, 6 ooze.
   ricochet: (vol = 1, kind = 0) => { noise(.05, kind === 0 ? 700 : 2600, .25 * vol, 'bandpass'); if (kind === 2) tone(2400, 900, .12, .06 * vol, 'sine'); },
   // A body hitting the ground. `kind` 0 a person, 1 a Gloam body, 2 a walker or anything that size.
   bodyfall: (vol = 1, kind = 0) => { noise(.14, kind === 2 ? 240 : 420, (kind === 2 ? .7 : .4) * vol); tone(kind === 2 ? 80 : 120, 40, .16, .3 * vol, 'sine'); },
@@ -219,7 +231,7 @@ const sampled: typeof synth = {
     else if (heavy) { S('step', .24, { rate: .82, lp: 5000, jit: .08 }); S('thud_soft', .14, { rate: 1.2 }); }
     else S('step', .2, { lp: 6000, jit: .1 });
   },
-  crit: () => { S('tink', .26, { rate: 1.15 }); chime(1320, .12, .05); },
+  crit: () => { S('tink', .26, { rate: 1.15 }); },
   streak: (n: number) => { [0, 4, 7, 12].slice(0, Math.min(4, n)).forEach((st, i) => { S('knock', .22, { at: i * .07, rate: Math.pow(2, st / 12), jit: 0 }); chime(440 * Math.pow(2, st / 12), .16, .07, i * .07); }); },
   boom: (v = 1) => { const lp = far(v); S('blast_big', .8 * v, { lp: Math.min(lp, 7000), jit: .04 }); if (v > .3) S('rumble', .2 * v, { at: .03 }); },
   blast: (v = 1) => { const lp = far(v); S('blast_small', .5 * v, { lp, jit: .05 }); S('gun_heavy', .32 * v, { lp, rate: .92 }); },
@@ -253,10 +265,18 @@ const sampled: typeof synth = {
   card: () => { S('thud_soft', .6); S('knock_deep', .3); S('card', .42); },
   alarm: () => { S('bell', .42, { lp: 5000 }); S('bell', .34, { at: .32, rate: .84, lp: 4500 }); },
   callout: () => { S('rocker_soft', .38); S('knock', .18, { rate: 1.4 }); },
-  reload: (dur = 1.5) => {
-    S('mag_out', .4); S('cloth', .1);
-    S('mag_in', .42, { at: dur * .52 }); S('latch', .3, { at: dur * .52 + .02 });
-    S('bolt', .5, { at: dur * .86 }); S('act_light', .28, { at: dur * .86 + .05 });
+  // Three steps you hear, spread over the gun's reload time: mag out, mag in, then the bolt (or the ready click). The scattergun is shells
+  // pushed in one by one and a pump; the Long Rifle has a heavy bolt; the rivet pistol is lighter all through. `gun` is the body's kind.
+  reload: (dur = 1.5, gun = GUN.kind) => {
+    if (gun === 'breacher') {
+      for (let i = 0; i < 3; i++) { const t = dur * (.16 + i * .2); S('thunk', .3, { at: t, rate: 1.35 + i * .04, jit: .06 }); S('latch', .2, { at: t + .03, rate: 1.5, jit: .08 }); S('cloth', .06, { at: t - .05 }); }
+      S('slide', .34, { at: dur * .82 }); S('latch', .44, { at: dur * .82 + .12, rate: .9 }); return;
+    }
+    const pistol = gun === 'patch', long = gun === 'longshot', r = pistol ? 1.2 : long ? .9 : 1;
+    S('mag_out', .4, { rate: r }); S('cloth', .1);
+    S('mag_in', .42, { at: dur * .52, rate: r }); S('latch', .3, { at: dur * .52 + .02, rate: r });
+    if (long) { S('act_heavy', .42, { at: dur * .82 }); S('bolt', .5, { at: dur * .82 + .14, rate: .9 }); }
+    else { S('bolt', pistol ? .36 : .5, { at: dur * .86, rate: r }); S('act_light', .28, { at: dur * .86 + .05, rate: r }); }
   },
   rifle: (low = 0) => { S('gun_rifle', .55, { rate: 1 + low * .05, jit: .03 }); S('act_light', .1, { at: .03, rate: 1.1 }); },
   pistol: (low = 0) => { S('gun_pistol', .56, { rate: 1 + low * .05, jit: .03 }); S('act_light', .16, { at: .02, rate: 1.25 }); },
@@ -264,7 +284,33 @@ const sampled: typeof synth = {
   scatter: () => { S('gun_scatter', .78, { jit: .03 }); S('slide', .32, { at: .33 }); S('latch', .44, { at: .47 }); },
   cannon: (v = 1) => { S('gun_cannon', .7 * v, { lp: far(v), jit: .04 }); },
   dry: () => { S('dry', .8); S('off', .3); },
-  kill: () => { S('knock', .45, { rate: .9, jit: .02 }); S('space', .28); chime(660, .14, .05, .03); },
+  // A kill: a deep knock and a short chime. A weak-point kill has its own: a harder knock and a rising pair of bells over it.
+  kill: (weak = false) => {
+    if (!weak) { S('knock', .45, { rate: .9, jit: .02 }); S('space', .28); chime(660, .14, .05, .03); return; }
+    S('knock_hard', .42, { rate: .82, jit: .02 }); S('space', .3); chime(660, .18, .05, .02); bell(990, .4, .05, .06); bell(1480, .55, .04, .13);
+  },
+  // A round going past the player's head: the crack of it, then the hiss falling in pitch as it goes on. Placed left or right by `pan`.
+  whiz: (v = 1, pan = 0, near = 0, at = 0) => withPan(pan, () => {
+    S('crack', (.3 + near * .35) * v, { at, rate: 1.3 + near * .4, jit: .08, lp: 6500 + near * 4000 });
+    swell(.2 - near * .06, 5600 + near * 2400, 1500, (.08 + near * .1) * v, at + .004, 1.3, .18);
+    if (near > .55) S('swish', .1 * v, { at: at + .01, rate: 1.7, lp: 7000 });
+  }),
+  whine: (v = 1) => { S('tink', .16 * v, { rate: 2.1, jit: .2, lp: far(v) }); swell(.34, 3600 + Math.random() * 1400, 1000, .09 * v, .03, 7, .12); },
+  // Brass: a thin tink when it lands, a smaller one when it bounces. A scattergun shell is a hollow plastic knock.
+  brass: (at = .4, kind = 0) => {
+    if (kind === 2) { S('knock', .09, { at, rate: 1.9, jit: .12, lp: 5000 }); S('knock', .04, { at: at + .11, rate: 2.1, jit: .12, lp: 4000 }); return; }
+    const r = (kind === 1 ? 1.45 : 1.9) + Math.random() * .4; S('tink', .07, { at, rate: r, jit: .1, lp: 9000 }); S('tink', .035, { at: at + .08 + Math.random() * .06, rate: r * 1.08, jit: .1, lp: 8000 });
+  },
+  // The shot's tail. Near a wall or a rock: a quick slap of it coming back. Out in the open: a long low roll off the far ground.
+  tail: (close = 0, kind = 0) => {
+    const big = kind === 1 || kind === 2 || kind === 3, k = big ? 1.4 : kind === 4 ? .7 : 1;
+    if (close > .05) { S('crack_tail', .12 * k * (.4 + close * .6), { at: .03 + (1 - close) * .05, rate: big ? .8 : .95, lp: 3200 + close * 1500, jit: .06 }); S('knock', .05 * k * close, { at: .035 + (1 - close) * .05, rate: .7, lp: 1800 }); }
+    if (close < .95) { swell(big ? 1.1 : .8, big ? 520 : 680, 160, .05 * k * (1 - close), .07, .7, .12); S('crack_tail', .07 * k * (1 - close), { at: .14, rate: .7, lp: 1500, jit: .05 }); }
+  },
+  // A heartbeat: two soft thumps, no pitch.
+  heart: (v = 1) => { sub(70, 34, .14, .16 * v); sub(64, 30, .12, .11 * v, .2); },
+  // The bell for weak-point hits in a row: a whole tone higher for each, up to six.
+  chain: (n = 1) => { const f = 880 * Math.pow(2, 2 * (Math.max(1, Math.min(6, n)) - 1) / 12); bell(f, .45, .13); },
   win: () => { [523, 659, 784, 1046].forEach((f, i) => { chime(f / 2, .5, .12, i * .14); S('knock', .2, { at: i * .14, rate: f / 523, jit: 0 }); }); S('bell', .3, { at: .56, lp: 6000 }); },
   lose: () => { [392, 330, 262, 196].forEach((f, i) => chime(f / 2, .55, .18, i * .18)); S('knock_deep', .4, { at: .72 }); },
   impact: (v = 1, kind = 0, heavy = false) => {
@@ -281,6 +327,8 @@ const sampled: typeof synth = {
     else if (kind === 1) { S('pebble', .34 * v, { lp, rate: 1.15, jit: .2 }); S('knock', .14 * v, { lp, rate: 1.6, jit: .15 }); }
     else if (kind === 2) { S('tink', .3 * v, { lp, rate: 1.1, jit: .2 }); S('metal', .2 * v, { lp, rate: 1.5, jit: .15 }); if (Math.random() < .35) swell(.18, 3400 + Math.random() * 900, 1300, .05 * v, .01, 5, .08); }
     else if (kind === 3) { S('glass', .22 * v, { lp, rate: 1.7, jit: .15 }); S('tink', .2 * v, { lp, rate: 1.3, jit: .15 }); }
+    else if (kind === 5) { S('knock', .26 * v, { lp, rate: 1.35, jit: .15 }); S('crunch', .12 * v, { lp: Math.min(lp, 4000), rate: 1.6, jit: .15 }); }
+    else if (kind === 6) { S('splash', .26 * v, { lp, rate: 1.3, jit: .15 }); S('goo', .12 * v, { lp: Math.min(lp, 3000), rate: 1.2, jit: .15 }); }
     else { S('slice', .22 * v, { lp: Math.min(lp, 3200), rate: .7, jit: .15 }); S('punch', .2 * v, { lp: Math.min(lp, 3000), rate: .7 }); }
   },
   bodyfall: (v = 1, kind = 0) => {
@@ -301,12 +349,14 @@ const sampled: typeof synth = {
     if (big) { S('pour', .3 * v, { lp: 2600, rate: .8, at: .05 }); sub(100, 36, .25, .3 * v); }
   },
 };
+/** Which gun the player is holding (a body kind), so a reload sounds like that gun's. Set every first-person frame (hitfx.ts). For show only. */
+export const GUN = { kind: '' };
 /** Every sound effect. Plays the sampled set once it has decoded, the synthesised one until then. */
 export const soundsReady = () => ready;
 /** Both sets, for the sound board (tools/sfx/board.ts). */
 export const sets = { synth, sampled };
 /** World sounds placed by where game.vol last looked. A call at full volume is the player's own and stays centred. */
-const PLACED = new Set(['trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place']);
+const PLACED = new Set(['whine', 'trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place']);
 export const sfx: typeof synth = new Proxy(synth, { get: (t, k: string) => {
   const f = (ready ? sampled : t)[k as keyof typeof synth] as any, p = spot; spot = null;
   if (p === null || !PLACED.has(k)) return f;

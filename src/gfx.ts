@@ -437,7 +437,7 @@ export const READ = {
   far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
   ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
-  rim: { near: 0, far: 0, d0: 6, d1: 30 },
+  rim: { near: .15, far: .5, d0: 6, d1: 30 },
   ground: { from: 15, full: 25, to: 80, amt: 0 },
   shape: { far: 0, head: 1, kinds: [] as string[] },
   fog: { fig: 1 },

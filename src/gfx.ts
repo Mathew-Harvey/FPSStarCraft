@@ -436,12 +436,12 @@ void main(){
 export const READ = {
   far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
   ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
-  band: [{ l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }],
+  band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
   rim: { near: 0, far: 0, d0: 6, d1: 30 },
   ground: { from: 15, full: 25, to: 80, amt: 0 },
   shape: { far: 0, head: 1, kinds: [] as string[] },
   fog: { fig: 1 },
-  accent: [{ c: [1, 1, 1], k: 0, glow: 0 }, { c: [1, 1, 1], k: 0, glow: 0 }, { c: [1, 1, 1], k: 0, glow: 0 }],
+  accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;
 /** The per-side band uniforms, one set for each side, shared by every body of that side (src/meshes.ts painted). */

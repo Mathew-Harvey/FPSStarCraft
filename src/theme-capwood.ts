@@ -74,16 +74,16 @@ paintLater(S => {
 // ---------------------------------------------------------------- the parts every mushroom is made of, in unit size, scaled where they stand
 // The stems are made thin (a twentieth of a metre round, a metre tall) and scaled out where they stand, so the tube's rounded ends stay flat
 // when the stem is stretched up.
-const SR = .05, STEM = [0, 1, 2, 3].map(i => { const b = [.0, .18, .32, .5][i] * SR; return tube([[0, 0, 0], [b * .1, .3, 0], [b * .45, .66, 0], [b, 1, 0]], [2.1, 1.25, 1.02, .96, .92, .98].map(r => r * SR), -7, 1, false, 4); });
-const STEM_LO = lathe([[1.6, 0], [1.05, .1], [.95, .5], [.9, 1]], 6);
-const CAP_LO = lathe([[1, -.04], [.9, .25], [.55, .5], [0, .6]], 7), GILL_LO = lathe([[1, -.03], [.4, .08], [.05, .16]], 7);
+const SR = .05, STEM = [0, 1, 2, 3].map(i => { const b = [.0, .18, .32, .5][i] * SR; return tube([[0, 0, 0], [b * .1, .3, 0], [b * .45, .66, 0], [b, 1, 0]], [2.1, 1.25, 1.02, .96, .92, .98].map(r => r * SR), -6, 1, false, 3); });
+const STEM_LO = lathe([[1.6, 0], [1.05, .1], [.95, .5], [.9, 1]], 5);
+const CAP_LO = lathe([[1, -.04], [.9, .25], [.55, .5], [0, .6]], 6), GILL_LO = lathe([[1, -.03], [.4, .08], [.05, .16]], 6);
 const STEM_TIP = [0, .18, .32, .5];
-const CAP = lathe([[1, -.04], [1.04, .05], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 15);
-const CAP_TALL = lathe([[1, -.04], [1.03, .06], [.94, .26], [.74, .52], [.46, .74], [.2, .84], [0, .86]], 16);
-const GILL = lathe([[1.01, -.03], [.6, .05], [.18, .14], [.05, .16]], 15);
+const CAP = lathe([[1, -.04], [1.04, .05], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 10);
+const CAP_TALL = lathe([[1, -.04], [1.03, .06], [.94, .26], [.74, .52], [.46, .74], [.2, .84], [0, .86]], 10);
+const GILL = lathe([[1.01, -.03], [.6, .05], [.18, .14], [.05, .16]], 10);
 const CAP_BIG = lathe([[1, -.04], [1.03, .03], [1.02, .1], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 44), GILL_BIG = lathe([[1.01, -.03], [.8, .02], [.5, .08], [.18, .14], [.05, .16]], 44);
-const SKIRT = lathe([[.6, 0], [1.25, -.32], [1.3, -.38]], 12);
-const ROOT = [0, 1, 2].map(i => tube([[0, .45, 0], [.5, .4 + i * .05, 0], [1.1, .12, .05 * i], [1.7, -.15, 0]], [.5, .32, .18, .06], -4, 1, false, 3));
+const SKIRT = lathe([[.6, 0], [1.25, -.32], [1.3, -.38]], 9);
+const ROOT = [0, 1, 2].map(i => tube([[0, .45, 0], [.5, .4 + i * .05, 0], [1.1, .12, .05 * i], [1.7, -.15, 0]], [.5, .32, .18, .06], -3, 1, false, 3));
 /** The mossy lumps: a few low stones made once and used again, so the forest floor does not cost a new hundred-sided stone each time. Each draw
  *  still rolls the dice a stone of the shared kind would roll, so the rest of the forest lands where it did. */
 const LUMP_ROLLS = (() => { let n = 0; boulder(() => { n++; return .5; }); return n; })();
@@ -100,8 +100,8 @@ function shroom(g: THREE.Object3D, x: number, y: number, z: number, H: number, r
   mk(lo ? CAP_LO : o.tall ? CAP_TALL : CAP, M[G.cap], top, [rc, hc / (o.tall ? .86 : .6), rc], [lean, D(0, 6.28), D(-.12, .12)], g);
   mk(lo ? GILL_LO : GILL, M[G.mat], [top[0], top[1] - .02, top[2]], [rc * .985, hc, rc * .985], [lean, 0, 0], g);
   if (o.skirt) mk(SKIRT, M.cwStem, [x + (tx - x) * .7, y + H * .72, z + (tz - z) * .7], [rs, rs, rs], 0, g);
-  for (let i = 0, n = o.roots === undefined ? 4 : o.roots; i < n; i++) { const a = i / n * 6.28 + D(-.4, .4), s = rs * D(1.4, 2.2), sy = s * D(.7, 1.1); if (!lo && (i < 3 || H > 12)) mk(ROOT[i % 3], M.cwRoot, [x, y, z], [s, sy, s], [0, a, 0], g); }   // the small ones need no roots you could see
-  for (let i = 0, n = o.spots === undefined ? Math.min(4, Math.round(rc * .5)) : o.spots; i < n; i++) { const a = D(0, 6.28), d = D(.25, .8) * rc; mk(nub(1, .45, 1, undefined, '', 5, 4), M.cwStem, [top[0] + Math.cos(a) * d, top[1] + hc * (1 - d / rc) * .95 + .05, top[2] + Math.sin(a) * d], [rc * D(.07, .13), rc * .05, rc * D(.07, .13)], [0, D(0, 3), 0], g); }
+  for (let i = 0, n = o.roots === undefined ? 4 : o.roots; i < n; i++) { const a = i / n * 6.28 + D(-.4, .4), s = rs * D(1.4, 2.2), sy = s * D(.7, 1.1); if (H > 5 && (i < 2 || (i < 3 && H > 14))) mk(ROOT[i % 3], M.cwRoot, [x, y, z], [s, sy, s], [0, a, 0], g); }   // the small ones need no roots you could see
+  for (let i = 0, n = o.spots === undefined ? Math.min(2, Math.round(rc * .3)) : o.spots; i < n; i++) { const a = D(0, 6.28), d = D(.25, .8) * rc; mk(nub(1, .45, 1, undefined, '', 5, 4), M.cwStem, [top[0] + Math.cos(a) * d, top[1] + hc * (1 - d / rc) * .95 + .05, top[2] + Math.sin(a) * d], [rc * D(.07, .13), rc * .05, rc * D(.07, .13)], [0, D(0, 3), 0], g); }
   return [top[0], top[1] - hc * .2, top[2]];
 }
 /** A little clump of glowing mushrooms, knee to waist high: what grows round the spore pools and along the paths. */
@@ -113,13 +113,13 @@ function pool(g: THREE.Object3D, D: Dice, r: number, c: number) {
   mk(blob(r * 2, .12, r * 1.6), c === 1 ? M.cwSporeV : M.cwSpore, [0, .02, 0], 0, [0, D(0, 3), 0], g);
   for (let i = 0; i < 3; i++) mk(blob(r * D(.5, .9), .1, r * D(.4, .7)), c === 1 ? M.cwSporeV : M.cwSpore, [D(-r, r), .03, D(-r, r) * .8], 0, [0, D(0, 3), 0], g);
   for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + D(-.2, .2); mk(lump(D), M.cwMoss, [Math.cos(a) * r * 1.05, .05, Math.sin(a) * r * .85], [D(.4, .9), D(.2, .4), D(.4, .9)], [0, D(0, 3), 0], g); }
-  for (let i = 0; i < 3; i++) { const a = D(0, 6.28), cg = new THREE.Group(); cg.position.set(Math.cos(a) * r * 1.2, 0, Math.sin(a) * r); g.add(cg); clump(cg, D, 2 + Math.floor(D(0, 3)), c); }
+  for (let i = 0; i < 2; i++) { const a = D(0, 6.28), cg = new THREE.Group(); cg.position.set(Math.cos(a) * r * 1.2, 0, Math.sin(a) * r); g.add(cg); clump(cg, D, 2 + Math.floor(D(0, 2)), c); }
 }
 /** A root arch over a path: two great roots grown up out of the ground either side and knotted together overhead, moss and glowing pods hanging. */
 function rootArch(g: THREE.Object3D, D: Dice, span: number, c: number, k: Kit) {
   const hh = D(7, 9.5), w = span / 2;
-  for (const sz of [-1, 1]) { const b = D(-1, 1); mk(tube([[b, -.4, sz * (w + 2.4)], [b * .6, 2.6, sz * (w + .8)], [0, hh - 1.6, sz * w * .55], [0, hh, sz * .4]], [1.25, .95, .75, .6], 10, 1, false, 12), M.cwRoot, 0, 0, 0, g);
-    mk(tube([[b + 1, -.3, sz * (w + 3.4)], [b + .5, 1.8, sz * (w + 1.2)], [.4, hh - 3, sz * w * .7], [.2, hh - .6, sz * 1.5]], [.6, .45, .35, .25], 7, 1, false, 10), M.cwRoot, 0, 0, 0, g);
+  for (const sz of [-1, 1]) { const b = D(-1, 1); mk(tube([[b, -.4, sz * (w + 2.4)], [b * .6, 2.6, sz * (w + .8)], [0, hh - 1.6, sz * w * .55], [0, hh, sz * .4]], [1.25, .95, .75, .6], -7, 1, false, 8), M.cwRoot, 0, 0, 0, g);
+    mk(tube([[b + 1, -.3, sz * (w + 3.4)], [b + .5, 1.8, sz * (w + 1.2)], [.4, hh - 3, sz * w * .7], [.2, hh - .6, sz * 1.5]], [.6, .45, .35, .25], -5, 1, false, 6), M.cwRoot, 0, 0, 0, g);
     for (let i = 0; i < 4; i++) { const a = D(0, 6.28); mk(ROOT[i % 3], M.cwRoot, [b, 0, sz * (w + 2)], [D(2, 3.2), D(1.6, 2.4), D(2, 3.2)], [0, a, 0], g); } }
   mk(blob(2.2, 1.6, 2.4), M.cwRoot, [0, hh - .2, 0], 0, [D(-.3, .3), D(0, 3), 0], g);
   for (let i = 0; i < 7; i++) { const z = D(-w * .6, w * .6), y0 = hh - 1 - Math.abs(z) / w * 2.5, l = D(1.2, 3); beam([0, y0, z], [D(-.2, .2), y0 - l, z + D(-.2, .2)], .03, M.cwRoot, g); mk(nub(1, 1.3, 1), M.cwPod, [0, y0 - l - .18, z], [.3, .3, .3], 0, g); }
@@ -177,10 +177,10 @@ defineArt('capwood', {
   shapes: {
     // a rock spire grows into a giant mushroom as tall as two depots, gills glowing in one of the three colours
     spire: (g, a, D) => { const H = a.h * D(1.7, 2.3), rs = a.ww * .34, rc = a.h * D(.42, .6); const c = Math.floor(D(0, 3)); shroom(g, a.x, 0, a.z, H, rs, rc, c, D, { skirt: D() < .45, roots: 5, tall: D() < .25 });
-      if (D() < .5) { const b = D(0, 6.28), d = a.ww * D(.9, 1.4); shroom(g, a.x + Math.cos(b) * d, 0, a.z + Math.sin(b) * d, H * D(.3, .5), rs * .5, rc * .45, (c + 1) % 3, D, { roots: 3 }); } },
+      if (D() < .25) { const b = D(0, 6.28), d = a.ww * D(.9, 1.4); shroom(g, a.x + Math.cos(b) * d, 0, a.z + Math.sin(b) * d, H * D(.3, .5), rs * .5, rc * .45, (c + 1) % 3, D, { roots: 3 }); } },
     // a butte grows into a knoll of root and earth with a stand of mushrooms on it
     butte: (g, a, D) => { mk(crag(a.r * .62, a.r, a.h * .6, 11, () => D(), 4), M.mesa, [a.x, a.h * .3 - .5, a.z], 0, [0, D(0, 3), 0], g);
-      for (let i = 0; i < 6; i++) { const b = D(0, 6.28), d = a.r * D(.95, 1.15); mk(ROOT[i % 3], M.cwRoot, [a.x + Math.cos(b) * a.r * .5, a.h * .45, a.z + Math.sin(b) * a.r * .5], [d, a.h * .5, d], [0, -b, 0], g); }
+      for (let i = 0; i < 6; i++) { const b = D(0, 6.28), d = a.r * D(.95, 1.15); if (i % 2 === 0) mk(ROOT[i % 3], M.cwRoot, [a.x + Math.cos(b) * a.r * .5, a.h * .45, a.z + Math.sin(b) * a.r * .5], [d, a.h * .5, d], [0, -b, 0], g); }
       for (let i = 0; i < 4; i++) { const b = D(0, 6.28), d = i ? a.r * D(.2, .5) : 0, H = a.h * (i ? D(.7, 1.1) : D(1.3, 1.6)); shroom(g, a.x + Math.cos(b) * d, a.h * .58, a.z + Math.sin(b) * d, H, a.r * (i ? .07 : .1), a.r * (i ? D(.35, .5) : .78), (i + Math.floor(D(0, 3))) % 3, D, { skirt: !i, roots: 3 }); } },
     // the far mesas grow into colossal mushrooms on the skyline, on hills of their own roots
     mesa: (g, a, D) => { mk(crag(a.top * .7, a.r, a.h * .35, a.sides + 4, () => D(), 3), M.mesa, [a.x, a.h * .17 - 1, a.z], 0, [0, a.ry, 0], g);
@@ -188,7 +188,7 @@ defineArt('capwood', {
     // a boulder keeps its place: the same stone, mossy, sometimes with a few small mushrooms growing on it
     rock: (g, a, D) => { mk(lump(D), M.cwMoss, [a.x, a.sc * .25, a.z], [a.sc * 1.15, a.sc * D(.6, 1), a.sc * D(.8, 1.3)], [0, D(0, 3), 0], g); if (a.sc > .9 && a.i % 3 === 0) { const cg = new THREE.Group(); cg.position.set(a.x + a.sc * .5, a.sc * .4, a.z); g.add(cg); clump(cg, D, 3, a.i % 3, .7); } },
     // a crystal growth is a stand of glowing mushrooms instead
-    crystal: (g, a, D) => { const cg = new THREE.Group(); cg.position.set(a.x, 0, a.z); g.add(cg); clump(cg, D, 4 + Math.min(3, a.n || 3), Math.floor(D(0, 3)), 1.6); },
+    crystal: (g, a, D) => { const cg = new THREE.Group(); cg.position.set(a.x, 0, a.z); g.add(cg); clump(cg, D, 3 + Math.min(2, a.n || 3), Math.floor(D(0, 3)), 1.6); },
     // the arch's legs: pillars of root grown up round the fallen stem
     archLeg: (g, a, D) => { const z = a.side * 8.5;
       mk(tube([[0, -.5, z + a.side * 1.5], [.3, 4, z + a.side * .4], [-.2, 8.5, z], [0, 11.5, z * .9]], [2.9, 2.4, 2.2, 2.6], 12, 1, false, 10), M.cwRoot, 0, 0, 0, g);
@@ -206,42 +206,42 @@ defineArt('capwood', {
     for (const off of [26, -26, 32, -32, 38, -38, 46, -46]) for (const ds of [0, 10, -10, 20, -20, 32, -32]) { const s = ROAD.len * .5 + ds, [x, z] = roadPt(s, off); if (![-30, -22, -14, -6, 2, 10, 18, 24].every(t => { const [px, pz] = roadPt(s + t, off); return k.open(px, pz, 6.5, { high: true }); })) continue;
       MAP.mark = [x, z]; for (const t of [-30, -18, -6, 6, 18]) { const [px, pz] = roadPt(s + t, off); k.keep(px, pz, 8); } k.put(x, z, -ang + H2 + (off > 0 ? Math.PI : 0), 0, g => fallen(g, D, 3.6)); SHARED.uGlw.value[0].set(x, z, 26, 9); SHARED.uGlc.value[0].set(.5, .3, .1); SHARED.uGlwN.value = 1; return; }
   },
-  dress: k => { k.chunk = 48;   // the forest is too thick to draw all of it every frame: it is merged in squares, each left out when out of sight
+  dress: k => {
     const D = k.D, K = MAP.k || 1, L = ROAD.len, ang = Math.atan2(ROAD.dz, ROAD.dx), glw = SHARED.uGlw.value, glc = SHARED.uGlc.value;
-    const glow = (x: number, z: number, r: number, c: C3, q = 6) => { const n = SHARED.uGlwN.value; if (n >= 24) return; glw[n].set(x, z, r, q); glc[n].set(...c); SHARED.uGlwN.value = n + 1; };
+    const glow = (x: number, z: number, r: number, c: C3, q = 6) => { const n = SHARED.uGlwN.value; if (n >= 12) return; glw[n].set(x, z, r, q); glc[n].set(...c); SHARED.uGlwN.value = n + 1; };
     if (MAP.arch) { const [lx, lz] = roadPt(MAP.arch, 0); const g = new THREE.Group(); g.position.set(lx, 6, lz); k.lamp(g, [0, 0, 0], 22, [1, .62, .26], 1.2); const [cx, cz] = roadPt(MAP.arch, 16); const g2 = new THREE.Group(); g2.position.set(cx, 8, cz); k.lamp(g2, [0, 0, 0], 20, [1, .6, .25], 1.1); }
     else if (MAP.mark) { const g = new THREE.Group(); g.position.set(MAP.mark[0], 7, MAP.mark[1]); k.lamp(g, [0, 0, 0], 22, [1, .62, .26], 1.2); }
-    // the walls of trunks between the lanes: a pale trunk every three metres or so along the ground nobody walks on, caps at every height
+    // the walls of trunks between the lanes: a pale trunk every five metres or so along the ground nobody walks on, caps at every height
     // making a roof over it, the roots of each tangled into the next
     const walls = TER.bars.filter(b => b.kind === 'wood'); let wi = 0;
-    for (const B of walls) { const len = Math.hypot(B.bx - B.ax, B.bz - B.az), n = Math.max(2, Math.round(len / 2.9)), ux = (B.bx - B.ax) / len, uz = (B.bz - B.az) / len;
+    for (const B of walls) { const len = Math.hypot(B.bx - B.ax, B.bz - B.az), n = Math.max(2, Math.round(len / 5)), ux = (B.bx - B.ax) / len, uz = (B.bz - B.az) / len;
       k.put(B.ax, B.az, 0, 0, g => { let px = 0, pz = 0;
         for (let i = 0; i <= n; i++) { const t = i / n, j = D(-1, 1) * B.r * .3, x = (B.bx - B.ax) * t - uz * j, z = (B.bz - B.az) * t + ux * j, big = (wi++ % 4) === 0, H = big ? D(24, 32) : D(13, 22), rs = big ? D(1.6, 2) : D(1, 1.5), c = Math.floor(D(0, 3));
-          const top = shroom(g, x, -.2, z, H, rs, big ? D(5.2, 6.8) : D(3.4, 4.8), c, D, { skirt: big && D() < .6, roots: big ? 3 : 2, spots: big ? 3 : 1, tall: D() < .2 }); if (big && wi % 3 === 0) k.lamp(g, top, 15, GLOW[c].lamp, .8);
+          const top = shroom(g, x, -.2, z, H, rs, big ? D(4.8, 6.2) : D(3.4, 4.6), c, D, { skirt: big && D() < .6, roots: big ? 3 : 2, spots: big ? 1 : 0, tall: D() < .2 }); if (big && wi % 3 === 0) k.lamp(g, top, 15, GLOW[c].lamp, .8);
           if (i) { mk(tube([[px, .5, pz], [(px + x) / 2 + D(-.6, .6), D(.9, 1.8), (pz + z) / 2 + D(-.6, .6)], [x, .4, z]], [.7, .9, .7], -5, 1, false, 4), M.cwRoot, 0, 0, 0, g); if (D() < .25) mk(lump(D), M.cwMoss, [(px + x) / 2 + D(-1, 1), .2, (pz + z) / 2 + D(-1, 1)], [D(1.4, 2.4), D(.8, 1.4), D(1.4, 2.4)], [0, D(0, 3), 0], g); }
-          if (D() < .3) { const cg = new THREE.Group(); const sd = D() < .5 ? -1 : 1; cg.position.set(x - uz * sd * B.r * .9, 0, z + ux * sd * B.r * .9); g.add(cg); clump(cg, D, 3, c, .9); }
+          if (D() < .12) { const cg = new THREE.Group(); const sd = D() < .5 ? -1 : 1; cg.position.set(x - uz * sd * B.r * .9, 0, z + ux * sd * B.r * .9); g.add(cg); clump(cg, D, 3, c, .9); }
           px = x; pz = z; } }); }
     // root arches over the paths: over the road every so often, and over the north lane
-    { let n = 0; for (let s = 22; s < L - 14; s += D(34, 48)) { if (MAP.arch && Math.abs(s - MAP.arch) < 22) continue; const [x, z] = roadPt(s, 0), [ax, az] = roadPt(s, 10.5), [bx, bz] = roadPt(s, -10.5); if (!k.open(ax, az, 2.4, { road: true }) || !k.open(bx, bz, 2.4, { road: true })) continue; n++;
+    { let n = 0; for (let s = 22; s < L - 14; s += D(56, 72)) { if (MAP.arch && Math.abs(s - MAP.arch) < 22) continue; const [x, z] = roadPt(s, 0), [ax, az] = roadPt(s, 10.5), [bx, bz] = roadPt(s, -10.5); if (!k.open(ax, az, 2.4, { road: true }) || !k.open(bx, bz, 2.4, { road: true })) continue; n++;
         k.put(x, z, -ang, 0, g => rootArch(g, D, 19, n % 3, k)); } }
     { let px = OUTPOST.x, pz = OUTPOST.z; const pts = [...NORTH_PATH, [0, 0]]; for (let i = 0; i < pts.length; i++) { const [qx, qz] = pts[i], l = Math.hypot(qx - px, qz - pz), ux = (qx - px) / l, uz = (qz - pz) / l;
-        for (let s = 16; s < l - 16; s += 40) { const x = px + ux * s, z = pz + uz * s, ok = [-1, 1].every(sd => k.open(x - uz * sd * 11, z + ux * sd * 11, 2.4, { road: true }) || k.open(x - uz * sd * 12.5, z + ux * sd * 12.5, 2.4)); if (!ok || Math.hypot(x, z) < 60) continue; k.put(x, z, -Math.atan2(uz, ux), 0, g => rootArch(g, D, 20, (i + 1) % 3, k)); }
+        for (let s = 16; s < l - 16; s += 64) { const x = px + ux * s, z = pz + uz * s, ok = [-1, 1].every(sd => k.open(x - uz * sd * 11, z + ux * sd * 11, 2.4, { road: true }) || k.open(x - uz * sd * 12.5, z + ux * sd * 12.5, 2.4)); if (!ok || Math.hypot(x, z) < 60) continue; k.put(x, z, -Math.atan2(uz, ux), 0, g => rootArch(g, D, 20, (i + 1) % 3, k)); }
         px = qx; pz = qz; } }
     // pools of light on the ground, each under a glowing cap: a giant stands at the edge of the ore fields, the road and the north lane, and
     // its gills light the ground round its foot and out over the path. There is no light on the floor of this wood that does not come from a cap.
     const capPool = (x: number, z: number, c: number, r: number) => { if (!k.open(x, z, 2.2, { road: true })) return false; k.put(x, z, 0, 2.2, g => { const H = D(9, 14), top = shroom(g, 0, 0, 0, H, D(.9, 1.2), D(5, 6.5), c, D, { roots: 3, spots: 2 }); k.lamp(g, top, 12, GLOW[c].lamp, .6); }); glow(x, z, r, GLOW[c].pool, 8); return true; };
     for (const [i, f] of (MAP.sites || [MAP.exp]).entries()) for (let t = 0; t < 10; t++) { const a = D(0, 6.28), d = D(17, 22); if (capPool(f[0] + Math.cos(a) * d, f[1] + Math.sin(a) * d, i % 2, 22)) break; }
-    { let i = 0; for (let s = 14; s < L - 6; s += 30) { const sd = i % 2 ? 1 : -1; for (const off of [10.5, 12.5, 14.5]) { const [x, z] = roadPt(s, sd * off); if (capPool(x, z, (i + 2) % 3, 16)) break; } i++; } }
-    { let px = OUTPOST.x, pz = OUTPOST.z, i = 0; for (const [qx, qz] of [...NORTH_PATH, [0, 0]]) { const l = Math.hypot(qx - px, qz - pz), ux = (qx - px) / l, uz = (qz - pz) / l; for (let s = 18; s < l - 10; s += 34) { const sd = i % 2 ? 1 : -1; for (const off of [8, 10, 12]) if (capPool(px + ux * s - uz * sd * off, pz + uz * s + ux * sd * off, i % 3, 16)) break; i++; } px = qx; pz = qz; } }
+    { let i = 0; for (let s = 22; s < L - 6; s += 80) { const sd = i % 2 ? 1 : -1; for (const off of [10.5, 12.5, 14.5]) { const [x, z] = roadPt(s, sd * off); if (capPool(x, z, (i + 2) % 3, 16)) break; } i++; } }
+    { let px = OUTPOST.x, pz = OUTPOST.z, i = 0; for (const [qx, qz] of [...NORTH_PATH, [0, 0]]) { const l = Math.hypot(qx - px, qz - pz), ux = (qx - px) / l, uz = (qz - pz) / l; for (let s = 24; s < l - 10; s += 95) { const sd = i % 2 ? 1 : -1; for (const off of [8, 10, 12]) if (capPool(px + ux * s - uz * sd * off, pz + uz * s + ux * sd * off, i % 3, 16)) break; i++; } px = qx; pz = qz; } }
     for (let i = 0; i < SHARED.uGlwN.value; i++) { const q = glw[i]; if (q.z > 20) continue; for (let t = 0; t < 12; t++) { const a = D(0, 6.28), d = D(6, 12), x = q.x + Math.cos(a) * d, z = q.y + Math.sin(a) * d; if (!k.open(x, z, 2.6, { road: true })) continue;
         const c = GLOW.findIndex(G => Math.abs(G.pool[0] - glc[i].x) < .01) ; k.put(x, z, D(0, 6.28), 3, g => pool(g, D, D(1.3, 2.2), Math.max(0, c))); break; } }
     { let n = 0; for (const s of MAP.sites || []) for (let t = 0; t < 30 && n < 24; t++) { const a = D(0, 6.28), d = D(26, 34), x = s[0] + Math.cos(a) * d, z = s[1] + Math.sin(a) * d; if (!k.open(x, z, 2.6)) continue; n++; k.put(x, z, D(0, 6.28), 3, g => pool(g, D, D(1.4, 2.4), n % 2)); if (n % 2 === 0) break; } }
     // giant mushrooms out in the open ground away from the lanes, so there is no corner of the wood without them
-    { let n = 0; for (let i = 0; i < 400 && n < Math.round(30 * K); i++) { const x = D(-170, 170) * K + (MAP.mid || [0, 0])[0], z = D(-140, 140) * K + (MAP.mid || [0, 0])[1], r = D(2.6, 4); if (!k.open(x, z, r + 1.5)) continue; n++;
+    { let n = 0; for (let i = 0; i < 400 && n < Math.round(7 * K); i++) { const x = D(-170, 170) * K + (MAP.mid || [0, 0])[0], z = D(-140, 140) * K + (MAP.mid || [0, 0])[1], r = D(2.6, 4); if (!k.open(x, z, r + 1.5)) continue; n++;
         k.put(x, z, 0, r, g => { const c = Math.floor(D(0, 3)), H = D(11, 22); const top = shroom(g, 0, 0, 0, H, D(.9, 1.4), D(4, 7.5), c, D, { skirt: D() < .4, roots: 4 }); if (n % 4 === 0) k.lamp(g, top, 14, GLOW[c].lamp, .75); }); } }
     // little clumps along the roads and round the yards and fields
-    k.around('road', Math.round(12 * K), 1.6, (g, i) => clump(g, D, 3 + (i % 2), i % 3));
-    k.around('site', Math.round(8 * K), 1.6, (g, i) => clump(g, D, 4, (i + 1) % 3, 1.2));
+    k.around('road', Math.round(8 * K), 1.6, (g, i) => clump(g, D, 3 + (i % 2), i % 3));
+    k.around('site', Math.round(5 * K), 1.6, (g, i) => clump(g, D, 4, (i + 1) % 3, 1.2));
     k.around('yard', Math.round(6 * K), 1.4, (g, i) => clump(g, D, 3, (i + 2) % 3));
     // the Gloam's lantern pods and wayboards by the yards and along the road
     { let n = 0; for (let s = 12; s < L - 8 && n < 6; s += D(22, 34)) { const sd = n % 2 ? 1 : -1, [x, z] = roadPt(s, sd * 6.8), [tx, tz] = roadPt(s, 0); if (!k.open(x, z, 1, { road: true })) continue; n++;
@@ -249,6 +249,6 @@ defineArt('capwood', {
     k.around('yard', 5, 1, (g, i) => lantern(g, k, D, i === 1 ? M.cwBoard2 : i === 3 ? M.cwBoard3 : undefined));
     // fireflies, over the paths and the clearings
     { const homes: number[][] = []; for (let s = 10; s < L; s += 14) homes.push(roadPt(s, D(-8, 8))); for (const q of NORTH_PATH) homes.push(q); for (const s of MAP.sites || []) homes.push(s);
-      const swarm = fireflies(homes, Math.round(520 * Math.min(1.6, K)), D); k.moving(0, 0, 0, 0, g => { g.position.y = 0; g.add(swarm); return t => { FLY.uT.value = t; }; }); }
+      const swarm = fireflies(homes, Math.round(300 * Math.min(1.6, K)), D); k.moving(0, 0, 0, 0, g => { g.position.y = 0; g.add(swarm); return t => { FLY.uT.value = t; }; }); }
   },
 });

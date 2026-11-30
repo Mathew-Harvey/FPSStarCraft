@@ -126,7 +126,7 @@ function gantry(g: THREE.Object3D, D: Dice, w: number, k: Kit) {
 /** A pipe run along local x: two pipes on trestles, a flange at every joint, sagging a little between. */
 function pipeRun(g: THREE.Object3D, D: Dice, len: number) {
   const y = D(3.4, 4.6), n = Math.max(2, Math.round(len / 8));
-  for (let i = 0; i <= n; i++) { const x = -len / 2 + i * len / n; for (const sz of [-1, 1]) beam([x, 0, sz * .9], [x, y + .4, sz * .5], .1, M.slIron, g); beam([x, y - .2, -1.1], [x, y - .2, 1.1], .1, M.slIron, g); }
+  for (let i = 0; i <= n; i++) { const x = -len / 2 + i * len / n; for (const sz of [-1, 1]) beam([x, 0, sz * .9], [x, y + .4, sz * .5], .09, M.slIron, g); beam([x, y - .2, -1.1], [x, y - .2, 1.1], .09, M.slIron, g); }
   for (const [sz, r] of [[-.5, .5], [.55, .32]]) { mk(tube([[-len / 2, y + r, sz], [0, y + r - .12, sz], [len / 2, y + r, sz]], r, 12, 1, false, 6), M.slPipe, 0, 0, 0, g);
     for (let i = 0; i < n; i++) mk(can(r * 1.25, .16, 10), M.slIron, [-len / 2 + (i + .5) * len / n, y + r - .08, sz], 0, [0, 0, H2], g); }
 }
@@ -135,13 +135,13 @@ function pipeRun(g: THREE.Object3D, D: Dice, len: number) {
 function bridge(g: THREE.Object3D, D: Dice, span: number, w: number, k: Kit) {
   const y = .62, gx = span + 1.6;
   // the grate: flat bars along the walk every half metre, cross bars every metre and a half, so the glow comes up through the squares
-  for (let z = -w / 2 + .25; z <= w / 2 - .2; z += .5) mk(G.box, M.slIron, [0, y, z], [gx, .07, .06], 0, g);
-  for (let x = -gx / 2 + .2; x <= gx / 2; x += 1.5) mk(G.box, M.slIron, [x, y - .06, 0], [.08, .1, w], 0, g);
+  for (let z = -w / 2 + .3; z <= w / 2 - .2; z += .8) mk(G.box, M.slIron, [0, y, z], [gx, .07, .09], 0, g);
+  for (let x = -gx / 2 + .2; x <= gx / 2; x += 2.4) mk(G.box, M.slIron, [x, y - .06, 0], [.08, .1, w], 0, g);
   // the girders under it: two deep ones down the sides, and cross girders on the abutments and every few metres between
   for (const sz of [-1, 1]) { const z = sz * (w / 2 + .15); mk(G.box, M.slRust, [0, y - .55, z], [gx + .8, 1.1, .32], 0, g); mk(G.box, M.slIron, [0, y - .02, z], [gx + .8, .12, .6], 0, g); mk(G.box, M.slIron, [0, y - 1.08, z], [gx + .8, .12, .6], 0, g); }
   for (let x = -span / 2; x <= span / 2 + .1; x += span / 4) mk(G.box, M.slRust, [x, y - .42, 0], [.3, .7, w + .3], 0, g);
   // the hand rails: posts every two metres, a top rail and a mid rail, yellow paint mostly gone
-  for (const sz of [-1, 1]) { const z = sz * (w / 2 + .05), n = Math.round(gx / 2);
+  for (const sz of [-1, 1]) { const z = sz * (w / 2 + .05), n = Math.round(gx / 3);
     for (let i = 0; i <= n; i++) { const x = -gx / 2 + i * gx / n; beam([x, y, z], [x, y + 1.15, z], .05, M.slYel, g); }
     beam([-gx / 2, y + 1.15, z], [gx / 2, y + 1.15, z], .06, M.slYel, g); beam([-gx / 2, y + .6, z], [gx / 2, y + .6, z], .04, M.slYel, g); }
   for (const sx of [-1, 1]) mk(slab(2.4, 1.2, w + 2.4, 2, .1), M.slGrey, [sx * (span / 2 + 1.3), .1, 0], 0, 0, g);
@@ -156,7 +156,7 @@ function hood(g: THREE.Object3D, D: Dice, w: number) {
   mk(ring(w / 2 + .3, .35, .8, 16), M.slIron, [0, .6, 2.8], [1, .55, 1], 0, g);
   mk(G.box, M.nD, [0, 1, 2.6], [w + .2, 2, .2], 0, g);
   for (const sx of [-1, 1]) mk(rbox(.5, 2.2, .5, .05), M.slYel, [sx * (w / 2 + 1.1), 1.1, 3], 0, 0, g);
-  for (let i = 0; i < 5; i++) mk(boulder(() => D()), M.slSlag, [D(-w / 2 - 1, w / 2 + 1), .3, D(-4, -1)], [D(1, 2.2), D(.5, 1.1), D(1, 2.2)], [0, D(0, 3), 0], g);
+  for (let i = 0; i < 3; i++) mk(LUMPS[Math.floor(D(0, 3))], M.slSlag, [D(-w / 2 - 1, w / 2 + 1), .3, D(-4, -1)], [D(1, 2.2), D(.5, 1.1), D(1, 2.2)], [0, D(0, 3), 0], g);
 }
 /** Low lumps of slag for the banks: a few made once and used again, light enough to line every channel. */
 const LUMPS = [0, 1, 2].map(i => { let sd = 11 + i * 37; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); const g = new THREE.SphereGeometry(.5, 7, 4), p = g.attributes.position as THREE.BufferAttribute, by = new Map<string, number>();
@@ -244,7 +244,7 @@ defineArt('slag', {
     // a butte is a slag heap: tipped from the ladles in tongues, black glass with heat still showing in its cracks
     butte: (g, a, D) => { mk(crag(a.r * .45, a.r, a.h * .8, 12, () => D(), 4), M.slHeap, [a.x, a.h * .4 - .5, a.z], 0, [0, D(0, 3), 0], g);
       for (let i = 0; i < 5; i++) { const b = D(0, 6.28), d = a.r * D(.4, .8); mk(blob(a.r * D(.5, .8), a.h * D(.25, .4), a.r * D(.3, .5)), M.slHeap, [a.x + Math.cos(b) * d, a.h * .12, a.z + Math.sin(b) * d], 0, [0, -b, 0], g); }
-      for (let i = 0; i < 9; i++) { const b = D(0, 6.28), d = a.r * D(.9, 1.2); mk(boulder(() => D()), M.slSlag, [a.x + Math.cos(b) * d, .3, a.z + Math.sin(b) * d], [D(1, 2.6), D(.6, 1.4), D(1, 2.6)], [0, D(0, 3), 0], g); } },
+      for (let i = 0; i < 6; i++) { const b = D(0, 6.28), d = a.r * D(.9, 1.2); mk(LUMPS[Math.floor(D(0, 3))], M.slSlag, [a.x + Math.cos(b) * d, .3, a.z + Math.sin(b) * d], [D(1, 2.6), D(.6, 1.4), D(1, 2.6)], [0, D(0, 3), 0], g); } },
     // a crystal growth is a spill of slag glass, a few lumps still glowing
     crystal: (g, a, D) => { for (let i = 0; i < 5 + (a.n || 3); i++) { const b = D(0, 6.28), d = D(0, 2.6); mk(shard(.4, D(1, 2.4), 5, .3), M.slSlag, [a.x + Math.cos(b) * d, .3, a.z + Math.sin(b) * d], 0, [D(-.6, .6), D(0, 3), D(-.6, .6)], g); }
       for (let i = 0; i < 3; i++) mk(nub(1, .6, 1), M.slMolten, [a.x + D(-1.5, 1.5), .15, a.z + D(-1.5, 1.5)], [D(.5, 1), D(.3, .5), D(.5, 1)], 0, g); },
@@ -255,7 +255,7 @@ defineArt('slag', {
     // the furnace is cold: no glow at its mouth, only a work lamp left burning under the cast house roof
     const g = new THREE.Group(); g.position.set(fx + ux * (r + 6), 8, fz + uz * (r + 6)); k.lamp(g, [0, 0, 0], 16, [.7, .74, .8], .7); k.keep(fx + ux * (r + 6), fz + uz * (r + 6), 8);
   },
-  dress: k => { k.chunk = 48;   // merged in squares, each left out when out of sight
+  dress: k => {
     const D = k.D, K = MAP.k || 1, L = ROAD.len, ang = Math.atan2(ROAD.dz, ROAD.dx), glw = SHARED.uGlw.value, glc = SHARED.uGlc.value;
     const glow = (x: number, z: number, r: number, c: P3, q = 6) => { const n = SHARED.uGlwN.value; if (n >= 24) return; glw[n].set(x, z, r, q); glc[n].set(...c); SHARED.uGlwN.value = n + 1; };
     // the lava: into the ground's shader (up to sixteen straight pieces) and into every material's heat (up to eight)
@@ -271,7 +271,7 @@ defineArt('slag', {
     // the banks: low lumps of cooled slag along both sides of every channel, wherever there is lava beside them and no bridge
     { const lava = TER.bars.filter(b => b.kind === 'lava'), near = (x: number, z: number) => { let best = 1e9, rr = 0; for (const B of lava) { const dx = B.bx - B.ax, dz = B.bz - B.az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - B.ax) * dx + (z - B.az) * dz) / l2)), d = Math.hypot(x - B.ax - dx * t, z - B.az - dz * t); if (d < best) { best = d; rr = B.r; } } return best - rr; };
       for (const B of lava) { const l = Math.hypot(B.bx - B.ax, B.bz - B.az) || 1, ux = (B.bx - B.ax) / l, uz = (B.bz - B.az) / l;
-        for (let t = 2; t < l - 1; t += D(5, 7.5)) for (const sd of [-1, 1]) { const off = gu.uChanW.value + 2.2 + D(-.4, .6), x = B.ax + ux * t - uz * sd * off, z = B.az + uz * t + ux * sd * off; { const dn = near(x, z); if (dn < .3 || dn > 4) continue; } if (!k.open(x, z, .8, { road: true, high: true })) continue;
+        for (let t = 3; t < l - 1; t += D(11, 15)) for (const sd of [-1, 1]) { const off = gu.uChanW.value + 2.2 + D(-.4, .6), x = B.ax + ux * t - uz * sd * off, z = B.az + uz * t + ux * sd * off; { const dn = near(x, z); if (dn < .3 || dn > 4) continue; } if (!k.open(x, z, .8, { road: true, high: true })) continue;
           k.put(x, z, Math.atan2(ux, uz), 0, g => mk(LUMPS[Math.floor(D(0, 3))], M.slSlag, [0, .05, 0], [D(1.6, 2.6), D(.45, .9), D(3, 4.6)], [0, D(-.2, .2), 0], g)); } } }
     // embers over the channels
     if (segs.length) { const sw = embers(segs, Math.round(260 * Math.min(1.6, K)), D); k.moving(0, 0, 0, 0, g => { g.add(sw); return t => { EMB.uT.value = t; }; }); }
@@ -287,7 +287,7 @@ defineArt('slag', {
         let ok = true; for (let t = -len / 2; t <= len / 2; t += 4) if (!k.open(cx + tx * t, cz + tz * t, 1.8, { road: true })) { ok = false; break; } if (!ok) continue;
         k.put(cx, cz, Math.atan2(-tz, tx), 0, g => { track(g, len, D); const c = new THREE.Group(); c.position.set(D(-10, -4), .3, 0); g.add(c); ladleCar(c, D, k); const t2 = new THREE.Group(); t2.position.set(D(5, 11), .3, 0); g.add(t2); tub(t2, D);
           const sg = new THREE.Group(); sg.position.set(len / 2 - 2, 0, 3.2); sg.rotation.y = Math.PI; g.add(sg); sign(sg, M.slRails, D, 1.2, 1.8); });
-        for (let t = -len / 2; t <= len / 2; t += 4) k.keep(cx + tx * t, cz + tz * t, 2); glow(cx, cz, 18, si % 2 ? [.3, .2, .12] : [.32, .16, .06], 5); break; } }
+        for (let t = -len / 2; t <= len / 2; t += 4) k.keep(cx + tx * t, cz + tz * t, 2); break; } }
     // flood lamps along the road and the Charter's boards
     { let n = 0; for (let s = 14; s < L - 8; s += 30) { const sd = n % 2 ? 1 : -1, [x, z] = roadPt(s, sd * 7); if (!k.open(x, z, 1, { road: true })) continue; n++; k.put(x, z, -ang + (sd > 0 ? Math.PI : 0) + H2, 1.6, g => floodLamp(g, k, D(6.5, 8))); } }
     { let n = 0; for (let s = 20; s < L - 12 && n < 4; s += D(24, 36)) { const sd = n % 2 ? 1 : -1, [x, z] = roadPt(s, sd * 9.5), [tx, tz] = roadPt(s - 8, 0); if (!k.open(x, z, 1.6)) continue; n++;
@@ -300,7 +300,7 @@ defineArt('slag', {
     k.around('road', Math.round(8 * K), 1.8, (g, i) => i % 2 ? plates(g) : ingots(g));
     k.around('site', Math.round(8 * K), 2.4, (g, i) => i % 2 ? brokeLadle(g) : ingots(g));
     // more stacks out in the open, so the skyline is full of them
-    { let n = 0; for (let i = 0; i < 300 && n < Math.round(10 * K); i++) { const [mx, mz] = MAP.mid || [MAP.out[0] / 2, MAP.out[1] / 2], x = mx + D(-170, 170) * K, z = mz + D(-140, 140) * K; if (!k.open(x, z, 3.4)) continue; n++;
+    { let n = 0; for (let i = 0; i < 300 && n < Math.round(7 * K); i++) { const [mx, mz] = MAP.mid || [MAP.out[0] / 2, MAP.out[1] / 2], x = mx + D(-170, 170) * K, z = mz + D(-140, 140) * K; if (!k.open(x, z, 3.4)) continue; n++;
         k.put(x, z, D(0, 6), 3.4, g => { const H = D(26, 44), rb = D(1.8, 2.6), rt = rb * .6; mk(lathe([[rb * 1.15, 0], [rb, 2], [rt, H], [rt * 1.12, H + .3], [rt * 1.12, H + 1.1], [rt * .9, H + 1.1]], 14), M.slBrick, [0, 0, 0], 0, 0, g); for (let y = 4; y < H; y += 5) mk(ring(rb + (rt - rb) * y / H + .04, .1, .5, 14), M.slIron, [0, y, 0], 0, [H2, 0, 0], g); }); } }
   },
 });

@@ -23,6 +23,8 @@ export interface Art {
   dress?: (k: Kit) => void;
   /** The landmark, built at the spot theme.ts worked out for it (MAP.mark). */
   mark?: (k: Kit, at: [number, number]) => void;
+  /** Kinds of shape that only ever stand far from where anyone goes (the skyline): drawn in the colour picture alone, so they cast no shadow and take no ink. */
+  far?: Pending['kind'][];
 }
 export const ART: Record<string, Art> = {};
 export const defineArt = (id: string, a: Art) => { ART[id] = a; };

@@ -19,6 +19,8 @@ const GLOW: { mat: string; cap: string; lamp: C3; pool: C3 }[] = [
   { mat: 'cwGillV', cap: 'cwCapV', lamp: [.75, .45, 1], pool: [.46, .22, .66] },
   { mat: 'cwGillA', cap: 'cwCapA', lamp: [1, .66, .28], pool: [.66, .38, .1] },
 ];
+/** Past this many metres from the camera the stems, roots, caps and gills are drawn the quick way (CHEAP in the toon shader). */
+const FAR = 60;
 
 paintLater(S => {
   // the pale trunk: long fibres running up it, bruised violet low down where the mist sits, a few old scars drawn in ink
@@ -28,7 +30,7 @@ paintLater(S => {
     for (let i = 0; i < 9; i++) { const x = R(.05, .95) * s, y = R(.1, .9) * s, l = R(20, 60); pen(g, [[x, y], [x + R(-6, 6), y + l * .5], [x + R(-4, 4), y + l]], R(3, 5), INK, .8); }
     for (let i = 0; i < 4; i++) hatch(g, R(.05, .7) * s, R(.2, .9) * s, s * R(.15, .3), -1.2, 5, s * .04, s * .008, '#5a4a60');
     nicks(g, s, 12, '#6a5a6a', 40, 3);
-  }, { blot: 20 }), { hatch: .8 });
+  }, { blot: 20 }), { hatch: .8, cheap: FAR });
   // the caps: dark on top, streaks running out from the crown, pale warts, an inked rim with a thin light lip
   const capT = (base: string, spot: string) => paint(base, (g, s) => {
     for (let i = 0; i < 60; i++) { const x = R(0, s); g.globalAlpha = R(.2, .5); pen(g, [[x, s], [x + R(-4, 4), s * R(.2, .6)]], R(3, 9), R(0, 1) < .5 ? tone(base, .62) : tone(base, 1.35), .9); }
@@ -36,25 +38,25 @@ paintLater(S => {
     g.fillStyle = tone(base, .45); g.fillRect(0, s * .9, s, s * .1); pen(g, [[0, s * .9], [s, s * .9]], 6, INK, .1); pen(g, [[0, s * .965], [s, s * .965]], 4, tone(base, 1.9), .1);
     for (let i = 0; i < 5; i++) hatch(g, R(0, .8) * s, R(.4, .85) * s, s * R(.2, .35), -1.0, 5, s * .05, s * .01);
   }, { blot: 30 });
-  S('cwCapT', capT('#2f8a86', '#c8f0e0'), { hatch: .9, emis: .07 });
-  S('cwCapV', capT('#7a46b0', '#e6d0f4'), { hatch: .9, emis: .07 });
-  S('cwCapA', capT('#c8621c', '#f6dcae'), { hatch: .9, emis: .07 });
+  S('cwCapT', capT('#2f8a86', '#c8f0e0'), { hatch: .9, emis: .07, cheap: FAR });
+  S('cwCapV', capT('#7a46b0', '#e6d0f4'), { hatch: .9, emis: .07, cheap: FAR });
+  S('cwCapA', capT('#c8621c', '#f6dcae'), { hatch: .9, emis: .07, cheap: FAR });
   // the gills: fine lines running out to the rim on a lit ground, brighter toward the rim, dark where they meet the stem
   const gill = (base: string) => paint(base, (g, s) => {
     const gr = g.createLinearGradient(0, s, 0, 0); gr.addColorStop(0, tone(base, 1.25)); gr.addColorStop(.7, base); gr.addColorStop(1, tone(base, .45)); g.fillStyle = gr; g.fillRect(0, 0, s, s);
     for (let i = 0; i < 64; i++) { const x = (i + R(0, .4)) / 64 * s; g.globalAlpha = R(.35, .7); pen(g, [[x, s], [x + R(-2, 2), 0]], R(2, 4), tone(base, .5), .3); }
     g.globalAlpha = 1; for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(255,255,240,.6)'; g.beginPath(); g.arc(R(0, s), R(.2, 1) * s, R(1.5, 4), 0, 7); g.fill(); }
   }, { blot: 0 });
-  S('cwGillT', gill('#24a08a'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
-  S('cwGillV', gill('#7448b8'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
-  S('cwGillA', gill('#c0741e'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
+  S('cwGillT', gill('#24a08a'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide, cheap: FAR });
+  S('cwGillV', gill('#7448b8'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide, cheap: FAR });
+  S('cwGillA', gill('#c0741e'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide, cheap: FAR });
   // root bark: dark violet brown, knotted, with pale lichen
   S('cwRoot', paint('#4c3848', (g, s) => {
     for (let i = 0; i < 70; i++) { const y = R(0, s); g.globalAlpha = R(.2, .5); pen(g, [[0, y], [s * .5, y + R(-10, 10)], [s, y + R(-6, 6)]], R(3, 8), R(0, 1) < .5 ? '#2a1e2a' : '#7a6070', .5); }
     g.globalAlpha = 1; for (let i = 0; i < 14; i++) { const x = R(0, s), y = R(0, s), r = R(6, 14); pen(g, [[x - r, y], [x, y - r * .7], [x + r, y], [x, y + r * .7], [x - r, y]], 3.5, INK, .2); }
     for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(150,200,170,${R(.25, .55)})`; g.beginPath(); g.arc(R(0, s), R(0, s), R(4, 12), 0, 7); g.fill(); }
     nicks(g, s, 16, '#8a7488', 40, 3);
-  }, { blot: 30 }));
+  }, { blot: 30 }), { cheap: FAR });
   // mossy stone for the boulders: grey stone, teal moss sitting on top
   S('cwMoss', paint('#5a5a66', (g, s) => {
     for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(${R(0, 1) < .5 ? '40,40,52' : '120,120,136'},${R(.2, .4)})`; g.beginPath(); g.arc(R(0, s), R(0, s), R(10, 40), 0, 7); g.fill(); }
@@ -172,6 +174,7 @@ function fireflies(at: number[][], n: number, D: Dice) {
 const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 
 defineArt('capwood', {
+  far: ['mesa'],
   rockTx: 'cwMoss',
   swap: { rockB: 'cwMoss' },
   shapes: {

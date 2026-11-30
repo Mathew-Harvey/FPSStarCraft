@@ -28,6 +28,11 @@ export interface Theme {
   bed: string;
   /** The shade, where a place wants its own: the shadow tint over the plain violet one, and the colour of the cool light on edges in shade (plain: .45 .6 .95). */
   shade?: { tint: C3; rim: C3 };
+  /** The light at eye level where it differs from the view from above (EYE in gfx.ts): the shade tint, the cool edge light in shade, and the lava
+   *  heat's reach, its fade with height and the extra light it throws on dark stone. The map view keeps the shade above and the plain heat. */
+  eye?: { tint: C3; rim: C3; heat: C3 };
+  /** A thin band of colour low on the horizon all round, and how strongly it shows. */
+  band?: { col: C3; k: number };
   /** Where the landmark stands, in metres, worked out from the layout. The camera fly-over aims at it (MAP.mark). */
   mark: (m: ThemeMap) => [number, number] | null;
 }
@@ -96,7 +101,7 @@ export const THEMES: Record<string, Theme> = {
   slag: {
     id: 'slag', name: 'Slagworks',
     // black basalt, pale ash lying in the low places, a worn grey road; the lava's colour is the only warm thing on the floor
-    ground: { pal: [[.15, .15, .16], [.11, .11, .12], [.06, .06, .07], [.58, .58, .56], [.02, .02, .025], [.36, .36, .37], [.21, .21, .22], [.66, .54, .22]], feats: ['line', 'dry', 'chan'],
+    ground: { pal: [[.15, .15, .16], [.11, .11, .12], [.06, .06, .07], [.74, .74, .72], [.02, .02, .025], [.36, .36, .37], [.21, .21, .22], [.66, .54, .22]], feats: ['line', 'dry', 'chan'],
       chan: { col: [.95, .42, .08], bank: [.035, .033, .035], w: 4.2, v: .22, glow: .3 } },
     cliff: { pal: [[.12, .12, .14], [.16, .16, .18], [.2, .2, .22], [.09, .09, .11], [.34, .34, .35], [.02, .02, .03]], feats: [], rock: [.56, .57, .62] },
     // the dusk is taken down to smoke: a cool grey key light, slate shade, a dark slate and violet sky with one thin band of orange low where the sun went
@@ -105,6 +110,10 @@ export const THEMES: Record<string, Theme> = {
       clock: { start: 19.1, fast: [], fix: true }, weather: { pool: [['haze', 1]], hold: ['haze', .55] } },
     air: { specks: 'ash', n: 2.6, col: [.5, .5, .5], size: 1.1, sat: .92 }, bed: 'slag',
     shade: { tint: [1.05, 1.15, .85], rim: [.1, .11, .13] },
+    // at eye level the lava is the light of the place: its heat reaches further up the furnace and the cast house and lights black stone orange,
+    // the shade is lifted so the iron has mid tones, and the far side of a big shape catches a cool pale edge
+    eye: { tint: [1.7, 1.75, 1.55], rim: [.34, .38, .46], heat: [28, 22, 2.6] },
+    band: { col: [1, .5, .16], k: .9 },
     mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,
   },
 };

@@ -113,6 +113,7 @@ interface Run { dps: number; claims: number; refused: number; why: Record<string
  *  bot-side bonus) and how its hits fare as claims at the server's check. A third of the time (one second in three) a good script aims at
  *  the head; a bad one never does. */
 function sim(kind: string, play: 'good' | 'bad', secs = 24, code = 0): Run {
+  seed = 9;   // each run starts the dice from the same place, so a kind's numbers do not hang on which kinds ran before it (the spot it stands on)
   const side = sideOf(kind), { g, H, O } = match(side, side === 2 ? 0 : side === 1 ? 2 : 2), [x, z] = open(g);
   const me = g.spawn(kind as Kind, H, x, z); if (UNIT[kind as Kind].air) me.alt = 4; g.possess(me, true); (g as any).safeT = 1e9; me.hp = me.maxHp = 1e6;
   if (code) { const c = carryOf(lootOf(g), OFFLINE_PID); c.slots = [code, 0]; c.drawn = 1; }

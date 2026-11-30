@@ -5,6 +5,7 @@
 //
 // Same world needs the same dice: the match draws from its own seeded generator (Math.random is swapped for it while the match runs),
 // hands out its own body and building ids, and reads the clock once, at the start.
+import { placeCover } from './cover';
 import type { Game } from './game';
 import * as GAME from './game';
 import { DIFFS, SIDE, FACTION, BLD, UNIT, setMap, setSidesCode, setTeamGame, fac, Unit, isWorker, Kind, BKind } from './data';
@@ -22,9 +23,10 @@ export const REPLAY_V = 1;
 /** One player in the match. `team` -1 is an observer, who sees both sides and cannot act. */
 export interface Seat { id: number; name: string; team: number; unit: Unit | null; inbox: any[]; /** Racked guns this player brings in (bring two, src/loot/play.ts): set by the server from the rack it keeps, and recorded in the replay. */ bring?: Brought[] }
 export interface Setup { map: number; /** A made map's code (src/mapcode.ts), or '' for the map as it comes. */ plan?: string; diff: number; /** Who holds each end (see setSidesCode). */ out: number; /** A team game or free-for-all (see setTeamGame); unset for a one-on-one. */ mt?: TeamPlan | null; seed: number; /** The clock at the start (Date.now), which sets the weather. */ clock: number; /** Custom-game rules, if the host changed any (see Rules). */ rules?: Rules | null;
-  /** What racked guns may do (src/loot/play.ts GunRule): 'ranked', 'off' (a versus lobby with Brought guns off) or 'bring'. Unset is 'bring'. */ guns?: GunRule }
+  /** What racked guns may do (src/loot/play.ts GunRule): 'ranked', 'off' (a versus lobby with Brought guns off) or 'bring'. Unset is 'bring'. */ guns?: GunRule;
+  /** The cover kit (src/cover.ts): its layout seed plus one, or 0 / missing for none (a replay from before the kit plays without it). */ cover?: number }
 /** Custom-game rules a host can set in the lobby: the ore and Flux each side starts with, and how fast the match runs (1 is normal). */
-export interface Rules { ore: number; flux: number; speed: number }
+export interface Rules { ore: number; flux: number; speed: number; /** False: no cover kit (src/cover.ts). */ cover?: boolean }
 export const SPEEDS = [.5, .75, 1, 1.25, 1.5, 2];
 export const RULES0: Rules = { ore: 100, flux: 0, speed: 1 };
 /** The rules from a lobby message, checked: anything missing or out of range is left as it comes. Null when nothing differs from the usual. */
@@ -33,7 +35,8 @@ export function cleanRules(o: any, was: Rules | null = null): Rules | null {
   if (Number.isFinite(o.ore) && o.ore >= 0 && o.ore <= 5000) r.ore = Math.round(o.ore);
   if (Number.isFinite(o.flux) && o.flux >= 0 && o.flux <= 2000) r.flux = Math.round(o.flux);
   if (SPEEDS.includes(o.speed)) r.speed = o.speed;
-  return r.ore === RULES0.ore && r.flux === RULES0.flux && r.speed === RULES0.speed ? null : r;
+  if (o.cover === false) r.cover = false; else if (o.cover === true) delete r.cover;
+  return r.ore === RULES0.ore && r.flux === RULES0.flux && r.speed === RULES0.speed && r.cover !== false ? null : r;
 }
 /** A recorded match: the setup, who was in it, and every input in tick order. */
 export interface Replay {
@@ -86,6 +89,7 @@ export class Match {
       // From here on the match has dice of its own, so what happens next does not depend on what was built before.
       this.rnd = seeded(L.seed ^ 0x5eed); Math.random = this.rnd;
       this.g = g; g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; g.lootSeed = (L.seed >>> 0) || 1;   // the drops hash from it (src/loot/play.ts)
+      if (L.cover) placeCover(g, L.cover - 1);   // a match people play in gets the cover kit; every page that shows it lays the same from the same seed
       if (L.rules) for (let t = 0; t < g.purse.length; t++) { g.purse[t] = L.rules.ore; g.fluxPurse[t] = L.rules.flux; } this.wire = new Wire(g); this.hp0 = g.props.map(q => q.hp);
       g.lootRule = L.guns || 'bring'; setRackHook(g, (pid, op, code, id) => { const s = this.seats.find(x => x.id === pid); if (s && this.recording) this.racks?.changed(s, op, code, id); });
       this.seats = seats; const names: Record<number, string> = {};
@@ -108,7 +112,7 @@ export class Match {
   }
   get players() { return this.seats.filter(s => s.team >= 0); }
   private crew() { const g = this.g, P = this.players; g.coop = Math.max(1, P.filter(p => p.team === SIDE.home).length); g.human = g.human.map((_, t) => P.some(p => p.team === t)); }
-  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', guns: L.guns || 'bring', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1 }; }
+  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', guns: L.guns || 'bring', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1, cv: L.cover || 0 }; }
 
   /** Hands a body back to the AI. */
   release(p: Seat) {

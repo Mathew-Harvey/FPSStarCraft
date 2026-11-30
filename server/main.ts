@@ -105,7 +105,7 @@ function begin(l: Lobby) {
   l.gone = {};
   l.carry = 0;
   const guns = gunRule(l); for (const p of l.players) p.bring = p.team >= 0 ? bringOf(p, guns) : [];
-  l.match = new Match({ map: l.map, plan: l.plan || '', diff: l.diff, out: l.out, mt: l.mt || null, rules: l.rules, guns, seed: (Math.random() * 2 ** 32) >>> 0, clock: Date.now() }, [...l.players], say, BUILD);
+  l.match = new Match({ map: l.map, plan: l.plan || '', diff: l.diff, out: l.out, mt: l.mt || null, rules: l.rules, guns, seed: (Math.random() * 2 ** 32) >>> 0, clock: Date.now(), cover: l.rules?.cover === false ? 0 : 1 }, [...l.players], say, BUILD);
   l.match.racks = matchRacks;
   if (TEST_TRUCE) l.match.g.truce = true;
   tell(l);

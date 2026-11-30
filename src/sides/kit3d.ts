@@ -33,7 +33,7 @@ export function makerOf(it: TuneItem): { mk: number; grade: string; gi: number }
   return { mk, gi, grade: gi >= 0 ? GRADES[gi].color : '#9a9a94' };
 }
 /** The grade band: a thin ring of the grade's colour (brighter grades glow). */
-function band(color: string, r: number, gi: number) { const o = mesh(geo('band', () => new THREE.TorusGeometry(1, .14, 6, 20)), solid(color, .5 + .1 * Math.max(0, gi))); o.scale.setScalar(r); return o; }
+function band(color: string, r: number, gi: number) { const o = mesh(geo('band', () => new THREE.TorusGeometry(1, .14, 6, 20)), solid(color, .5 + .1 * Math.max(0, gi))); return S(o, r); }   // S: the animations put parts back to this scale
 
 /** What an animation reads, worked out once a frame by show.ts from the weapon's state. Each number is 0 to 1. */
 export interface Phase {

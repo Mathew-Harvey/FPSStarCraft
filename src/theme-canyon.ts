@@ -17,6 +17,16 @@ paintLater(S => {
   S('cnRustB', skin(rust, { kind: 'band', wear: 1.6, metal: '#d9924e', post: (g, s) => { for (const y of [.12, .88]) { pen(g, [[0, s * y], [s, s * y]], 6); } } }));
   S('cnYel', skin(yel, { rivets: 5, wear: 1.8, metal: '#8e7a5a', hatch: 3, post: (g, s) => { g.globalAlpha = .55; scrawl(g, 'CHARTER', s * .5, s * .5, s * .16, '#3a2a1a', .15, 1, s * .86); g.globalAlpha = 1; } }));
   S('cnYelB', skin(yel, { kind: 'band', wear: 1.6, metal: '#8e7a5a' }));
+  // the hauler's hull: Charter orange gone to rust, panel seams and rivet rows, the yard's motto still legible down each side
+  S('cnHaul', paint('#b86a3c', (g, s) => {
+    for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${R(0, 1) < .5 ? '110,45,20' : '220,150,90'},${R(.12, .3)})`; g.beginPath(); g.ellipse(R(0, s), R(0, s), R(10, 60), R(6, 30), R(0, 3), 0, 7); g.fill(); }
+    for (let i = 1; i < 5; i++) { const x = i * s / 5; pen(g, [[x, 0], [x, s]], 5, INK, .1); for (let y = 12; y < s; y += 22) { g.fillStyle = '#6b3a22'; g.fillRect(x - 10, y, 4, 4); g.fillRect(x + 6, y, 4, 4); } }
+    pen(g, [[0, s * .16], [s, s * .16]], 5, INK, .1); pen(g, [[0, s * .86], [s, s * .86]], 5, INK, .1);
+    for (let i = 0; i < 9; i++) { const x = R(0, s); const gr = g.createLinearGradient(0, s * .2, 0, s); gr.addColorStop(0, 'rgba(70,28,12,.5)'); gr.addColorStop(1, 'rgba(70,28,12,0)'); g.fillStyle = gr; g.fillRect(x, s * .2, R(4, 14), s * .7); }
+    scrawl(g, 'DIG DEEP', s * .5, s * .5, s * .15, '#f1e2bf', .16, 1, s * .58);
+  }, { blot: 0 }), { emis: .14, hatch: .45, shine: .3 });
+  S('cnWin', paint('#6f8fa0', (g, s) => { g.fillStyle = '#a9c6d2'; g.fillRect(s * .08, s * .1, s * .84, s * .5); pen(g, [[s * .1, s * .55], [s * .6, s * .12]], 10, 'rgba(255,255,255,.7)', .1); pen(g, [[s * .04, s * .06], [s * .96, s * .06], [s * .96, s * .9], [s * .04, s * .9], [s * .04, s * .06]], 14, INK, .1); }, { blot: 0 }), { emis: .2, hatch: .3 });
+  S('cnHub', paint('#d8b04a', (g, s) => { nicks(g, s, 10, '#6b4a1a', 30, 4); }), { emis: .1, shine: .6 });
   S('cnIron', skin('#3b3a42', { kind: 'band', wear: 1.2, metal: '#b9714a', hatch: 2 }));
   // the Charter's posters: faded, hand painted, a little too pleased with themselves
   S('cnPost1', paper('#e3c25a', (g, s) => {
@@ -113,10 +123,14 @@ defineArt('canyon', {
     // the lintel: the same slab and boulders, strapped with iron, a winch on top with its jib over the road, lamps hung under it, and the sign
     // the wrecked hauler: the same hull in rusted iron and faded Charter paint, so its sunny side catches the light
     hauler: (g, a, D) => { const h = new THREE.Group(); h.position.set(a.x, 0, a.z); h.rotation.set(0, .5, .12); g.add(h);
-      mk(slab(9, 3, 3.6, 3, .14), M.cnRust, [0, 1.6, 0], 0, 0, h); mk(slab(3.6, 2.6, 3.4, 3, .12), M.cnYel, [-6.6, 1.3, .4], 0, [0, .2, .1], h); mk(slab(2.2, 2.6, 3.2, 2.6, .2), M.cnRustB, [5.4, 1.9, 0], 0, 0, h);
+      mk(slab(9, 3, 3.6, 9, .14), M.cnHaul, [0, 1.6, 0], 0, 0, h); mk(slab(3.6, 2.6, 3.4, 3, .12), M.cnYel, [-6.6, 1.3, .4], 0, [0, .2, .1], h); mk(slab(2.2, 2.6, 3.2, 2.6, .2), M.cnHaul, [5.4, 1.9, 0], 0, 0, h);
+      // the cab windows, both sides and the front
+      for (const sz of [-1, 1]) mk(plate(rrect(1.5, 1, .08), .04, .01), M.cnWin, [5.5, 2.5, sz * 1.62], 0, [0, sz > 0 ? 0 : Math.PI, 0], h);
       mk(plate(rrect(2.4, .9, .1), .1, .03), M.visG, [6.5, 2.3, 0], 0, [0, H2, 0], h);
-      for (const x of [-3, 0, 3, 5.4]) for (const sz of [-1, 1]) { mk(can(.75, .7), M.cnIron, [x, .5, sz * 1.9], 0, [H2, 0, 0], h); mk(blob(.7, .7, .2), M.nD, [x, .5, sz * 2.24], 0, 0, h); }
-      for (const sz of [-1, 1]) mk(plate(rrect(2.2, 2.2, .02, 1), .03, 0), M.cnPost2, [-1, 1.8, sz * 1.84], 0, [0, sz > 0 ? 0 : Math.PI, D(-.06, .06)], h);
+      // round tyres with a tread lip and a painted hub, so they read as wheels from either side
+      for (const x of [-3, 0, 3, 5.4]) for (const sz of [-1, 1]) { mk(lathe(hard([[0, -.36], [.66, -.36], [.78, -.24], [.8, 0], [.78, .24], [.66, .36], [0, .36]]), 18), M.cnIron, [x, .55, sz * 1.9], 0, [H2, 0, 0], h);
+        mk(lathe(hard([[0, 0], [.4, 0], [.34, .08], [.14, .12], [0, .16]]), 10), M.cnHub, [x, .55, sz * 2.26], 0, [sz * H2, 0, 0], h); }
+      for (const sz of [-1, 1]) mk(plate(rrect(1.5, 1.6, .02, 1), .03, 0), M.cnPost2, [-3.6, 1.8, sz * 1.84], 0, [0, sz > 0 ? 0 : Math.PI, D(-.06, .06)], h);
       mk(rbox(.3, 3.2, .3, .05), M.cnIron, [4.6, 3.9, -1], 0, 0, h); for (let i = 0; i < 5; i++) mk(shard(.3, 1.4, 5, .3), M.ore, [-2.5 + i * 1.2 + D(-.3, .3), 3.2, D(-.8, .8)], 0, [D(-.4, .4), 0, D(-.4, .4)], h); },
     archTop: (g, a, D) => {
       mk(slab(4.4, 3, 22, 5, .7), M.rockB, [0, 12.6, 0], 0, [0, 0, .04], g); mk(rock(D), M.rockB, [0, 14.6, -4], [5.6, 3.4, 6.6], [0, 1, 0], g); mk(rock(D), M.rockB, [.4, 14.2, 5], [4.6, 3, 5.6], [0, 2, 0], g);

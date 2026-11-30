@@ -18,7 +18,7 @@ export interface Theme {
   ground: { pal: C3[]; feats: ('line' | 'salt' | 'wet' | 'chan' | 'dry')[]; /** How much glazed ground shows the sky. */ sheen?: number;
     /** Channels: their colour, the colour of their banks, half width, how fast they run, and how much they glow (0 water, 1 something molten). */ chan?: { col: C3; bank: C3; w: number; v: number; glow: number } };
   /** The rock: four bed colours, the cap, the ink; extra layers (wet: water running off every ledge); and a tint for the painted boulders. */
-  cliff: { pal: C3[]; feats: ('wet')[]; rock: C3 };
+  cliff: { pal: C3[]; feats: ('wet')[]; rock: C3; /** How much of the air's haze lies on the cliffs, 1 as everything else (so they read through rain). */ fog?: number };
   /** The light: the hour table's offsets for this place, the hours its clock keeps, and its weather (light.ts PlaceLight). */
   light: PlaceLight;
   /** What hangs in the air (dust, rain, and later kinds such as ash or spores), how many against the plain map, their own colour, how fast they
@@ -55,10 +55,10 @@ export const THEMES: Record<string, Theme> = {
   // dusk, rain, puddles on the road that show the sky, water running off every ledge, and a flood channel across the road.
   storm: {
     id: 'storm', name: 'Storm canyon',
-    ground: { pal: [[.36, .4, .41], [.29, .33, .35], [.2, .23, .25], [.44, .48, .47], [.04, .06, .08], [.52, .45, .38], [.38, .31, .26], [.8, .7, .3]], feats: ['wet', 'chan'],
+    ground: { pal: [[.36, .4, .41], [.29, .33, .35], [.2, .23, .25], [.44, .48, .47], [.04, .06, .08], [.64, .58, .5], [.3, .25, .22], [.8, .7, .3]], feats: ['wet', 'chan'],
       chan: { col: [.15, .25, .27], bank: [.36, .23, .17], w: 5.2, v: 1.8, glow: 0 } },
-    cliff: { pal: [[.36, .14, .12], [.26, .3, .33], [.44, .19, .15], [.19, .22, .25], [.36, .41, .42], [.03, .04, .06]], feats: ['wet'], rock: [.6, .66, .72] },
-    light: { tri: { amb: [1, 1.08, .76], sun: [1, 1.04, 1.1], fog: [.7, .86, .92], fogS: [.72, .86, .92], mid: [.8, .95, 1], top: [.85, .95, 1] }, one: { pool: 1.5, fogK: .75 },
+    cliff: { pal: [[.36, .14, .12], [.26, .3, .33], [.44, .19, .15], [.19, .22, .25], [.36, .41, .42], [.03, .04, .06]], feats: ['wet'], rock: [.6, .66, .72], fog: .3 },
+    light: { tri: { amb: [1, 1.08, .76], sun: [1, 1.04, 1.1], fog: [.7, .86, .92], fogS: [.72, .86, .92], mid: [.8, .95, 1], top: [.85, .95, 1] }, one: { pool: 1.5, fogK: .6 },
       clock: { start: 17.8, fast: [[7, 15.5, 5]] }, weather: { pool: [['storm', 1]], hold: ['storm', .72] } },
     air: { specks: 'rain', n: .25, rain: .15 }, bed: 'storm',
     mark: roadMid,
@@ -70,7 +70,7 @@ export const THEMES: Record<string, Theme> = {
     ground: { pal: [[.7, .73, .78], [.56, .7, .78], [.46, .44, .64], [.8, .82, .86], [.16, .14, .3], [.64, .64, .7], [.5, .49, .6], [.9, .74, .36]], feats: ['salt'], sheen: .9 },
     cliff: { pal: [[.8, .8, .87], [.64, .74, .86], [.88, .88, .92], [.55, .52, .74], [.9, .91, .95], [.2, .18, .36]], feats: [], rock: [.92, .94, 1] },
     light: { tri: { amb: [.92, .9, 1.12], sun: [.92, .98, 1.04], fog: [.9, 1, 1.1], fogS: [.95, 1.02, 1.08], top: [.9, 1.08, 1.2], mid: [.95, 1.04, 1.1] }, one: { hot: .9, glow: 1.1 },
-      night: { one: { fogK: .75, stars: 1.2, pool: 1.5 }, tri: { amb: [1.05, .8, .45], sun: [1.1, .9, .55], top: [.35, .35, .45], mid: [.4, .4, .5], fog: [.55, .5, .5], fogS: [.6, .55, .55] } },
+      night: { one: { fogK: .75, stars: 1.2, pool: 1.5 }, tri: { amb: [1.3, 1, .56], sun: [1.3, 1, .52], top: [.35, .35, .45], mid: [.4, .4, .5], fog: [1.1, .85, .5], fogS: [1, .8, .5] } },
       clock: { start: 11.4, fast: [[14.2, 20.4, 4.5], [4.7, 10.2, 4.5]] }, weather: { pool: [['glare', .65, 'clear'], ['clear', .35]] } },
     air: { specks: 'dust', n: .45, col: [1, 1, 1], size: .8, shimmer: 1 }, bed: 'glass',
     mark: roadMid,

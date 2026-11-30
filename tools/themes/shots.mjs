@@ -54,7 +54,8 @@ try {
       yard: { pos: [-15, 1.7, 21], look: [4, 3.2, -1], fov: 68 },
       // the canyon's landmark after: from the far side of the arch, looking into a low sun, so the light comes through it in shafts
       mark: tag === 'after' && m === 0 ? { pos: [mx, 2, mz], look: [mx, 6, mz], fov: 66, sun: 1, dx, dz } : tag === 'after' && m === 2 ? { pos: [mx - dx * 52 + dz * 30, 5, mz - dz * 52 - dx * 30], look: [mx, 7, mz], fov: 62 } : tag === 'after' && m === 1 ? { pos: [mx - dx * 15 - dz * 15, 9, mz - dz * 15 + dx * 15], look: [mx, 1, mz], fov: 60 } : { pos: [mx - dx * 14 + dz * 2.2, 2.0, mz - dz * 14 - dx * 2.2], look: [mx, 8.5, mz], fov: 64 },
-      second: { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
+      // the glass night looks at the ring of pillars with the planet over them, so its reflection lies in the plates in front
+      second: tag === 'after' && m === 2 ? { pos: [mx - .447 * 60 - .894 * 14, 1.7, mz + .894 * 60 - .447 * 14], look: [mx - .894 * 14, 8, mz - .447 * 14], fov: 68 } : { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
       ...(NEW ? { road: { pos: [rx, 1.7, rz], look: [mx, m === 9 ? 12 : 8, mz], fov: 68 } } : {}),
       ...(m === 8 ? { mark: { pos: [mx - dx * 18 + dz * 8, 1.8, mz - dz * 18 - dx * 8], look: [mx - dz * 18, 9, mz + dx * 18], fov: 70 }, second: { pos: [extra.lane[0][0], 1.7, extra.lane[0][1]], look: [extra.lane[1][0], 4, extra.lane[1][1]], fov: 68 } } : {}),
       ...(m === 9 ? { mark: { pos: [mx + (info.along[0] + dx * sm - mx) * 1.5 + dx * 14, 2.2, mz + (info.along[1] + dz * sm - mz) * 1.5 + dz * 14], look: [mx, 13, mz], fov: 66 },
@@ -94,9 +95,12 @@ try {
         for (const k in g.vm) g.vm[k].visible = false;
         const sky = () => { const fix = g.hourFix; pipe.setSky(fix, g.wxFix || 'clear', g.wxFix ? (second && m === 1 ? 1 : WXK) : 0); };
         // stand on the road on the far side of the arch from the sun and look through it, turned part way toward the sun so its shafts come in
-        if (v.sun) { sky(); const d = pipe.sunDir, l = Math.hypot(d.x, d.z) || 1, ux = d.x / l, uz = d.z / l, sg = ux * v.dx + uz * v.dz >= 0 ? 1 : -1, rx = v.dx * sg, rz = v.dz * sg;
-          let lx = rx * .62 + ux * .38, lz = rz * .62 + uz * .38; const ll = Math.hypot(lx, lz); lx /= ll; lz /= ll;
-          cam.position.set(mark[0] - rx * 30, 1.8, mark[1] - rz * 30); cam.lookAt(cam.position.x + lx * 40, 1.8 + 40 * Math.min(.45, .12 + d.y / l * .5), cam.position.z + lz * 40); cam.updateMatrixWorld(); v = { ...v, look: [mark[0], 0, mark[1]] }; }
+        // the arch into a low sun, in clear air: find the hour (on this map, early morning) when a low sun stands most nearly over the road's line, then stand on the road on the
+        // far side of the arch and look through its opening, so the light comes through it in shafts
+        if (v.sun) { g.wxFix = undefined; let best = null; for (let hh = 5.6; hh <= 19.2; hh += .05) { g.hourFix = hh; sky(); const d = pipe.sunDir, l = Math.hypot(d.x, d.y, d.z) || 1, e = d.y / l, a = Math.abs(d.x * v.dx + d.z * v.dz) / (Math.hypot(d.x, d.z) || 1);
+            if (e < .12 || e > .36) continue; const sc = a - Math.abs(e - .3) * .5; if (!best || sc > best.sc) best = { sc, hh }; }
+          if (best) g.hourFix = best.hh; sky(); const d = pipe.sunDir, sg = d.x * v.dx + d.z * v.dz >= 0 ? 1 : -1, rx = v.dx * sg, rz = v.dz * sg;
+          cam.position.set(mark[0] - rx * 17 + rz * 1.5, 1.7, mark[1] - rz * 17 - rx * 1.5); cam.lookAt(mark[0], 7.5, mark[1]); cam.updateMatrixWorld(); v = { ...v, look: [mark[0], 0, mark[1]] }; console.log('sun hour ' + (best ? best.hh.toFixed(2) : 'none')); }
         // A lightning flash: step the clock without drawing until the sky is at its brightest.
         if (second && m === 1) { for (let i = 0; i < 4000; i++) { pipe.time += .02; sky(); if (pipe.flashK > .95) break; } }
         const draw = () => { sky(); if (second && m === 1 && pipe.skyx) { const f = cam.getWorldDirection(cam.position.clone()); pipe.skyx.flashA = Math.atan2(-f.x, -f.z) + .3; } for (const f of g.anim) f(pipe.time); g.lamps(cam.position); pipe.draw(g.scene, cam, cam.position.clone().set(v.look[0], 0, v.look[2]), 120, true); };

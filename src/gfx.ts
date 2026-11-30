@@ -231,7 +231,9 @@ vec3 groundAt(vec2 p){
     float ring=abs(fract(d*.9+v.y*3.)-.5); ink=max(ink,(1.-smoothstep(.02,.02+fw*.9,ring*1.1))*smoothstep(.4,1.4,d)*sm*.22*clamp(.03/fw,0.,1.)*step(.45,v.y));
     c=mix(c,vec3(1.,.99,.97),ridge*.9); c=mix(c,uGP[2],(1.-smoothstep(rw,rw+.18+fw,d))*(1.-ridge)*sm*.45);
     ink=max(ink,crack*clamp(.05/fw,0.,1.)*.95);
-    float glz=step(.62,v.y)*smoothstep(rw+.1,rw+.6,d)*sm; c=mix(c,uGP[1],glz*.5); gAdd+=skyIn(vec3(p.x,0.,p.y))*(.12+.55*fresG(vec3(p.x,0.,p.y)))*glz*uSheen; }
+    float glz=step(.62,v.y)*smoothstep(rw+.1,rw+.6,d)*sm; c=mix(c,uGP[1],glz*.5); gAdd+=skyIn(vec3(p.x,0.,p.y))*(.12+.55*fresG(vec3(p.x,0.,p.y)))*glz*uSheen;
+    // by night the glazed plates hold the ringed planet: its disc, mirrored, where the eye's line bounces up toward it
+    { vec3 rv=normalize(vec3(p.x,0.,p.y)-cameraPosition); rv.y=-rv.y; float pk=dot(rv,normalize(vec3(.5,.3,-1.))); gAdd+=vec3(.95,.84,.68)*smoothstep(.983,.99,pk)*glz*clamp((1.-uKey)*2.6,0.,1.)*.55*uSheen; } }
 #endif
 #ifdef G_WET
   // Wet: everything darker and a little shiny, and pools of water in the ruts and the low places that show the sky, ringed by the rain.
@@ -290,7 +292,10 @@ vec3 cliffAt(vec3 w, vec3 wn){
   // Wet rock: dark streaks where water runs down off every ledge, and bright threads of it running down them.
   { float cu=floor(u/1.7), wet=smoothstep(.45,.7,vnoise(vec2(cu*.7,w.y*.04)+2.))*(1.-smoothstep(.55,.75,wn.y)); col*=1.-wet*.32;
     float th=(1.-smoothstep(.04,.04+fu,abs(fract(u/1.7)-.5-(vnoise(vec2(cu,w.y*.3))-.5)*.3)))*wet, run=smoothstep(.7,.95,fract(w.y*.11+uTime*.55+hash(vec2(cu,1.))));
-    col=mix(col,vec3(.78,.86,.9),th*run*.55*clamp(.12/fu,0.,1.)); ink=max(ink,th*.25*clamp(.12/fu,0.,1.)); }
+    col=mix(col,vec3(.78,.86,.9),th*run*.55*clamp(.12/fu,0.,1.)); ink=max(ink,th*.25*clamp(.12/fu,0.,1.));
+    // so it reads as a cliff through the rain: a dark wet foot, a pale rain-wet lip along the top, and the beds inked in across it
+    col*=mix(.42,1.,smoothstep(.5,7.,w.y)); col=mix(col,vec3(.7,.78,.82),smoothstep(.5,.8,wn.y)*.7);
+    float bd=abs(fract(w.y*.34+vnoise(vec2(u*.05,w.y*.1))*.6)-.5); ink=max(ink,(1.-smoothstep(.07,.07+max(fwidth(w.y*.34),.004)*1.5,bd))*(1.-smoothstep(.5,.7,wn.y))*.95); }
 #endif
   return mix(col,inkc,ink*.85*(.4+.6*far));
 }
@@ -429,14 +434,15 @@ void main(){
   col=mix(col,base*1.08,em);
 #ifdef GLASS
   // Glass: the body is pale and lit from inside, brightest where you look straight into it; its rim catches the sky; the sun makes hard
-  // white glints; and the far faces, drawn first, show faintly through the near ones.
-  { float fr=1.-max(dot(n,normalize(-vP)),0.), ff=gl_FrontFacing?1.:0.;
+  // white glints; and the far side shows faintly through: the facet lines behind, bent by the glass, read from the same picture in one pass.
+  { float fr=1.-max(dot(n,normalize(-vP)),0.), ff=1.;
+    { vec3 rv=refract(normalize(vP),n,.68); vec3 bk=texture2D(uMap,vUv*vec2(-1.,1.)+rv.xy*.22+vec2(.5,0.)).rgb; float ik=1.-smoothstep(.2,.42,dot(bk,vec3(.33)));
+      col=mix(col,col*vec3(.62,.72,.86),ik*.45*(1.-fr)); }
     col=mix(col,base*mix(uAmbT,uSunT,.5)*1.02,.5);
     col+=base*(.16+.2*(1.-fr))*mix(.5,1.,ff)*(.5+.5*ky);
     col+=vec3(.72,.94,1.)*smoothstep(.5,.9,fr)*.55*ff;
     vec3 hv=normalize(normalize(vL)+normalize(-vP)); float g=pow(max(dot(n,hv),0.),90.);
-    col=mix(col,vec3(1.),smoothstep(.35,.45,g)*ky*ff);
-    if(!gl_FrontFacing) col=col*vec3(.62,.72,.85); }
+    col=mix(col,vec3(1.),smoothstep(.35,.45,g)*ky*ff); }
 #endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
@@ -452,9 +458,6 @@ void main(){
   // an opaque thing that glows says so in alpha, which nothing else reads; the post pass lets it spill light
   gl_FragColor=vec4(col,uOpacity*(1.-min(em,1.)*.9));
 #endif
-#ifdef GLASS
-  gl_FragColor.a=gl_FrontFacing?.8:.55;
-#endif
 }`;
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
@@ -469,7 +472,7 @@ export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?:
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
-    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || (o.glass ? THREE.DoubleSide : THREE.FrontSide), defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {}, ...(o.glass ? { transparent: true } : {}),
+    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {},
   });
 }
 /** A copy of a toon material for things held in the hand: see VM in the shader. Copies are kept, one per material. */
@@ -735,14 +738,14 @@ void main(){
     // the glow goes into the air round a bright thing far more than on top of it, so the thing itself keeps its colour and does not burn out to white
     col+=gl*(1.-col*.5)*(1.-.8*smoothstep(.3,.85,dot(col,vec3(.3,.59,.11)))); }
   // Shafts: where the sun comes past the edge of a thing, the dust in the air shows the light as rays.
-  if(uShaft>0.){ float sf=texture2D(tS,vUv).r; col=1.-(1.-col)*(1.-uShaftC*min(sf*uShaft*.7,.86)); }
+  if(uShaft>0.){ float sf=texture2D(tS,vUv).r; col=1.-(1.-col)*(1.-uShaftC*min(sf*uShaft*.7,.6)); }
   // Looking into the sun: a glare round it, a long streak across the lens, and two faint rings thrown the other side of the middle.
   if(uFlare>0.){ vec2 fa=vec2(uAsp,1.), fd=(vUv-uSunUV)*fa; float fr=length(fd);
     float fl=exp(-fr*fr*16.)*.34+exp(-abs(fd.y)*70.)*exp(-abs(fd.x)*1.9)*.55+exp(-abs(fd.y)*300.)*exp(-abs(fd.x)*.9)*.35;
     vec2 gc=vec2(.5)+(vec2(.5)-uSunUV)*.42, gd=vec2(.5)+(vec2(.5)-uSunUV)*1.05; float g1=length((vUv-gc)*fa), g2=length((vUv-gd)*fa);
     fl+=smoothstep(.062,.055,g1)*(.05+.07*smoothstep(.03,.058,g1))+smoothstep(.13,.12,g2)*(.025+.05*smoothstep(.08,.125,g2));
     float fv=(texture2D(tS,uSunUV).r+texture2D(tS,uSunUV+vec2(.016,0.)).r+texture2D(tS,uSunUV-vec2(.016,0.)).r+texture2D(tS,uSunUV+vec2(0.,.028)).r+texture2D(tS,uSunUV-vec2(0.,.028)).r)*.2;
-    col=1.-(1.-col)*(1.-uShaftC*min(fl*uFlare*fv,.9)); }
+    col=1.-(1.-col)*(1.-uShaftC*min(fl*uFlare*fv,.55)); }
   col=col*uTint+uLift;
   // From the command view a night has to stay playable: the higher the view, the more the dark is lifted and the less blue it is, the way a
   // survey lamp would show the ground. First person keeps the full dark.

@@ -204,7 +204,7 @@ for (const f of [0, 1, 2]) {
 // Each side's squad waits at its own end, and a back-door alarm sends it toward the ridge path's end at its own base. The far end used to borrow
 // the yard's points turned through the middle of the map; the ridge is not symmetric, so its army stood 40 m behind its base while a flank
 // push walked through the mining line (the yard won 12 of 15 Ironhold mirrors).
-for (const map of [0, 1, 2]) for (const [home, out] of [[0, 0], [0, 1], [1, 0], [2, 1], [1, 2]]) {
+for (const map of [0, 1, 2, 8, 9]) for (const [home, out] of [[0, 0], [0, 1], [1, 0], [2, 1], [1, 2]]) {
   const g = match(out, map, home), d = (a: { x: number; z: number } | number[], b: number[]) => Math.hypot((Array.isArray(a) ? a[0] : a.x) - b[0], (Array.isArray(a) ? a[1] : a.z) - b[1]);
   for (const s of [g.dir, g.dir.vs]) {
     const atYard = s === g.dir, base = homeXZ(s.team), foeBase = homeXZ(s === g.dir ? g.dir.vs.team : g.dir.team), ridge = atYard ? NORTH_PATH[NORTH_PATH.length - 1] : NORTH_PATH[0];

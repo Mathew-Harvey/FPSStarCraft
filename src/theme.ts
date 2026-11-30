@@ -10,7 +10,7 @@ import type { PlaceLight } from './light';
 
 type C3 = [number, number, number];
 /** A map's layout, as much of it as a theme needs to say where its landmark goes. */
-export interface ThemeMap { arch: number; hid?: boolean; set?: string; ring?: number; mid?: [number, number]; roadLen: number; roadPt: (s: number, off?: number) => [number, number] }
+export interface ThemeMap { arch: number; hid?: boolean; set?: string; ring?: number; mid?: [number, number]; roadLen: number; roadPt: (s: number, off?: number) => [number, number]; /** The spots the map keeps clear for its landmark (MapDef.keep), worked out. */ keep?: number[][] }
 export interface Theme {
   id: string; name: string;
   /** The floor: sand, earth, deep, pale, ink, road, rut and road paint; and which extra layers it paints (theme-art.ts turns these into shader defines).
@@ -26,6 +26,13 @@ export interface Theme {
   air: { specks: 'dust' | 'rain' | 'ash' | 'spore'; n: number; col?: C3; fall?: number; size?: number; rain?: number; shimmer?: number; /** How much colour the picture keeps, 1 as the plain map. */ sat?: number };
   /** The sound bed under the match (audio.ts placeBed). */
   bed: string;
+  /** The shade, where a place wants its own: the shadow tint over the plain violet one, and the colour of the cool light on edges in shade (plain: .45 .6 .95). */
+  shade?: { tint: C3; rim: C3 };
+  /** The light at eye level where it differs from the view from above (EYE in gfx.ts): the shade tint, the cool edge light in shade, and the lava
+   *  heat's reach, its fade with height and the extra light it throws on dark stone. The map view keeps the shade above and the plain heat. */
+  eye?: { tint: C3; rim: C3; heat: C3 };
+  /** A thin band of colour low on the horizon all round, and how strongly it shows. */
+  band?: { col: C3; k: number };
   /** Where the landmark stands, in metres, worked out from the layout. The camera fly-over aims at it (MAP.mark). */
   mark: (m: ThemeMap) => [number, number] | null;
 }
@@ -74,6 +81,40 @@ export const THEMES: Record<string, Theme> = {
       clock: { start: 11.4, fast: [[14.2, 20.4, 4.5], [4.7, 10.2, 4.5]] }, weather: { pool: [['glare', .65, 'clear'], ['clear', .35]] } },
     air: { specks: 'dust', n: .45, col: [1, 1, 1], size: .8, shimmer: 1 }, bed: 'glass',
     mark: roadMid,
+  },
+  // Capwood: Gloam country, a wood of giant mushrooms at night. Caps the size of buildings with glowing gills that light the ground in teal,
+  // violet and amber pools; pale trunks; roots arching over the lanes; mist on the ground, spores drifting down, fireflies. The night never ends.
+  capwood: {
+    id: 'capwood', name: 'Capwood',
+    // forest floor: dark moss in green and teal, brown leaf litter in drifts, a paler road worn down to bare earth with its ruts
+    ground: { pal: [[.2, .33, .21], [.14, .26, .27], [.07, .1, .08], [.42, .32, .2], [.03, .03, .03], [.5, .45, .37], [.28, .24, .2], [.55, .95, .82]], feats: ['dry'] },
+    cliff: { pal: [[.46, .34, .32], [.55, .45, .4], [.38, .31, .36], [.3, .24, .27], [.38, .48, .34], [.07, .04, .08]], feats: [], rock: [.72, .8, .78] },
+    light: { tri: { amb: [1.25, 1.08, .6], sun: [1.15, 1.05, .62], fog: [.95, .78, .55], fogS: [.8, .66, .5], top: [1.25, 1, .7], mid: [1.15, .82, .58], cloud: [.95, .75, .6] }, one: { mist: 2.2, pool: 1.8, glow: 1.25, stars: .8, fogK: 1 },
+      clock: { start: 23.4, fast: [], fix: true }, weather: { pool: [['mist', 1]], hold: ['mist', .75] } },
+    air: { specks: 'spore', n: 2.4, col: [.62, 1, .86], size: 1.3, sat: 1.05 }, bed: 'capwood',
+    // the shade under the caps is a dark moss green, not night blue; edges in shade catch a little teal from the gills
+    shade: { tint: [1.1, 1.35, .78], rim: [.18, .3, .28] },
+    mark: m => m.arch ? m.roadPt(m.arch) : m.mid || null,
+  },
+  // The Slagworks: a dead Charter smelter on black basalt at dusk. Lava creeping down two channels, the blast furnace long
+  // cold, chimneys, gantries, ladle cars on rails, slag heaps; ash falling, embers over the lava, a slate sky under a lid of smoke.
+  slag: {
+    id: 'slag', name: 'Slagworks',
+    // black basalt, pale ash lying in the low places, a worn grey road; the lava's colour is the only warm thing on the floor
+    ground: { pal: [[.15, .15, .16], [.11, .11, .12], [.06, .06, .07], [.74, .74, .72], [.02, .02, .025], [.36, .36, .37], [.21, .21, .22], [.66, .54, .22]], feats: ['line', 'dry', 'chan'],
+      chan: { col: [.95, .42, .08], bank: [.035, .033, .035], w: 4.2, v: .22, glow: .3 } },
+    cliff: { pal: [[.12, .12, .14], [.16, .16, .18], [.2, .2, .22], [.09, .09, .11], [.34, .34, .35], [.02, .02, .03]], feats: [], rock: [.56, .57, .62] },
+    // the dusk is taken down to smoke: a cool grey key light, slate shade, a dark slate and violet sky with one thin band of orange low where the sun went
+    light: { tri: { sun: [.47, 1.07, 1.75], amb: [.74, .83, .65], fog: [.3, .48, .51], fogS: [.77, .66, .36], top: [.5, .65, .24], mid: [.26, .53, .4], cloud: [.24, .48, .6], tint: [.96, 1.03, 1.03] },
+      one: { key: .75, cover: 2.2, shaft: .3, pool: 1.5, glow: 1, motes: 1.1, stars: .2, rim: .5 },
+      clock: { start: 19.1, fast: [], fix: true }, weather: { pool: [['haze', 1]], hold: ['haze', .55] } },
+    air: { specks: 'ash', n: 2.6, col: [.5, .5, .5], size: 1.1, sat: .92 }, bed: 'slag',
+    shade: { tint: [1.05, 1.15, .85], rim: [.1, .11, .13] },
+    // at eye level the lava is the light of the place: its heat reaches further up the furnace and the cast house and lights black stone orange,
+    // the shade is lifted so the iron has mid tones, and the far side of a big shape catches a cool pale edge
+    eye: { tint: [1.7, 1.75, 1.55], rim: [.34, .38, .46], heat: [28, 22, 2.6] },
+    band: { col: [1, .5, .16], k: .9 },
+    mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,
   },
 };
 /** The theme a map uses: its own, else the one of the map it borrows its layout from, else the plain frontier. */

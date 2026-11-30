@@ -122,10 +122,13 @@ void main(){ vUv=uv*uRep;
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
-uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+uniform vec3 uSunT,uAmbT,uFogS,uShd,uRimS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn; uniform vec4 uGlw[24]; uniform vec3 uGlc[24]; uniform int uGlwN; uniform vec4 uHeat[8]; uniform int uHeatN; uniform vec3 uHeatC,uHeatP;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
+#endif
+#ifdef CHEAP
+uniform float uCheapD;
 #endif
 ${NOISE}
 float shadowAt(vec3 wp){
@@ -155,7 +158,7 @@ uniform vec4 uRoads[10]; uniform int uRoadN; uniform float uRoadW;
 uniform vec3 uGP[8]; uniform vec3 uSkyT,uSkyM; uniform float uTime,uSheen;
 #ifdef G_CHAN
 // Channels cut across the floor: water that runs and shows the sky, or something that glows from below. Each is a run of segments.
-uniform vec4 uChans[8]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
+uniform vec4 uChans[16]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
 #endif
 // What the ground adds on top of its lit colour (the sky seen in it), and how much of it glows of its own accord.
 vec3 gAdd=vec3(0.); float gGlow=0., gPud=0.;
@@ -245,15 +248,22 @@ vec3 groundAt(vec2 p){
     gAdd+=vec3(.5,.55,.6)*(1.-smoothstep(.0,.03+fw,abs(rr-ph*.42)))*(1.-ph)*max(pm,.3)*clamp(.03/fw,0.,1.)*.45; }
 #endif
 #ifdef G_CHAN
-  { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<8;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
-    float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2,cd))*(1.-cm);
-    c=mix(c,uChanB,bank*.6); ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
+  { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<16;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
+    float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2+uChanE*6.,cd))*(1.-cm);
+    c=mix(c,uChanB,bank*(.6+uChanE*.9));
+    // a molten channel has a crusted bank: a dark rim of cooled slag, its lip lit from the flow below, broken into lumps by the pen
+    if(uChanE>0.){ float lip=(1.-smoothstep(0.,1.3+fw,cd-we))*(1.-cm); c=mix(c,mix(uChanB,uChanC*.5,smoothstep(.5,1.,1.-(cd-we)/1.3)*.6),lip); ink=max(ink,(1.-smoothstep(.05,.05+fw,abs(cd-we-1.3-(vnoise(p*.6)-.5)*.6)))*clamp(.1/fw,0.,1.)*.8*(1.-cm)); } ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
     float fl=vnoise(vec2(ca*.18-uTime*uChanV,dot(p,vec2(-cdir.y,cdir.x))*2.2)), st=smoothstep(.7,.76,fl)*cm;
-    vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2)); c=mix(c,wc,cm);
+    vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2));
+    // and dark plates of crust ride on it, drifting down the flow, the bright lava showing in the cracks between them and at the edges
+    float crust=0.; if(uChanE>0.){ vec2 fq=vec2(ca-uTime*uChanV*1.6,dot(p,vec2(-cdir.y,cdir.x))*1.3)*.2; vec2 cv=crackle(fq+(vec2(vnoise(fq*.7),vnoise(fq*.7+3.))-.5)*.6);
+      crust=smoothstep(.07,.2,cv.x)*step(.2,cv.y)*(.75+.25*vnoise(p*1.7))*(1.-smoothstep(we-1.6,we-.3,cd)*.6)*cm; wc=mix(wc,uChanB*1.6+uChanC*.05,crust); wc=mix(wc,uChanC*1.25+vec3(.06,.05,0.),(1.-smoothstep(.02,.08,cv.x))*cm*.7);
+      ink=max(ink,(1.-smoothstep(.1,.1+fw*.8,abs(cv.x-.16)*2.))*crust*.5*clamp(.06/fw,0.,1.)); }
+    c=mix(c,wc,cm);
     ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(fl-.7)))*cm*.35*clamp(.04/fw,0.,1.));
     // foam where the water breaks at the banks
     { float bf=(1.-smoothstep(0.,.7+fw,abs(cd-we+.35)))*smoothstep(.35,.6,vnoise(vec2(ca*.5-uTime*uChanV*1.6,cd*3.)))*(1.-uChanE); c=mix(c,vec3(.86,.9,.9),bf*.85); gPud=max(gPud,cm*.6); }
-    vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)); }
+    vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)*(1.-crust)); }
 #endif
   c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
   return mix(c,inkc,ink*.78);
@@ -335,6 +345,17 @@ vec4 bloomAt(vec2 p, float e){
 #endif
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
+#if defined(CHEAP)&&!defined(VM)
+  // Far off, a material that asks for it (ToonOpts.cheap) is drawn the quick way: its painted colour taken whole from the smallest picture,
+  // light and shade in two flat tones, its own glow and the air, with no strokes, no shadow, no lamps and no pools of light.
+  if(length(vP)>uCheapD){ vec3 b0=uColor*texture2D(uMap,vUv,12.).rgb; float t0=dot(n,normalize(vL)), l0=smoothstep(-.03,.03,t0)*uKey;
+    vec3 c0=mix(b0*vec3(.36,.3,.48)*uShd+vec3(.02,.01,.055)*uShd,b0*vec3(.8,.75,.8),l0); c0+=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-l0)*.4*uRimS;
+    c0*=mix(uAmbT,uSunT,l0/(l0+.3*(1.-l0))); float e0=min(1.,uEmis+vEm); c0=mix(c0,b0*1.08,e0);
+    float d0=length(vP); vec3 f0=mix(uFog,uFogS,pow(max(dot(vP/d0,normalize(vL)),0.),3.));
+    float a0=exp(-.16*max(cameraPosition.y,0.)), a1=exp(-.16*max(vW.y,0.)), y0=vW.y-cameraPosition.y, h0=abs(y0)<.05?a0:(a0-a1)/(.16*y0);
+    float o0=isOrthographic?d0*uFogK*min(uFogD,1.3):d0*(uFogK*uFogD+uMist*h0*step(1e-6,uFogK));
+    c0=mix(c0,f0,(1.-exp(-o0))*.92*(1.-e0*.6)); gl_FragColor=vec4(c0,uOpacity*(1.-e0*.9)); return; }
+#endif
 #ifdef GROUND
   vec3 base=uColor*groundAt(vW.xz);
   // Under the grade the ground goes dusty: paler and a third less orange, so the dark things standing on it read against it.
@@ -371,7 +392,7 @@ void main(){
 #endif
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
-  vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)*uShd+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit)*uShd;
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
@@ -403,7 +424,7 @@ void main(){
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
-  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
+  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*uRimS;
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
@@ -411,10 +432,16 @@ void main(){
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
-  { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
+  { vec3 pl=vec3(0.), ht=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
       if(dd<r*r){ float q=1.-sqrt(dd)/r+nz*.05, nl=dot(wn,dl)*inversesqrt(dd+1e-4); pl+=uPLc[i]*(smoothstep(0.,.55,q)*.4+smoothstep(.42,.47,q)*.28+smoothstep(.72,.77,q)*.32)*(smoothstep(-.3,.2,nl)*.82+.18); } }
+    // A place's own glow (theme-art.ts), seen from anywhere on the map: pools of light under the caps of a mushroom wood, each with a hard bright
+    // heart, fading with height; and the heat off a lava channel, strongest on whatever faces down at it. None of it is on for any other place.
+    for(int i=0;i<24;i++){ if(i>=uGlwN) break; vec4 q=uGlw[i]; vec2 dq=vW.xz-q.xy; float dd=dot(dq,dq); if(dd<q.z*q.z){ float f=1.-sqrt(dd)/q.z+nz*.04; pl+=uGlc[i]*(smoothstep(0.,.7,f)*.5+smoothstep(.5,.55,f)*.3+smoothstep(.8,.84,f)*.25)*exp(-max(vW.y,0.)/q.w); } }
+    for(int i=0;i<8;i++){ if(i>=uHeatN) break; vec4 sg=uHeat[i]; vec2 ab=sg.zw-sg.xy; float al=clamp(dot(vW.xz-sg.xy,ab)/max(dot(ab,ab),1e-3),0.,1.), dh=length(vW.xz-sg.xy-ab*al); if(dh<uHeatP.x){ float f=1.-dh/uHeatP.x; vec3 hq=uHeatC*f*f*(.3+.7*max(-wn.y,0.)+.25*max(0.,1.-vW.y/5.))*exp(-max(vW.y,0.)/uHeatP.y); pl+=hq; ht+=hq; } }
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl;
+    // and at eye level a place can let its heat carry further and light even black stone (uHeatP.z; nothing but the Slagworks sets it)
+    if(uHeatP.z>0.) col+=min(ht,vec3(1.2))*uHeatP.z*(base*.8+.06)*(1.-.65*max(wn.y,0.))*(1.+.8*max(-wn.y,0.));   // walls and undersides take it, the open ground less
 #ifdef GROUND
     // standing water shows the lamp too: a bright smear in every puddle inside its pool
     col+=pl*gPud*.85;
@@ -458,17 +485,17 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, /** A place's own shade: the shadow tint (1 is the plain violet) and the cool light on the edges in shade (theme.ts shade). */ uShd: { value: V3(1, 1, 1) }, uRimS: { value: V3(.45, .6, .95) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N, uGlw: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uGlc: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) }, uGlwN: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uHeatN: { value: 0 }, uHeatC: { value: V3(1, .45, .15) }, /** The lava heat's reach and how fast it fades with height, in metres, and how much extra light it throws on dark things (0 none). */ uHeatP: { value: V3(17, 11, 0) },
   /** The clock, for water that runs and rain that rings the puddles; and the sky overhead and part way down, for ground that shows it. */ uTime: { value: 0 }, uSkyT: { value: V3() }, uSkyM: { value: V3() } };
 /** The plain map's ground and rock colours (sand, earth, deep, pale, ink, road, rut, road paint; four rock beds, cap, ink). A theme hands its own to the same uniforms. */
 export const GROUND_PAL: [number, number, number][] = [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]];
 export const CLIFF_PAL: [number, number, number][] = [[.66, .3, .2], [.8, .42, .25], [.87, .53, .32], [.58, .26, .185], [.86, .62, .42], [.2, .08, .07]];
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
-export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** Glass: lit from inside, a bright rim, hard white glints, and the far side faintly seen through. */ glass?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
+export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** Glass: lit from inside, a bright rim, hard white glints, and the far side faintly seen through. */ glass?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number; /** Past this many metres from the camera the thing is drawn the quick way (CHEAP in the shader). */ cheap?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
-    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {},
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.cheap ? { uCheapD: { value: o.cheap } } : {}), ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
+    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : o.cheap ? { CHEAP: 1 } : {},
   });
 }
 /** A copy of a toon material for things held in the hand: see VM in the shader. Copies are kept, one per material. */
@@ -617,20 +644,22 @@ export function makeCone() {
   const m = new THREE.Mesh(coneGeo, coneMat); m.frustumCulled = true; m.renderOrder = 4; setLayer(m, L_FX); return m;
 }
 /** What the sky reads each frame. The far air is shared with everything else, so the land fades into the sky's own horizon. */
-const SKYU = { uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 }, uStorm: { value: 0 }, uFlashK: { value: 0 }, uFlashA: { value: 0 } };
+export const SKYU = { uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 }, uStorm: { value: 0 }, uFlashK: { value: 0 }, uFlashA: { value: 0 }, /** A place's thin band of colour low on the horizon all round (strength 0 is none). */ uBand: { value: V3() }, uBandK: { value: 0 } };
 /** The planet, its ring and the moon: a storm hides them. */
 const BODIES: THREE.Object3D[] = [];
 export function makeSky() {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPx: SHARED.uPx, uFog: SHARED.uFog, uFogS: SHARED.uFogS, ...SKYU }, side: THREE.BackSide, depthWrite: false,
     vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform float uPx,uStars,uCover,uTime,uStorm,uFlashK,uFlashA; ${NOISE}
+    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform vec3 uBand; uniform float uPx,uStars,uCover,uTime,uStorm,uFlashK,uFlashA,uBandK; ${NOISE}
     void main(){ vec3 d=normalize(vD); float h=d.y;
       float t=h+(vnoise(d.xz*5.+d.y*3.)-.5)*.05; t=floor(t*14.)/14.;
       float sd=dot(d,normalize(uSunD)), kd=pow(max(dot(d,normalize(uKeyD)),0.),3.);
       // the horizon is the colour the land fades into, so the two meet without a seam
       vec3 hor=mix(uFog,uFogS,kd);
       vec3 col=t<.14?mix(hor,uMid,clamp(t/.14,0.,1.)):mix(uMid,uTop,clamp((t-.14)/.55,0.,1.));
+      // a place's band low on the horizon, brightest toward where the sun went: hard topped, the way a comic paints the last of the light
+      if(uBandK>0.&&h<.14) col=mix(col,uBand*(.75+.5*kd),uBandK*(1.-smoothstep(.12,.135,h))*smoothstep(-.03,.0,h));
       // the sky lights up round the sun in a few flat steps
       float up=smoothstep(-.12,.02,uSunD.y), hl=floor(pow(max(sd,0.),14.)*4.+.5)/4.; col=mix(col,mix(uDisc,hor,.35),hl*.4*up);
       vec2 p=vec2(d.x*4.+d.z*2.7+uTime*.006,h*24.); float c=vnoise(p)*.65+vnoise(p*2.3+7.)*.35, th=.56-(uCover-.5)*.34;
@@ -783,6 +812,9 @@ const SUNV = new THREE.Vector3(), lum3 = (c: number[]) => c[0] * .3 + c[1] * .59
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
 /** True for the views that look down on the map from high up (the command view and the full map), which are graded for reading. */
 const FWD = new THREE.Vector3();
+/** A place's light that differs at eye level from the view from above: the shade tint, the cool edge light in shade and the lava heat (uHeatP).
+ *  When on, draw() puts the eye set in for a view from the ground and the above set for one from the sky, so the map view stays as it was. */
+export const EYE = { on: false, above: { shd: V3(1, 1, 1), rim: V3(.45, .6, .95), heat: V3(17, 11, 0) }, eye: { shd: V3(1, 1, 1), rim: V3(.45, .6, .95), heat: V3(17, 11, 0) } };
 export const fromAbove = (cam: THREE.Camera) => (cam as any).isOrthographicCamera || (cam.position.y > 25 && cam.getWorldDirection(FWD).y < -.55);
 export const farInkOf = (cam: THREE.Camera) => (cam as any).isOrthographicCamera ? 0 : Math.min(1, Math.max(0, (cam.position.y - 14) / 40));
 /** Called before every draw with the scene, the camera and the picture height in pixels (levels of detail, src/meshes.ts). */
@@ -928,6 +960,7 @@ export class Pipeline {
 
     // From above the map has to read at any hour and in any weather: dark air is lifted and thick air thinned for the view from the sky.
     const S0 = SHARED, amb0 = S0.uAmbT.value.toArray(), fog0 = S0.uFogD.value, ort = fromAbove(cam);
+    if (EYE.on) { const e = ort ? EYE.above : EYE.eye; S0.uShd.value.copy(e.shd); S0.uRimS.value.copy(e.rim); S0.uHeatP.value.copy(e.heat); }
     if (ort) { const L = lum3(amb0) + lum3(S0.uSunT.value.toArray()) * S0.uKey.value * .6, k = Math.max(1, Math.min(2.6, 1.35 / Math.max(.05, L))); S0.uAmbT.value.multiplyScalar(k); if (SKYX.rain > 0) S0.uFogD.value = fog0 * .45; }
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);
     r.setRenderTarget(this.rtC); r.setClearColor(0xffdc94, 1); r.clear(); r.render(scene, cam);

@@ -26,13 +26,13 @@ const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.
   check(!turns.has(-1) && !turns.has(0) && turns.size === TURNS, `a Vast match is turned one of ${TURNS} ways, never left as drawn (${turns.size} seen in 400 rolls)`);
   check(rollMap(mapCode(0, VAST), 7) === 730 && rollMap(1530) !== undefined && turnOf(rollMap(1530, 3)) === 3, 'a turn can be pinned, and rolling again replaces the old turn');
   check(!validMap(2500 + 30) && !validMap(134) && !validMap(-1) && validMap(2432) && validMap(30), 'map numbers past the last turn, and turned story maps, are refused');
-  check(SIZES[VAST].name === 'Vast' && SIZES.length === 4 && MAPS.length === 8 && MAPS[6].ring === 4 && MAPS[7].ring === 8, 'Vast is the fourth size, and the eight maps are the six before plus the two team maps');
+  check(SIZES[VAST].name === 'Vast' && SIZES.length === 4 && MAPS.length === 10 && MAPS[6].ring === 4 && MAPS[7].ring === 8 && !MAPS[8].ring && !MAPS[9].ring, 'Vast is the fourth size, and the ten maps are the six before, the two team maps, Capwood and the Slagworks');
 }
 
-// 2. Every hidden layout, all 72 of them: fields round both bases, roads that do not point at the enemy, and room behind each base.
+// 2. Every hidden layout, all 120 of them: fields round both bases, roads that do not point at the enemy, and room behind each base.
 {
   let bad = '', n = 0; const behind = [0, 0], rel: number[] = [];
-  for (let base = 0; base < 3; base++) for (let turn = 1; turn <= TURNS; turn++) {
+  for (const base of [0, 1, 2, 8, 9]) for (let turn = 1; turn <= TURNS; turn++) {
     const code = mapCode(base, VAST) + 100 * turn; setSides(0, 1); setMap(code); n++; const s = MAP.sites!, [mx, mz] = MAP.mid!, R = MAP.rad!, L = Math.hypot(VHOME.x, VHOME.z), why = (w: string) => { if (!bad) bad = `${code}: ${w}`; };
     if (!MAP.hid || MAP.arch) why('not hidden, or an arch marks the real road');
     if (L < 235 || L > 310) why(`bases ${Math.round(L)} m apart`);
@@ -51,9 +51,9 @@ const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.
     }
     if (!/ road$/.test(MAP.road) || !/ ridge$/.test(MAP.flankName!)) why('the roads are not named by compass bearing');
   }
-  check(!bad && n === 72, `all 72 hidden layouts have 12 paired ore fields, 3 or more near each base, 3 or more decoy roads from each base, and 190 m of world behind each base${bad ? ' (' + bad + ')' : ''}`);
+  check(!bad && n === 120, `all 120 hidden layouts have 12 paired ore fields, 3 or more near each base, 3 or more decoy roads from each base, and 190 m of world behind each base${bad ? ' (' + bad + ')' : ''}`);
   const away = rel.filter(a => a > 1.5708).length / rel.length;
-  check(behind[0] === 72 && behind[1] === 72 && away > .35 && away < .7, `every base has a road leading away from the enemy, and about half of all decoy roads do (${Math.round(away * 100)}%)`);
+  check(behind[0] === 120 && behind[1] === 120 && away > .35 && away < .7, `every base has a road leading away from the enemy, and about half of all decoy roads do (${Math.round(away * 100)}%)`);
 }
 
 // 3. The old maps are not hidden, and their world is where it was.

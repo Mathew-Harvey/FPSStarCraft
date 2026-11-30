@@ -72,7 +72,8 @@ type One = 'key' | 'fogK' | 'mist' | 'cover' | 'stars' | 'shaft' | 'glow' | 'hot
 export interface PlaceTint { tri?: Partial<Record<Tri, C3>>; one?: Partial<Record<One, number>> }
 export interface PlaceLight extends PlaceTint {
   /** The same again, in proportion to how dark it is (the stars' strength). */ night?: PlaceTint;
-  /** The match clock: the hour a match starts at, and stretches of the day it hurries through (from, to, how many times faster). */ clock?: { start: number; fast: [number, number, number][] };
+  /** The match clock: the hour a match starts at, and stretches of the day it hurries through (from, to, how many times faster). A place whose
+   *  clock is `fix`ed stays at its starting hour all match, the way a cut scene's light does. */ clock?: { start: number; fast: [number, number, number][]; fix?: boolean };
   /** The weather: windows drawn from `pool` (name, weight, and the name to use after dark), and a weather that never quite leaves (`hold`, at that strength). */ weather?: { pool: [string, number, string?][]; hold?: [string, number] };
 }
 export const PLACE: { on: PlaceLight | null } = { on: null };
@@ -107,6 +108,7 @@ export function matchHour(dusk0: number, time: number, clock?: PlaceLight['clock
 }
 /** A place's clock: the same pace as the plain one (night twice as fast), and each of the place's fast stretches that many times faster again. */
 function placeHour(clock: NonNullable<PlaceLight['clock']>, time: number) {
+  if (clock.fix) return clock.start % 24;
   let h = clock.start % 24, t = Math.max(0, time - 40) / 52;
   const rateAt = (x: number) => { let r = x >= 20.5 || x < 4.7 ? 2 : 1; for (const [a, b, k] of clock.fast) if (a < b ? x >= a && x < b : x >= a || x < b) r *= k; return r; };
   const ends = [4.7, 20.5, 24, ...clock.fast.flatMap(f => [f[0], f[1]])].map(x => x % 24).filter(x => x > 0).sort((a, b) => a - b);

@@ -64,8 +64,8 @@ try {
       for (let i = 0; i <= 40 * FPS; i++) { flashes.push(await p.evaluate(t => { __ore.fly.to(t, true); const q = __ore.pipe; return +Math.max(q.flashK || 0, q.flash || 0).toFixed(3); }, i / FPS)); await p.screenshot({ path: join(frames, `f${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 86 }); if (i % 75 === 0) log(s, 'video', i); }
       // How bright the lightning or the white flash of a cut was in each frame, so the patch count can leave those frames' white out.
       writeFileSync(join(frames, 'flash.json'), JSON.stringify(flashes));
-      log(s, execFileSync('python3', [join(root, 'tools/intro/blobs.py'), frames]).toString().trim());
       log(s, execFileSync('python3', [join(root, 'tools/intro/unblack.py'), frames]).toString().trim());
+      log(s, execFileSync('python3', [join(root, 'tools/intro/blobs.py'), frames]).toString().trim());
       execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', join(frames, 'f%04d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', join(OUT, `${s}.mp4`)]);
       rmSync(frames, { recursive: true, force: true }); log(`${s}.mp4`); await p.setViewportSize({ width: 1600, height: 900 });
     }

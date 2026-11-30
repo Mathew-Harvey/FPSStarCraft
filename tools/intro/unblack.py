@@ -10,7 +10,9 @@ for n in names:
     path = os.path.join(folder, n)
     im = Image.open(path).convert('L'); h = im.height
     mid = im.crop((0, int(h * .14), im.width, int(h * .86)))   # inside the letterbox bars
-    if ImageStat.Stat(mid).mean[0] < 6 and prev:
+    # an empty canvas: nearly all black, or black behind the page's own overlays (the red edge, the floating words)
+    dark = sum(mid.histogram()[:10]) / (mid.width * mid.height)
+    if (ImageStat.Stat(mid).mean[0] < 6 or dark > .5) and prev:
         shutil.copyfile(prev, path); fixed += 1
     else:
         prev = path

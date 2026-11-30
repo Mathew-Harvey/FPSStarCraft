@@ -407,7 +407,7 @@ export class Flyover {
     this.split(g, true);
     // Scorch marks: the game's are ink-black stars laid flat at a fixed height. In the film they are a soft burnt brown laid on the ground.
     this.scorch0 = g.scorch.map(e => e.m.material as THREE.Material); for (const e of g.scorch) e.m.material = SOFT_SCORCH;
-    if (!o.pic) { this.buildUi(); this.listen(true); this.expose(tuneOf().expo); } soundOffDice(true, [g.fx, g.hud]);
+    if (!o.pic) { this.buildUi(); this.listen(true); this.exNow = tuneOf().expo; this.expose(this.exNow); } soundOffDice(true, [g.fx, g.hud]);
     if (this.watch) clearInterval(this.watch);
     this.watch = setInterval(() => { const w = (window as any).__ore?.game; if (this.g && w && w !== this.g) this.stop(); }, 300) as any;
   }
@@ -447,6 +447,7 @@ export class Flyover {
   }
   /** A film-only lift of the shadows (a gamma below 1 on the game's picture) for a map whose look is too dark from up high. The
    *  map's own look, and every match played on it, are left as they are: this is a filter on the page's canvas while the film runs. */
+  private exNow: number | undefined = undefined;
   private expose(gamma?: number) { const cv = document.getElementById('c') as HTMLCanvasElement | null; if (!cv) return;
     if (!gamma || gamma === 1) { if (cv.style.filter.includes('flyLift')) cv.style.filter = ''; return; }
     let f = document.getElementById('flyLiftSvg'); if (!f) { f = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as any; f!.id = 'flyLiftSvg'; f!.setAttribute('width', '0'); f!.setAttribute('height', '0'); f!.style.position = 'absolute'; document.body.appendChild(f!); }
@@ -489,7 +490,7 @@ export class Flyover {
       this.fxPools(dt);
       for (const e of g.scorch) if (e.t > 0) e.m.position.y = T.h(e.m.position.x, e.m.position.z) + .06;
       for (const c of g.craters) { const b = c.m.children[0] as THREE.Mesh | undefined; if (b && b.material === M.scorch) { b.material = SOFT_SCORCH; this.crat0.add(b); } }
-      if (this.mode === 'fall') this.clearFall();
+      if (this.mode === 'fall') this.clearFall(); else if (this.mode === 'fp' && this.c && g.me === this.c.body1) this.clearAhead();
       if (this.g) this.pose();
     } finally { Math.random = real; g.noRender = nr; if (this.c) { this.c.idN = ids.next; ids.next = idw; } }
   }
@@ -498,10 +499,17 @@ export class Flyover {
   private clearFall() { const g = this.g!, P = this.fallPose().p, b1 = this.c?.body1;
     for (const u of g.units) { if (!u.alive || u === b1) continue; const dx = u.pos.x - P.x, dz = u.pos.z - P.z, d = Math.hypot(dx, dz), r = UNIT[u.kind].rad + .9; if (d >= r || P.y > u.pos.y + (u.alt || 0) + UNIT[u.kind].eye + 1) continue;
       const k = (r - d) / Math.max(d, .05), nx = d > .05 ? dx : 1, nz = d > .05 ? dz : 0; u.pos.x += nx * (d > .05 ? k : r); u.pos.z += nz * (d > .05 ? k : 0); u.obj.position.x = u.pos.x; u.obj.position.z = u.pos.z; } }
+  /** While the camera rides the first body, its own side keeps out of the middle of its view: anyone of that side standing in a narrow
+   *  cone ahead of it, within 9 m, steps aside (a little each step), so the fight ahead is seen past them, not through them. */
+  private clearAhead() { const g = this.g!, me = g.me!, fx = Math.sin(g.yaw), fz = Math.cos(g.yaw);
+    for (const u of g.units) { if (!u.alive || u === me || u.team !== me.team) continue; const dx = u.pos.x - me.pos.x, dz = u.pos.z - me.pos.z, a = dx * fx + dz * fz, l = dx * fz - dz * fx, r = UNIT[u.kind].rad;
+      if (a <= 0 || a > 9) continue; const need = a * .55 + r + .4; if (Math.abs(l) >= need) continue; const sg = l >= 0 ? 1 : -1, k = Math.min(.12, need - Math.abs(l));
+      u.pos.x += fz * sg * k; u.pos.z -= fx * sg * k; u.obj.position.x = u.pos.x; u.obj.position.z = u.pos.z; } }
   private drawnT = 0;
   private render(dt: number) {
     const g = this.g!; this.drawnT = this.t; this.pose(); g.shot = this.posed ? { pos: this.posed.p, look: this.posed.focus, fov: this.posed.fov } : null;
     if (this.mode === 'fp') { g.shot = null; }
+    { const ex = tuneOf().expo; if (ex && ex !== 1) { const want = this.mode === 'fp' ? undefined : ex; if (want !== this.exNow) { this.exNow = want; this.expose(want); } } }
     // Smoke and fire puffs the flown camera would sit inside (a blast by the fallen body, say) are left out of this frame's picture: a
     // puff that close is a wall of flat colour, not smoke. Drawing only; the puffs live on as before.
     if (this.posed) { const P = this.posed.p, own = (g.fx as any).g; for (const pool of [g.puffs, own && own !== g ? own.puffs : null]) if (pool) for (const f of pool as any[]) if (f.t > 0 && f.m.visible && f.m.position.distanceTo(P) < f.m.scale.x * 1.15 + 2.2) f.m.visible = false; }

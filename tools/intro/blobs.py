@@ -33,7 +33,7 @@ for n in names:
     a = np.asarray(Image.open(os.path.join(folder, n)).convert('RGB').resize((W, H), Image.BILINEAR)).astype(np.int16)
     a = a[int(H * .14):int(H * .86)]                       # inside the letterbox bars
     area = a.shape[0] * a.shape[1]
-    fi = int(n[1:5]) if n[1:5].isdigit() else -1; lit = 0 <= fi < len(FLASH) and FLASH[fi] > .05
+    fi = int(n[1:5]) if n[1:5].isdigit() else -1; lit = any(0 <= j < len(FLASH) and FLASH[j] > .05 for j in range(fi - 4, fi + 1))   # a bolt's glare outlasts its flash a little
     for kind, m in (('white', (a > 235).all(2)), ('black', (a < 18).all(2))):
         if kind == 'white' and lit: continue
         if m.sum() > area * share:

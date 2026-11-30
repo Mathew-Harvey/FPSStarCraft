@@ -425,14 +425,15 @@ void main(){
   col=mix(col,base*1.08,em);
 #ifdef GLASS
   // Glass: the body is pale and lit from inside, brightest where you look straight into it; its rim catches the sky; the sun makes hard
-  // white glints; and the far faces, drawn first, show faintly through the near ones.
-  { float fr=1.-max(dot(n,normalize(-vP)),0.), ff=gl_FrontFacing?1.:0.;
+  // white glints; and the far side shows faintly through: the facet lines behind, bent by the glass, read from the same picture in one pass.
+  { float fr=1.-max(dot(n,normalize(-vP)),0.), ff=1.;
+    { vec3 rv=refract(normalize(vP),n,.68); vec3 bk=texture2D(uMap,vUv*vec2(-1.,1.)+rv.xy*.22+vec2(.5,0.)).rgb; float ik=1.-smoothstep(.2,.42,dot(bk,vec3(.33)));
+      col=mix(col,col*vec3(.62,.72,.86),ik*.45*(1.-fr)); }
     col=mix(col,base*mix(uAmbT,uSunT,.5)*1.02,.5);
     col+=base*(.16+.2*(1.-fr))*mix(.5,1.,ff)*(.5+.5*ky);
     col+=vec3(.72,.94,1.)*smoothstep(.5,.9,fr)*.55*ff;
     vec3 hv=normalize(normalize(vL)+normalize(-vP)); float g=pow(max(dot(n,hv),0.),90.);
-    col=mix(col,vec3(1.),smoothstep(.35,.45,g)*ky*ff);
-    if(!gl_FrontFacing) col=col*vec3(.62,.72,.85); }
+    col=mix(col,vec3(1.),smoothstep(.35,.45,g)*ky*ff); }
 #endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
@@ -448,9 +449,6 @@ void main(){
   // an opaque thing that glows says so in alpha, which nothing else reads; the post pass lets it spill light
   gl_FragColor=vec4(col,uOpacity*(1.-min(em,1.)*.9));
 #endif
-#ifdef GLASS
-  gl_FragColor.a=gl_FrontFacing?.8:.55;
-#endif
 }`;
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
@@ -465,7 +463,7 @@ export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?:
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
-    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || (o.glass ? THREE.DoubleSide : THREE.FrontSide), defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {}, ...(o.glass ? { transparent: true } : {}),
+    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {},
   });
 }
 /** A copy of a toon material for things held in the hand: see VM in the shader. Copies are kept, one per material. */

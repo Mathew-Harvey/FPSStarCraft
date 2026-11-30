@@ -18,6 +18,7 @@ import { bldRule } from './core/registry';
 import { costOf, canPay } from './core/econ';
 import { V3, L_FX, fogSheetMaterial } from './gfx';
 import { sfx, drillSound } from './audio';
+import { TOP } from './topdown';
 
 /** Leading in person. Fighters the game is driving, within `reach` metres of a body one of their own side's players is driving, deal `dmg`
  *  times their damage and take `guard` times what hits them. Set both to 1 to switch it off. */
@@ -529,6 +530,7 @@ export class Command {
     cam.position.lerp(AUX.position, s); cam.quaternion.slerp(AUX.quaternion, s); cam.fov += (ZOOM.fov - cam.fov) * s;
     // From this far up the near plane moves out, so the depth the ink lines are drawn from stays sharp, and the air is thinned so the yard is not lost in haze.
     const far = cam.position.distanceTo(this.focus); cam.near = s >= 1 ? Math.max(.06, far * .25) : .06 + (far * .1 - .06) * Math.max(0, s - .5) * 2; this.fogK = Math.min(1, 55 / Math.max(1, far));
+    TOP.look?.(this.g, this, s);   // the picture from above (src/topdown/look.ts)
     return Math.max(110, this.h * 3.2);
   }
 

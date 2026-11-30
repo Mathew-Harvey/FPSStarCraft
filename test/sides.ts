@@ -20,8 +20,8 @@ import { FAMILY_SHOW } from '../src/sides/kit3d';
 import { familyModel } from '../src/loot/show';
 import { sideMoves } from '../src/sides/arms';
 import { ARMS, checkClaim, gunMoves, dropped } from '../src/net-arms';
-import { SIDE_FAMILIES, HOLDERS, STOCK, FAMILY_SIDE, itemCode, makeItem, describe, type TuneItem } from '../src/loot/items';
-import { carryOf, lootOf, OFFLINE_PID } from '../src/loot/play';
+import { SIDE_FAMILIES, HOLDERS, STOCK, FAMILY_SIDE, itemCode, makeItem, describe, GRADES, MAKERS, TRICKS, type TuneItem } from '../src/loot/items';
+import { carryOf, lootOf, OFFLINE_PID, FAMILY_VM } from '../src/loot/play';
 initHeadless();
 let fails = 0; const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) fails++; };
 let seed = 9; Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -64,6 +64,26 @@ check(new Set(STYLES.map(s => STYLE[s].weak + ':' + (STYLE[s].weakHi || 0))).siz
   check(byMaker.length === 10, `every family's piece changes with its maker (three looks each: ${byMaker.length} of 10)`);
   const ds = fams.map(f => sig(familyModel(f)));
   check(new Set(ds).size === 10, 'the ten ground models are ten different shapes');
+}
+// variety: each side has as many families, makers, grades and tricks as the Ironhold, and over 2000 random codes about as many names, stat rows,
+// and ground and view model looks (a look: the ground model with its grade ring; the piece in the hands with its maker and grade band)
+{ const fam = (sd: number) => SIDE_FAMILIES[sd], tricksOf = (sd: number) => Object.values(TRICKS).filter(t => (t.side ?? 0) === sd).length;
+  const holder = (f: string) => Object.keys(KINDS).find(k => KINDS[k].family === f)!;
+  const sig = (o: THREE.Object3D) => { const a: string[] = []; o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh && m.visible) a.push(`${m.geometry.type}${JSON.stringify((m.geometry as any).parameters)}@${m.position.toArray().map(x => x.toFixed(2))}`); }); return a.sort().join('|'); };
+  const groundSig = new Map<string, string>(), gs = (f: string) => { let x = groundSig.get(f); if (x === undefined) groundSig.set(f, x = sig(familyModel(f as any))); return x; };
+  const count = (sd: number) => { let seed = 7 + sd; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const names = new Set<string>(), rows = new Set<string>(), ground = new Set<string>(), view = new Set<string>(), viewSig = new Map<string, string>();
+    for (let i = 0; i < 2000; i++) { const f = fam(sd)[Math.floor(rnd() * 5)], gr = GRADES[Math.floor(rnd() * 5)], it: any = makeItem(itemCode({ family: f, grade: gr.id, seed: 1 + Math.floor(rnd() * 1e6) }));
+      names.add(it.name); const { code, name, tricks, better, ...rest } = it; void code; void name; void better; rows.add(JSON.stringify(rest) + tricks.map((t: any) => t.id).join());
+      ground.add(gs(f) + gr.color);
+      if (sd === 0) view.add(FAMILY_VM[f] + gr.color);   // a found gun in the hands: its family's view model, striped in its grade's colour
+      else { const k = f + it.maker; let v = viewSig.get(k); if (v === undefined) viewSig.set(k, v = sig(FAMILY_SHOW[f as 'edge'].piece(holder(f), it).root)); view.add(v + gr.color); } }
+    return { names: names.size, rows: rows.size, ground: ground.size, view: view.size }; };
+  const I = count(0);
+  for (const sd of [1, 2]) { const N = count(sd), nm = sd === 1 ? 'Veyl' : 'Gloam';
+    check(fam(sd).length === fam(0).length && MAKERS[sd].length === MAKERS[0].length && tricksOf(sd) === tricksOf(0), `${nm}: as many families (${fam(sd).length}), makers (${MAKERS[sd].length}) and tricks (${tricksOf(sd)}) as the Ironhold, over the same ${GRADES.length} grades`);
+    check(Math.abs(N.names / I.names - 1) <= .1 && Math.abs(N.rows / I.rows - 1) <= .1, `${nm}: 2000 random codes give about as many names (${N.names} against ${I.names}) and stat rows (${N.rows} against ${I.rows}) as the Ironhold's`);
+    check(N.ground >= I.ground * .9 && N.view >= I.view * .9, `${nm}: as many ground looks (${N.ground} against ${I.ground}) and at least as many looks in the hands (${N.view} against ${I.view}: the maker changes the piece)`); }
 }
 
 // ---------------------------------------------------------------- the harness

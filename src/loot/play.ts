@@ -15,7 +15,7 @@ import { costOf } from '../core/econ';
 import { unitRule, type Weapon } from '../core/registry';
 import { KINDS, STYLE } from '../sides/table';
 import { makeItem, rollDrop, canHold, holdable, isValidCode, codeParts, GRADES, DROP_WORD, FAMILY_NAME, STOCK, BURST_GAP, type Item, type GunItem, type Family } from './items';
-import { addItem, scrap as scrapItem, takeOff, gunId, emptyRack, RACK, type Rack, type RackItem, type Result } from './rack';
+import { addItem, scrap as scrapItem, takeOff, gunId, emptyRack, RACK, sideOfCode, type Rack, type RackItem, type Result } from './rack';
 import type { RackSave } from './save';
 
 // ---------------------------------------------------------------- dials
@@ -129,13 +129,13 @@ const teamOfPid = (g: Game, pid: number) => g.teams[pid] ?? g.myTeam;
 /** Guns a player brings into this match: they go into found slots 2 and 3 when the player's side first has a barracks standing (lootTick).
  *  Only called when a person plays and the match's rule is 'bring', so a match nobody plays in never makes loot state here. */
 export function lootBring(g: Game, pid: number, list: Brought[]) {
-  if (g.lootRule !== 'bring') return; const ok = list.filter(b => b && isValidCode(b.code) && typeof b.id === 'string' && b.id).slice(0, LOOT.bring); if (!ok.length) return;
+  if (g.lootRule !== 'bring') return; const ok = list.filter(b => b && isValidCode(b.code) && typeof b.id === 'string' && b.id).slice(0, LOOT.bring * RACK.sides);   // every side's marks: issue() hands over the side played if (!ok.length) return;
   lootOf(g).bring[pid] = ok.map(b => ({ id: b.id, code: b.code >>> 0 }));
 }
 /** A barracks of this side (one of LOOT.barracks) that is finished and standing. */
 const barracksUp = (g: Game, team: number) => g.buildings.find(b => b.alive && b.built && b.team === team && LOOT.barracks.includes(b.kind)) || null;
 function issue(g: Game, L: LootState, pid: number, b: Building) {
-  const list = L.bring[pid]; delete L.bring[pid]; const c = carryOf(L, pid); let n = 0;
+  const list = L.bring[pid].filter(x => sideOfCode(x.code) === fac(b.team)).slice(0, LOOT.bring); delete L.bring[pid]; const c = carryOf(L, pid); let n = 0;
   for (const x of list) { if (c.used.includes(x.id) || c.brought.includes(x.id)) continue; const s: number = !c.slots[0] ? 0 : !c.slots[1] ? 1 : -1; if (s !== 0 && s !== 1) break;
     c.slots[s] = x.code; c.brought[s] = x.id; const it = itemOf(x.code); c.ammo[s + 1] = it.kind === 'gun' ? it.mag : 0; n++; }
   if (!n) return; L.ver++; if (pid === myPid(g)) L.got = Math.max(L.got, n);
@@ -436,6 +436,8 @@ export function claimGun(g: Game, unit: Unit, code: number): boolean {
 
 // ---------------------------------------------------------------- the rack
 
+/** The part of the rack this player's side uses in a match (Ironhold guns, Veyl Tunings or Gloam Grafts): the rack panel shows only these. */
+export const sideRack = (g: Game, items: RackItem[]) => { const sd = fac(g.me ? g.me.team : g.myTeam); return items.filter(i => sideOfCode(i.code) === sd); };
 /** A rack kept by the match server, seen from a browser in an online match: the list is the server's copy (src/net.ts keeps it); putting,
  *  taking and scrapping are asked of the server by the rack panel (src/loot/input.ts), so these only answer. */
 export function serverRack(items: () => RackItem[]): LootRack {

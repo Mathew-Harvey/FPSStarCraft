@@ -7,7 +7,7 @@ import { BLD, isWorker } from '../data';
 import { sfx } from '../audio';
 import { canHold, codeParts, gradeIndex } from './items';
 import { fk, keyText } from '../keys';
-import { lootOf, carryOf, myPid, itemOf, lookedDrop, pickUp, localDraw, barracksAt, rackPut, rackTakeWhy, rackTake, rackScrap, memoryRack, scrapPay, LOOT, type Carry, type LootState } from './play';
+import { lootOf, carryOf, myPid, itemOf, lookedDrop, pickUp, localDraw, barracksAt, rackPut, rackTakeWhy, rackTake, rackScrap, memoryRack, scrapPay, sideRack, LOOT, type Carry, type LootState } from './play';
 
 /** Keys of the loot, all of them rebindable first-person keys (src/keys.ts: the ids are the keys they start on). The rack is on 4: L and the
  *  arrows belong to player two's half of the keyboard in split screen (src/main.ts P2KEYS), and 4 is free in both sets. */
@@ -90,7 +90,7 @@ function rackKeys(g: Game, L: LootState, P: Set<string>) {
     if (P.has('ArrowDown')) mv = r < 0 ? PANEL.held + L.rackSel * half - L.rackSel : PANEL.cols;
     if (P.has('ArrowUp')) mv = r < 0 ? -1 : r < PANEL.cols ? (r < half ? 0 : 1) - L.rackSel : -PANEL.cols; }
   if (mv) { L.rackSel = Math.max(0, Math.min(n - 1, L.rackSel + mv)); L.scrapArm = ''; sfx.tick(); }
-  const sel = L.rackSel, items = rack.list();
+  const sel = L.rackSel, items = sideRack(g, rack.list());   // this side's part of the rack
   if (P.has(LOOT_KEYS.take)) {
     P.delete(LOOT_KEYS.take); L.scrapArm = '';
     if (sel < PANEL.held) {

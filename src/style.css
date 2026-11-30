@@ -707,6 +707,7 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 #pRack[hidden]{display:none}
 .lootrack.rackscr{position:relative;left:auto;top:auto;transform:none;width:auto;max-width:1180px}
 .lootrack.rackscr .rh{flex-wrap:wrap}.lootrack.rackscr .rh .rk-src{margin-left:auto}
+.lootrack.rackscr .rh .rk-side{margin-left:auto}.lootrack.rackscr .rh .rk-side+.rk-src{margin-left:8px}.lootrack.rackscr .rh .rk-side small{opacity:.7;margin-left:2px}
 .lootrack.rackscr .rd{width:360px;flex:none}
 .lootrack .rc small em{font-style:normal;background:var(--yel);color:var(--ink);padding:0 4px;letter-spacing:.06em}
 .lootrack .rc.tagged{box-shadow:3px 3px 0 var(--ink),inset 0 -4px 0 var(--yel)}

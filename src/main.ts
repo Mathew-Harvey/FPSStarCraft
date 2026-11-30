@@ -733,7 +733,7 @@ function showRack() { if (rackTab) drawRack($('pRack'), rackSources()); }
 $('pRack').addEventListener('click', e => { if (rackClick(e.target as HTMLElement, rackSources())) { showRack(); showBring(); } });
 /** The "bringing" strips: on the skirmish card, the campaign brief and the lobby (the server's copy there, with what the lobby allows). */
 function showBring() {
-  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local); $('bBring').innerHTML = bringStrip(local);
+  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local, '', sideI);   // a skirmish brings the marks of the side picked $('bBring').innerHTML = bringStrip(local);
   const l = net?.lobby as any, vs = l && l.players && (l.players as { team: number }[]).some(p => p.team >= 0 && p.team !== l.players.find((q: any) => q.team >= 0)?.team);
   $('mBring').innerHTML = !l || !l.code ? '' : bringStrip(net?.rack as any ?? null, l.ranked ? 'Ranked: no racked guns come in.' : vs && !l.guns ? 'Versus with Brought guns off: none come in.' : net?.rack ? '' : 'The server keeps no rack for your name yet.');
   { const n = rackSave?.rack.items.length ?? 0, b = rackSave?.rack.bring.length ?? 0; const e = $('plRack'); if (e) e.textContent = n ? `${n} racked, bringing ${b}` : 'Your guns, and the two you bring'; }

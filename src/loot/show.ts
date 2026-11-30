@@ -11,7 +11,7 @@ import { offDice, toonMaterial, heldMaterial, M, L_VM } from '../gfx';
 import { sfx } from '../audio';
 import { UNIT, isWorker } from '../data';
 import { GRADES, STOCK, FAMILY_SIDE, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
-import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, type Drop, type LootState } from './play';
+import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, sideRack, type Drop, type LootState } from './play';
 import { PANEL, rackKeyText, refuseWords } from './input';
 import { KINDS, STYLE } from '../sides/table';
 
@@ -222,7 +222,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
     if (t.dataset.i !== undefined) { const L2 = g.loot; if (L2) { if (L2.rackSel === +t.dataset.i) g.pressed.add('KeyE'); else { L2.rackSel = +t.dataset.i; L2.scrapArm = ''; sfx.tick(); } } } else if (t.dataset.k) g.pressed.add(t.dataset.k); }); }
   const e = S.rack, me = g.me; if (!e) return;
   if (!L.rackOpen || !me) { if (!e.hidden) e.hidden = true; S.rackKey = ''; return; }
-  const rack = L.rack, items = rack ? rack.list() : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
+  const rack = L.rack, items = rack ? sideRack(g, rack.list()) : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
   const key = [L.rackSel, L.scrapArm, L.note, c.slots.join(','), ((c as any).brought || []).join(','), items.map(i => i.id).join(','), me.kind, rack?.persistent, g.lootRule].join('|'); if (key === S.rackKey) return; S.rackKey = key;
   const card = (i: number, code: number, empty: string) => {
     if (!code) return `<div class="rc empty${L.rackSel === i ? ' sel' : ''}" data-i="${i}"><span class="c">${empty}</span></div>`;

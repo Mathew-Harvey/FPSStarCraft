@@ -45,9 +45,10 @@ interface State {
   /** Each body's half step of its walk last frame. */ ph: WeakMap<Unit, number>;
   /** How dark the screen edge is for low health (0 none), and the shooter's break mark: until when (show clock) and whose side. */ low: number; markT: number; markSide: number;
   /** The driven body's own break flash: until when, and its side. */ flashT: number; flashSide: number;
+  /** This game's wall check, made once (src/audio.ts keeps its answers per check). */ wall: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean;
 }
 const ST = new WeakMap<Game, State>();
-const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0 }); return s; };
+const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0, wall: (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) }); return s; };
 const sideOf = (t: Unit | Building) => fac(t.team);
 const kindName = (t: Unit | Building) => isUnit(t) ? UNIT[t.kind]?.name || t.kind : BLD[(t as Building).kind]?.name || (t as Building).kind;
 /** A plain word for a body's attack: the gun's name for an Ironhold gun, the style's word for a Veyl or Gloam weapon. */
@@ -150,7 +151,7 @@ function steps(g: Game, s: State, me: Unit) {
 /** Every first-person frame (game.render): the ear's walls, footsteps, the driven body's state cues, low health and the shooter's marks. */
 export function tickFeel(g: Game) {
   if (off(g) || g.noRender) return; const s = st(g), me = g.me, fp = !!me && !g.cmd.on && g.phase === 'play';
-  setWalls(fp ? (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) : null);
+  setWalls(fp ? s.wall : null);
   if (!fp || !me) { s.low = 0; setDull(0); return; }
   if (me.alive && g.staticT <= 0) steps(g, s, me);
   // the driven body's guard: its shield for a Veyl body that has one, its health otherwise

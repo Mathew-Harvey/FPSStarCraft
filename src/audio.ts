@@ -233,9 +233,11 @@ export function withPan<T>(p: number, f: () => T): T { const o = PAN; PAN = p; t
 
 // ---- walls: one ray from the ear to the source, through whatever the game says stands between (src/feel.ts wallBetween)
 let wallFn: ((ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean) | null = null, raysLeft = HEAR.rays;
-const wallMemo = new Map<string, { t: number; b: boolean }>();
-/** The game's own check for something solid between two points (no dice), or null for none. Set by the screen that owns the ear. */
-export function setWalls(f: typeof wallFn) { if (f !== wallFn) wallMemo.clear(); wallFn = f; }
+type WallMemo = Map<string, { t: number; b: boolean }>;
+const memos = new WeakMap<object, WallMemo>(); let wallMemo: WallMemo = new Map();
+/** The game's own check for something solid between two points (no dice), or null for none. Set every frame by the screen that owns the
+ *  ear; each check function keeps its own answers, so two screens taking turns (split screen) do not wipe each other's. */
+export function setWalls(f: typeof wallFn) { if (f === wallFn) return; wallFn = f; if (f) { let m = memos.get(f); if (!m) memos.set(f, m = new Map()); wallMemo = m; } }
 /** True when the source is behind something. Each source (to the nearest metre) is checked at most once every HEAR.keep seconds,
  *  and at most HEAR.rays new checks are made a frame; past that a source keeps its last answer, or counts as open if it has none. */
 function walled(x: number, y: number, z: number) {

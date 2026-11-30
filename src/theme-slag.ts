@@ -45,7 +45,7 @@ paintLater(S => {
     for (let i = 0; i < 50; i++) { g.fillStyle = `rgba(${R(0, 1) < .5 ? '8,6,8' : '90,78,76'},${R(.2, .5)})`; g.beginPath(); g.arc(R(0, s), R(0, s), R(4, 22), 0, 7); g.fill(); }
     for (let i = 0; i < 9; i++) { let x = R(0, s), y = R(0, s), a = R(0, 6.28); const pts: number[][] = [[x, y]]; for (let j = 0; j < 8; j++) { a += R(-.6, .6); x += Math.cos(a) * 22; y += Math.sin(a) * 22; pts.push([x, y]); } g.globalAlpha = .6; pen(g, pts, 9, '#b0360c', .4); g.globalAlpha = 1; pen(g, pts, 3, '#ffb050', .5); }
     for (let i = 0; i < 4; i++) { const y = R(.1, .9) * s; pen(g, [[0, y], [s, y + R(-20, 20)]], 4, '#4a4040', .3); }
-  }, { blot: 30 }), { emis: .25, hatch: .8 });
+  }, { blot: 30 }), { emis: .12, hatch: .8 });
   // the Charter's boards and posters: grey, stencilled, lettered over by hand
   S('slSign1', board(2.6, (g, w, h) => { g.fillStyle = grey; g.fillRect(w * .04, h * .08, w * .92, h * .84); scrawl(g, 'CHARTER SMELTER', w * .5, h * .34, h * .26, cream, .17, 1, w * .84); scrawl(g, 'WORKS No 4', w * .5, h * .7, h * .22, yel, .17, 1, w * .6); }, '#3a3634'));
   S('slSign2', board(2.2, (g, w, h) => { g.fillStyle = red; g.fillRect(w * .04, h * .08, w * .92, h * .84); scrawl(g, 'MOLTEN METAL', w * .5, h * .36, h * .27, cream, .18, 1, w * .84); scrawl(g, 'KEEP BACK', w * .5, h * .72, h * .22, cream, .18, 1.2, w * .6); }, '#3a3634'));
@@ -71,8 +71,8 @@ const can = (r: number, h: number, seg = 14) => lathe(hard([[0, -h / 2], [r - .0
 const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 /** A flood lamp on an iron pole, its head turned down over what it lights. */
 function floodLamp(g: THREE.Object3D, k: Kit, h = 7) {
-  beam([0, 0, 0], [0, h, 0], .12, M.slIron, g); beam([0, h - .2, 0], [1.4, h + .1, 0], .07, M.slIron, g); mk(rbox(.5, .5, .5, .04), M.slIron, [0, .25, 0], 0, 0, g);
-  mk(lathe(hard([[.45, 0], [.4, .25], [0, .32]]), 10), M.slGrey, [1.5, h - .25, 0], 0, [0, 0, .5], g); mk(blob(.6, .2, .6), M.visG, [1.42, h - .37, 0], 0, [0, 0, .5], g);
+  beam([0, 0, 0], [0, h, 0], .16, M.slIron, g); beam([0, h - .2, 0], [1.3, h + .05, 0], .08, M.slIron, g); mk(rbox(.6, .6, .6, .04), M.slIron, [0, .3, 0], 0, 0, g);
+  mk(rbox(.7, .3, .5, .05), M.slGrey, [1.45, h - .1, 0], 0, [0, 0, -.25], g); mk(rbox(.56, .06, .38, .02), M.visG, [1.47, h - .27, 0], 0, [0, 0, -.25], g); beam([1.3, h + .05, 0], [1.4, h + .05, 0], .05, M.slIron, g);
   k.lamp(g, [1.5, h - .8, 0], 16, LAMP, 1.15);
 }
 /** A sign on two iron posts. */
@@ -162,7 +162,7 @@ function simplify(pts: number[][], tol: number): number[][] {
   return best <= tol ? [pts[0], pts[pts.length - 1]] : [...simplify(pts.slice(0, bi + 1), tol).slice(0, -1), ...simplify(pts.slice(bi), tol)];
 }
 /** The lava, as the plain map laid it: each line's pieces, the gaps between them (where a path crosses), and the runs of lava between causeways. */
-const BRIDGE_MAX = 22;
+const BRIDGE_MAX = 24;
 function lavaPlan() {
   const lines = new Map<number, Bar[]>(); for (const B of TER.bars) if (B.kind === 'lava') { let l = lines.get(B.line); if (!l) lines.set(B.line, l = []); l.push(B); }
   const runs: number[][][] = [], bridges: { x: number; z: number; ux: number; uz: number; len: number }[] = [], ends: { x: number; z: number; ux: number; uz: number }[] = [];
@@ -231,7 +231,7 @@ defineArt('slag', {
   mark: k => {
     // the furnace is drawn as the shape above; here, the light from its tap hole on the ground in front of it, and the lamp of its glow
     const Z = keepZones(); if (Z.length < 2) return; const [[fx, fz, q], [sx, sz]] = Z, r = q * .62, l = Math.hypot(sx - fx, sz - fz) || 1, ux = (sx - fx) / l, uz = (sz - fz) / l;
-    const n = SHARED.uGlwN.value; SHARED.uGlw.value[n].set(fx + ux * (r + 7), fz + uz * (r + 7), 30, 8); SHARED.uGlc.value[n].set(.7, .26, .06); SHARED.uGlwN.value = n + 1;
+    const n = SHARED.uGlwN.value; SHARED.uGlw.value[n].set(fx + ux * (r + 7), fz + uz * (r + 7), 24, 8); SHARED.uGlc.value[n].set(.34, .13, .03); SHARED.uGlwN.value = n + 1;
     const g = new THREE.Group(); g.position.set(fx + ux * (r + 3), 3, fz + uz * (r + 3)); k.lamp(g, [0, 0, 0], 24, HOT, 1.5); k.keep(fx + ux * (r + 6), fz + uz * (r + 6), 8);
   },
   dress: k => {

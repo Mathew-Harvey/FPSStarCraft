@@ -81,7 +81,7 @@ export const THEMES: Record<string, Theme> = {
     id: 'capwood', name: 'Capwood',
     ground: { pal: [[.33, .37, .33], [.3, .27, .32], [.19, .2, .23], [.46, .52, .42], [.05, .03, .07], [.47, .41, .36], [.32, .27, .25], [.55, .95, .82]], feats: ['dry'] },
     cliff: { pal: [[.46, .34, .32], [.55, .45, .4], [.38, .31, .36], [.3, .24, .27], [.38, .48, .34], [.07, .04, .08]], feats: [], rock: [.72, .8, .78] },
-    light: { tri: { amb: [.95, 1.08, .86], sun: [.74, .95, .92], fog: [.75, 1.35, 1.25], fogS: [.85, 1.2, 1.3], top: [.7, .95, 1.15], mid: [.85, 1.05, 1.2], cloud: [.7, .9, 1] }, one: { mist: 2.4, pool: 1.7, glow: 1.25, stars: .8, fogK: 1.1 },
+    light: { tri: { amb: [1.12, .86, 1.12], sun: [.8, .9, .96], fog: [.86, 1, 1.16], fogS: [.96, .9, 1.25], top: [.8, .78, 1.15], mid: [.95, .86, 1.15], cloud: [.8, .76, 1] }, one: { mist: 2.2, pool: 1.8, glow: 1.25, stars: .8, fogK: .8 },
       clock: { start: 23.4, fast: [], fix: true }, weather: { pool: [['mist', 1]], hold: ['mist', .75] } },
     air: { specks: 'spore', n: 2.4, col: [.62, 1, .86], size: 1.3, sat: 1.05 }, bed: 'capwood',
     mark: m => m.arch ? m.roadPt(m.arch) : m.mid || null,
@@ -90,10 +90,10 @@ export const THEMES: Record<string, Theme> = {
   // glowing, chimneys, gantries, ladle cars on rails, slag heaps; ash falling, embers over the lava, a dark red sky under a lid of smoke.
   slag: {
     id: 'slag', name: 'Slagworks',
-    ground: { pal: [[.27, .25, .25], [.33, .26, .23], [.15, .14, .15], [.5, .47, .44], [.04, .03, .03], [.4, .36, .33], [.22, .19, .18], [.86, .64, .22]], feats: ['line', 'dry', 'chan'],
-      chan: { col: [1, .44, .1], bank: [.13, .09, .08], w: 4.2, v: .22, glow: 1 } },
+    ground: { pal: [[.24, .23, .24], [.3, .25, .23], [.13, .12, .14], [.44, .43, .43], [.04, .03, .03], [.38, .35, .34], [.2, .18, .18], [.86, .64, .22]], feats: ['line', 'dry', 'chan'],
+      chan: { col: [.92, .36, .07], bank: [.1, .08, .08], w: 4.2, v: .22, glow: .55 } },
     cliff: { pal: [[.26, .24, .26], [.36, .3, .28], [.42, .38, .36], [.19, .17, .19], [.44, .4, .37], [.04, .03, .03]], feats: [], rock: [.62, .57, .57] },
-    light: { tri: { top: [1.8, .5, .22], mid: [1.2, .62, .38], cloud: [.46, .28, .24], fog: [1.1, .66, .52], fogS: [1, .72, .5], sun: [1.04, .82, .72], amb: [1.12, .88, .82] }, one: { cover: 2.2, shaft: .7, pool: 1.5, glow: 1.3, motes: 1.4, stars: .2 },
+    light: { tri: { top: [1.15, .52, .36], mid: [.98, .64, .52], cloud: [.42, .32, .32], fog: [.62, .54, .55], fogS: [.76, .64, .58], sun: [.72, .8, .98], amb: [.78, .84, 1] }, one: { cover: 2.2, shaft: .7, pool: 1.5, glow: 1.3, motes: 1.4, stars: .2 },
       clock: { start: 19.1, fast: [], fix: true }, weather: { pool: [['haze', 1]], hold: ['haze', .55] } },
     air: { specks: 'ash', n: 2.6, col: [.44, .41, .41], size: 1.1, sat: .95 }, bed: 'slag',
     mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,

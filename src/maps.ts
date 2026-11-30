@@ -35,7 +35,7 @@ export interface MapDef {
 /** A point in the frame of the two bases, worked out from where the far base stands: `a` is the share of the way from the middle toward it, `b`
  *  metres across to its left. Used to lay out a map's flank and natural from the same frame its bars are laid in. */
 const lanePt = (out: [number, number], a: number, b: number): [number, number] => { const L = Math.hypot(out[0], out[1]), ux = out[0] / L, uz = out[1] / L; return [Math.round(out[0] / 2 + ux * a * L / 2 - uz * b), Math.round(out[1] / 2 + uz * a * L / 2 + ux * b)]; };
-const CAP_OUT: [number, number] = [96, 92], SLAG_OUT: [number, number] = [-129, -68];
+const CAP_OUT: [number, number] = [96, 92], SLAG_OUT: [number, number] = [-116, -61];
 export const MAPS: MapDef[] = [
   { name: 'Needle\'s Eye', blurb: 'One road east, one ridge north', out: [124, 13], flank: [[118, -40], [62, -50], [20, -30]], road: 'east road', flankName: 'north ridge', exp: [61, -28], arch: 68, wreck: [46, 30],
     rocks: 260, spireEvery: 8, buttes: 9, crystals: 22, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .3, theme: 'canyon' },

@@ -15,9 +15,9 @@ type C3 = [number, number, number];
 const H2 = Math.PI / 2;
 /** The three colours the gills glow, as lamp colours, and the pool of light each throws on the ground. */
 const GLOW: { mat: string; cap: string; lamp: C3; pool: C3 }[] = [
-  { mat: 'cwGillT', cap: 'cwCapT', lamp: [.35, 1, .85], pool: [.1, .42, .36] },
-  { mat: 'cwGillV', cap: 'cwCapV', lamp: [.75, .45, 1], pool: [.3, .16, .44] },
-  { mat: 'cwGillA', cap: 'cwCapA', lamp: [1, .66, .28], pool: [.44, .26, .08] },
+  { mat: 'cwGillT', cap: 'cwCapT', lamp: [.35, 1, .85], pool: [.14, .62, .52] },
+  { mat: 'cwGillV', cap: 'cwCapV', lamp: [.75, .45, 1], pool: [.46, .22, .66] },
+  { mat: 'cwGillA', cap: 'cwCapA', lamp: [1, .66, .28], pool: [.66, .38, .1] },
 ];
 
 paintLater(S => {
@@ -36,18 +36,18 @@ paintLater(S => {
     g.fillStyle = tone(base, .45); g.fillRect(0, s * .9, s, s * .1); pen(g, [[0, s * .9], [s, s * .9]], 6, INK, .1); pen(g, [[0, s * .965], [s, s * .965]], 4, tone(base, 1.9), .1);
     for (let i = 0; i < 5; i++) hatch(g, R(0, .8) * s, R(.4, .85) * s, s * R(.2, .35), -1.0, 5, s * .05, s * .01);
   }, { blot: 30 });
-  S('cwCapT', capT('#2c4f5c', '#9ec9c2'), { hatch: .9 });
-  S('cwCapV', capT('#4a2f66', '#c9b2dc'), { hatch: .9 });
-  S('cwCapA', capT('#6a3826', '#e8c79a'), { hatch: .9 });
+  S('cwCapT', capT('#2f8a86', '#c8f0e0'), { hatch: .9, emis: .07 });
+  S('cwCapV', capT('#7a46b0', '#e6d0f4'), { hatch: .9, emis: .07 });
+  S('cwCapA', capT('#c8621c', '#f6dcae'), { hatch: .9, emis: .07 });
   // the gills: fine lines running out to the rim on a lit ground, brighter toward the rim, dark where they meet the stem
   const gill = (base: string) => paint(base, (g, s) => {
     const gr = g.createLinearGradient(0, s, 0, 0); gr.addColorStop(0, tone(base, 1.25)); gr.addColorStop(.7, base); gr.addColorStop(1, tone(base, .45)); g.fillStyle = gr; g.fillRect(0, 0, s, s);
     for (let i = 0; i < 64; i++) { const x = (i + R(0, .4)) / 64 * s; g.globalAlpha = R(.35, .7); pen(g, [[x, s], [x + R(-2, 2), 0]], R(2, 4), tone(base, .5), .3); }
     g.globalAlpha = 1; for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(255,255,240,.6)'; g.beginPath(); g.arc(R(0, s), R(.2, 1) * s, R(1.5, 4), 0, 7); g.fill(); }
   }, { blot: 0 });
-  S('cwGillT', gill('#62f0d2'), { emis: .82, hatch: .15, fog: .0018, side: THREE.DoubleSide });
-  S('cwGillV', gill('#b98cff'), { emis: .82, hatch: .15, fog: .0018, side: THREE.DoubleSide });
-  S('cwGillA', gill('#ffb85a'), { emis: .82, hatch: .15, fog: .0018, side: THREE.DoubleSide });
+  S('cwGillT', gill('#24a08a'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
+  S('cwGillV', gill('#7448b8'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
+  S('cwGillA', gill('#c0741e'), { emis: .38, hatch: .4, fog: .0024, side: THREE.DoubleSide });
   // root bark: dark violet brown, knotted, with pale lichen
   S('cwRoot', paint('#4c3848', (g, s) => {
     for (let i = 0; i < 70; i++) { const y = R(0, s); g.globalAlpha = R(.2, .5); pen(g, [[0, y], [s * .5, y + R(-10, 10)], [s, y + R(-6, 6)]], R(3, 8), R(0, 1) < .5 ? '#2a1e2a' : '#7a6070', .5); }
@@ -72,24 +72,29 @@ paintLater(S => {
 });
 
 // ---------------------------------------------------------------- the parts every mushroom is made of, in unit size, scaled where they stand
-const STEM = [0, 1, 2, 3].map(i => { const b = [.0, .18, .32, .5][i]; return tube([[0, 0, 0], [b * .1, .3, 0], [b * .45, .66, 0], [b, 1, 0]], [2.1, 1.25, 1.02, .96, .92, .98], 12, 1, false, 8); });
+// The stems are made thin (a twentieth of a metre round, a metre tall) and scaled out where they stand, so the tube's rounded ends stay flat
+// when the stem is stretched up.
+const SR = .05, STEM = [0, 1, 2, 3].map(i => { const b = [.0, .18, .32, .5][i] * SR; return tube([[0, 0, 0], [b * .1, .3, 0], [b * .45, .66, 0], [b, 1, 0]], [2.1, 1.25, 1.02, .96, .92, .98].map(r => r * SR), -8, 1, false, 6); });
+const STEM_LO = lathe([[1.6, 0], [1.05, .1], [.95, .5], [.9, 1]], 6);
+const CAP_LO = lathe([[1, -.04], [.9, .25], [.55, .5], [0, .6]], 7), GILL_LO = lathe([[1, -.03], [.4, .08], [.05, .16]], 7);
 const STEM_TIP = [0, .18, .32, .5];
-const CAP = lathe([[1, -.04], [1.04, .05], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 18);
+const CAP = lathe([[1, -.04], [1.04, .05], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 15);
 const CAP_TALL = lathe([[1, -.04], [1.03, .06], [.94, .26], [.74, .52], [.46, .74], [.2, .84], [0, .86]], 16);
-const GILL = lathe([[1.01, -.03], [.8, .02], [.5, .08], [.18, .14], [.05, .16]], 18);
+const GILL = lathe([[1.01, -.03], [.6, .05], [.18, .14], [.05, .16]], 15);
+const CAP_BIG = lathe([[1, -.04], [1.03, .03], [1.02, .1], [.96, .2], [.8, .36], [.56, .49], [.28, .57], [0, .6]], 44), GILL_BIG = lathe([[1.01, -.03], [.8, .02], [.5, .08], [.18, .14], [.05, .16]], 44);
 const SKIRT = lathe([[.6, 0], [1.25, -.32], [1.3, -.38]], 12);
-const ROOT = [0, 1, 2].map(i => tube([[0, .45, 0], [.5, .4 + i * .05, 0], [1.1, .12, .05 * i], [1.7, -.15, 0]], [.5, .32, .18, .06], 7, 1, false, 5));
+const ROOT = [0, 1, 2].map(i => tube([[0, .45, 0], [.5, .4 + i * .05, 0], [1.1, .12, .05 * i], [1.7, -.15, 0]], [.5, .32, .18, .06], -5, 1, false, 4));
 /** One mushroom: a stem `H` tall and `rs` thick, a cap `rc` round on top, in glow colour `c` (0 teal, 1 violet, 2 amber). Built in g's frame at
  *  x, y, z; returns where the gills hang, for a lamp. */
 function shroom(g: THREE.Object3D, x: number, y: number, z: number, H: number, rs: number, rc: number, c: number, D: Dice, o: { tall?: boolean; skirt?: boolean; roots?: number; spots?: number } = {}): P3 {
-  const v = Math.floor(D(0, 4)), ry = D(0, 6.28), tip = STEM_TIP[v] * rs, tx = x + Math.cos(-ry) * tip, tz = z + Math.sin(-ry) * tip, G = GLOW[c];
-  mk(STEM[v], M.cwStem, [x, y, z], [rs, H, rs], [0, ry, 0], g);
+  const lo = H < 3, v = Math.floor(D(0, 4)), ry = D(0, 6.28), tip = lo ? 0 : STEM_TIP[v] * rs, tx = x + Math.cos(-ry) * tip, tz = z + Math.sin(-ry) * tip, G = GLOW[c];
+  if (lo) mk(STEM_LO, M.cwStem, [x, y, z], [rs, H, rs], 0, g); else mk(STEM[v], M.cwStem, [x, y, z], [rs / SR, H, rs / SR], [0, ry, 0], g);
   const lean = D(-.12, .12), hc = o.tall ? rc * .7 : rc * .55, top: P3 = [tx, y + H - hc * .12, tz];
-  mk(o.tall ? CAP_TALL : CAP, M[G.cap], top, [rc, hc / (o.tall ? .86 : .6), rc], [lean, D(0, 6.28), D(-.12, .12)], g);
-  mk(GILL, M[G.mat], [top[0], top[1] - .02, top[2]], [rc * .985, hc, rc * .985], [lean, 0, 0], g);
+  mk(lo ? CAP_LO : o.tall ? CAP_TALL : CAP, M[G.cap], top, [rc, hc / (o.tall ? .86 : .6), rc], [lean, D(0, 6.28), D(-.12, .12)], g);
+  mk(lo ? GILL_LO : GILL, M[G.mat], [top[0], top[1] - .02, top[2]], [rc * .985, hc, rc * .985], [lean, 0, 0], g);
   if (o.skirt) mk(SKIRT, M.cwStem, [x + (tx - x) * .7, y + H * .72, z + (tz - z) * .7], [rs, rs, rs], 0, g);
   for (let i = 0, n = o.roots === undefined ? 4 : o.roots; i < n; i++) { const a = i / n * 6.28 + D(-.4, .4), s = rs * D(1.4, 2.2); mk(ROOT[i % 3], M.cwRoot, [x, y, z], [s, s * D(.7, 1.1), s], [0, a, 0], g); }
-  for (let i = 0, n = o.spots === undefined ? Math.round(rc * .8) : o.spots; i < n; i++) { const a = D(0, 6.28), d = D(.25, .8) * rc; mk(nub(1, .45, 1), M.cwStem, [top[0] + Math.cos(a) * d, top[1] + hc * (1 - d / rc) * .95 + .05, top[2] + Math.sin(a) * d], [rc * D(.07, .13), rc * .05, rc * D(.07, .13)], [0, D(0, 3), 0], g); }
+  for (let i = 0, n = o.spots === undefined ? Math.min(4, Math.round(rc * .5)) : o.spots; i < n; i++) { const a = D(0, 6.28), d = D(.25, .8) * rc; mk(nub(1, .45, 1, undefined, '', 5, 4), M.cwStem, [top[0] + Math.cos(a) * d, top[1] + hc * (1 - d / rc) * .95 + .05, top[2] + Math.sin(a) * d], [rc * D(.07, .13), rc * .05, rc * D(.07, .13)], [0, D(0, 3), 0], g); }
   return [top[0], top[1] - hc * .2, top[2]];
 }
 /** A little clump of glowing mushrooms, knee to waist high: what grows round the spore pools and along the paths. */
@@ -100,8 +105,8 @@ function clump(g: THREE.Object3D, D: Dice, n: number, c: number, sc = 1) {
 function pool(g: THREE.Object3D, D: Dice, r: number, c: number) {
   mk(blob(r * 2, .12, r * 1.6), c === 1 ? M.cwSporeV : M.cwSpore, [0, .02, 0], 0, [0, D(0, 3), 0], g);
   for (let i = 0; i < 3; i++) mk(blob(r * D(.5, .9), .1, r * D(.4, .7)), c === 1 ? M.cwSporeV : M.cwSpore, [D(-r, r), .03, D(-r, r) * .8], 0, [0, D(0, 3), 0], g);
-  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28 + D(-.2, .2); mk(boulder(() => D()), M.cwMoss, [Math.cos(a) * r * 1.05, .05, Math.sin(a) * r * .85], [D(.4, .9), D(.2, .4), D(.4, .9)], [0, D(0, 3), 0], g); }
-  for (let i = 0; i < 4; i++) { const a = D(0, 6.28), cg = new THREE.Group(); cg.position.set(Math.cos(a) * r * 1.2, 0, Math.sin(a) * r); g.add(cg); clump(cg, D, 3 + Math.floor(D(0, 4)), c); }
+  for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + D(-.2, .2); mk(boulder(() => D()), M.cwMoss, [Math.cos(a) * r * 1.05, .05, Math.sin(a) * r * .85], [D(.4, .9), D(.2, .4), D(.4, .9)], [0, D(0, 3), 0], g); }
+  for (let i = 0; i < 3; i++) { const a = D(0, 6.28), cg = new THREE.Group(); cg.position.set(Math.cos(a) * r * 1.2, 0, Math.sin(a) * r); g.add(cg); clump(cg, D, 2 + Math.floor(D(0, 3)), c); }
 }
 /** A root arch over a path: two great roots grown up out of the ground either side and knotted together overhead, moss and glowing pods hanging. */
 function rootArch(g: THREE.Object3D, D: Dice, span: number, c: number, k: Kit) {
@@ -134,7 +139,7 @@ function fallen(g: THREE.Object3D, D: Dice, y: number) {
   mk(blob(7, 7, 3), M.cwRoot, [0, 0, -1], 0, 0, rp);
   // the cap, stood on its rim beside the road with the gills toward it
   const cp = new THREE.Group(); cp.position.set(.6, y - 2, 21); cp.rotation.set(1.25, D(-.1, .1), D(-.08, .08)); g.add(cp);
-  const rc = 16; mk(CAP, M.cwCapA, [0, 0, 0], [rc, rc * .55, rc], 0, cp); mk(GILL, M.cwGillA, [0, -.05, 0], [rc * .985, rc * .55, rc * .985], 0, cp);
+  const rc = 16; mk(CAP_BIG, M.cwCapA, [0, 0, 0], [rc, rc * .55, rc], 0, cp); mk(GILL_BIG, M.cwGillA, [0, -.05, 0], [rc * .985, rc * .55, rc * .985], 0, cp);
   for (let i = 0; i < 18; i++) { const a = D(0, 6.28), d = D(.25, .85) * rc; mk(nub(1, .45, 1), M.cwStem, [Math.cos(a) * d, rc * .55 * (1 - d / rc) * .95 + .1, Math.sin(a) * d], [D(1, 2), .8, D(1, 2)], [0, D(0, 3), 0], cp); }
   mk(lathe([[2.9, -6], [2.7, -2], [3, 0], [0, .5]], 12), M.cwStem, [0, 0, 0], 0, 0, cp);   // the broken stump of stem still in the cap
   // shelf fungi up the stem's sides, and glowing strands hanging off it over the road
@@ -176,7 +181,7 @@ defineArt('capwood', {
     // a boulder keeps its place: the same stone, mossy, sometimes with a few small mushrooms growing on it
     rock: (g, a, D) => { mk(boulder(() => D()), M.cwMoss, [a.x, a.sc * .25, a.z], [a.sc * 1.15, a.sc * D(.6, 1), a.sc * D(.8, 1.3)], [0, D(0, 3), 0], g); if (a.sc > .9 && a.i % 3 === 0) { const cg = new THREE.Group(); cg.position.set(a.x + a.sc * .5, a.sc * .4, a.z); g.add(cg); clump(cg, D, 3, a.i % 3, .7); } },
     // a crystal growth is a stand of glowing mushrooms instead
-    crystal: (g, a, D) => { const cg = new THREE.Group(); cg.position.set(a.x, 0, a.z); g.add(cg); clump(cg, D, 5 + (a.n || 3), Math.floor(D(0, 3)), 1.6); },
+    crystal: (g, a, D) => { const cg = new THREE.Group(); cg.position.set(a.x, 0, a.z); g.add(cg); clump(cg, D, 4 + Math.min(3, a.n || 3), Math.floor(D(0, 3)), 1.6); },
     // the arch's legs: pillars of root grown up round the fallen stem
     archLeg: (g, a, D) => { const z = a.side * 8.5;
       mk(tube([[0, -.5, z + a.side * 1.5], [.3, 4, z + a.side * .4], [-.2, 8.5, z], [0, 11.5, z * .9]], [2.9, 2.4, 2.2, 2.6], 12, 1, false, 10), M.cwRoot, 0, 0, 0, g);
@@ -202,11 +207,11 @@ defineArt('capwood', {
     // the walls of trunks between the lanes: a pale trunk every three metres or so along the ground nobody walks on, caps at every height
     // making a roof over it, the roots of each tangled into the next
     const walls = TER.bars.filter(b => b.kind === 'wood'); let wi = 0;
-    for (const B of walls) { const len = Math.hypot(B.bx - B.ax, B.bz - B.az), n = Math.max(2, Math.round(len / 3.1)), ux = (B.bx - B.ax) / len, uz = (B.bz - B.az) / len;
+    for (const B of walls) { const len = Math.hypot(B.bx - B.ax, B.bz - B.az), n = Math.max(2, Math.round(len / 3.6)), ux = (B.bx - B.ax) / len, uz = (B.bz - B.az) / len;
       k.put(B.ax, B.az, 0, 0, g => { let px = 0, pz = 0;
         for (let i = 0; i <= n; i++) { const t = i / n, j = D(-1, 1) * B.r * .3, x = (B.bx - B.ax) * t - uz * j, z = (B.bz - B.az) * t + ux * j, big = (wi++ % 5) === 0, H = big ? D(18, 28) : D(8, 17), rs = big ? D(1.5, 1.9) : D(.9, 1.4), c = Math.floor(D(0, 3));
-          const top = shroom(g, x, -.2, z, H, rs, big ? D(6, 8.5) : D(3.2, 5.6), c, D, { skirt: big && D() < .6, roots: 3, tall: D() < .2 }); if (big && wi % 3 === 0) k.lamp(g, top, 15, GLOW[c].lamp, .8);
-          if (i) { mk(tube([[px, .5, pz], [(px + x) / 2 + D(-.6, .6), D(.9, 1.8), (pz + z) / 2 + D(-.6, .6)], [x, .4, z]], [.7, .9, .7], 8, 1, false, 6), M.cwRoot, 0, 0, 0, g); if (D() < .5) mk(boulder(() => D()), M.cwMoss, [(px + x) / 2 + D(-1, 1), .2, (pz + z) / 2 + D(-1, 1)], [D(1.4, 2.4), D(.8, 1.4), D(1.4, 2.4)], [0, D(0, 3), 0], g); }
+          const top = shroom(g, x, -.2, z, H, rs, big ? D(4.6, 6.2) : D(2.6, 4.2), c, D, { skirt: big && D() < .6, roots: big ? 3 : 2, spots: big ? 3 : 1, tall: D() < .2 }); if (big && wi % 3 === 0) k.lamp(g, top, 15, GLOW[c].lamp, .8);
+          if (i) { mk(tube([[px, .5, pz], [(px + x) / 2 + D(-.6, .6), D(.9, 1.8), (pz + z) / 2 + D(-.6, .6)], [x, .4, z]], [.7, .9, .7], 8, 1, false, 6), M.cwRoot, 0, 0, 0, g); if (D() < .25) mk(boulder(() => D()), M.cwMoss, [(px + x) / 2 + D(-1, 1), .2, (pz + z) / 2 + D(-1, 1)], [D(1.4, 2.4), D(.8, 1.4), D(1.4, 2.4)], [0, D(0, 3), 0], g); }
           if (D() < .3) { const cg = new THREE.Group(); const sd = D() < .5 ? -1 : 1; cg.position.set(x - uz * sd * B.r * .9, 0, z + ux * sd * B.r * .9); g.add(cg); clump(cg, D, 3, c, .9); }
           px = x; pz = z; } }); }
     // root arches over the paths: over the road every so often, and over the north lane
@@ -228,9 +233,9 @@ defineArt('capwood', {
     { let n = 0; for (let i = 0; i < 400 && n < Math.round(30 * K); i++) { const x = D(-170, 170) * K + (MAP.mid || [0, 0])[0], z = D(-140, 140) * K + (MAP.mid || [0, 0])[1], r = D(2.6, 4); if (!k.open(x, z, r + 1.5)) continue; n++;
         k.put(x, z, 0, r, g => { const c = Math.floor(D(0, 3)), H = D(11, 22); const top = shroom(g, 0, 0, 0, H, D(.9, 1.4), D(4, 7.5), c, D, { skirt: D() < .4, roots: 4 }); if (n % 4 === 0) k.lamp(g, top, 14, GLOW[c].lamp, .75); }); } }
     // little clumps along the roads and round the yards and fields
-    k.around('road', Math.round(16 * K), 1.6, (g, i) => clump(g, D, 4 + (i % 3), i % 3));
-    k.around('site', Math.round(10 * K), 1.6, (g, i) => clump(g, D, 5, (i + 1) % 3, 1.2));
-    k.around('yard', Math.round(10 * K), 1.4, (g, i) => clump(g, D, 4, (i + 2) % 3));
+    k.around('road', Math.round(12 * K), 1.6, (g, i) => clump(g, D, 3 + (i % 2), i % 3));
+    k.around('site', Math.round(8 * K), 1.6, (g, i) => clump(g, D, 4, (i + 1) % 3, 1.2));
+    k.around('yard', Math.round(6 * K), 1.4, (g, i) => clump(g, D, 3, (i + 2) % 3));
     // the Gloam's lantern pods and wayboards by the yards and along the road
     { let n = 0; for (let s = 12; s < L - 8 && n < 6; s += D(22, 34)) { const sd = n % 2 ? 1 : -1, [x, z] = roadPt(s, sd * 6.8), [tx, tz] = roadPt(s, 0); if (!k.open(x, z, 1, { road: true })) continue; n++;
         k.put(x, z, face(x, z, tx, tz), 1, g => lantern(g, k, D, n === 1 ? M.cwBoard1 : n === 3 ? M.cwBoard2 : n === 5 ? M.cwBoard3 : undefined)); } }

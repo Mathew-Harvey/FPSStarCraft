@@ -47,7 +47,7 @@ try {
       const fl = M.flank, a = fl[Math.max(0, Math.floor(fl.length / 2) - 1)], b = fl[Math.min(fl.length - 1, Math.floor(fl.length / 2))];
       let br = null; const by = {}; for (const B of T.bars) (by[B.line] = by[B.line] || []).push(B);
       const mid = [R.x + dx * L / 2, R.z + dz * L / 2];
-      for (const k in by) { const bs = by[k]; for (let j = 0; j + 1 < bs.length; j++) { const B = bs[j], N = bs[j + 1]; if (N.i - B.i < 2) continue; const gl = Math.hypot(N.ax - B.bx, N.az - B.bz); if (gl > 22) continue; const x = (B.bx + N.ax) / 2, z = (B.bz + N.az) / 2, d = Math.hypot(x - mid[0], z - mid[1]); if (!br || d < br.d) br = { x, z, d, ux: (N.ax - B.bx) / gl, uz: (N.az - B.bz) / gl }; } }
+      for (const k in by) { const bs = by[k]; for (let j = 0; j + 1 < bs.length; j++) { const B = bs[j], N = bs[j + 1]; if (N.i - B.i < 2) continue; const gl = Math.hypot(N.ax - B.bx, N.az - B.bz); if (gl > 24) continue; const x = (B.bx + N.ax) / 2, z = (B.bz + N.az) / 2, d = Math.hypot(x - mid[0], z - mid[1]); if (!br || d < br.d) br = { x, z, d, ux: (N.ax - B.bx) / gl, uz: (N.az - B.bz) / gl }; } }
       return { lane: [a, b], br }; }, m) : null;
     const views = {
       road: { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },

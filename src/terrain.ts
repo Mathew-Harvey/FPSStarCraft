@@ -381,7 +381,7 @@ function laneGround(T: Terrain, segs: number[][], keep: number[][]) {
     for (const [t, side] of sh.ramps) { const nx = -uz * side, nz = ux * side; ramp(R, ax + (bx - ax) * t + nx * R.r, az + (bz - az) * t + nz * R.r, nx, nz, 10, 5.2); }
     if (shelfOK(R)) { T.ridges.push(R, twin(R)); break; } }
   const free = (ax: number, az: number, bx: number, bz: number) => {
-    for (const s of segs) if (segSeg(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < r + (S.kind === 'lava' ? 1.6 : 5)) return false;
+    for (const s of segs) if (segSeg(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < r + (S.kind === 'lava' ? 4 : 5)) return false;
     for (const s of sites) if (segD(s[0], s[1], ax, az, bx, bz) < r + (S.kind === 'lava' ? 12 : 20)) return false;
     for (const [x, z] of [[0, 0], [hx, hz]]) if (segD(x, z, ax, az, bx, bz) < r + 44) return false;
     for (const R of T.ridges) { if (segSeg(ax, az, bx, bz, R.ax, R.az, R.bx, R.bz) < R.r + r + 2.5) return false; for (const m of R.ramps) if (segSeg(ax, az, bx, bz, m.tx, m.tz, m.fx + m.ux * 4, m.fz + m.uz * 4) < m.w / 2 + r + 3) return false; }

@@ -21,7 +21,13 @@ try {
   check(menu.acts === 5 && menu.jobs === 15 && menu.open === 1, `the menu lists four acts and side jobs, and Act 1's fifteen jobs with one open (${JSON.stringify(menu)})`);
   // Clock in on job 1: the arrival scene plays first
   await p.evaluate(() => document.getElementById('startJob').click());
-  check(await until(() => !document.getElementById('cut').hidden && __ore.game.phase === 'cut'), 'the opening cut scene plays before job 1');
+  // the first job on a map whose intro has not been seen opens on that map's wide shot (src/introgate.ts, the intro's last shot), which
+  // ends by itself after a few seconds; then the job's own scenes play, and the map counts as seen
+  check(await until(() => __ore.picker.fly.on && __ore.picker.fly.state().mode === 'map' && document.getElementById('menu').hidden), 'job 1 opens on its map\'s wide shot');
+  check(await until(() => !__ore.picker.fly.on && !document.getElementById('cut').hidden && __ore.game.phase === 'cut', undefined, 90000), 'the wide shot ends by itself and the opening cut scene follows');
+  check(await p.evaluate(() => (__ore.picker.fly.gate.seen & 1) === 1 && (JSON.parse(localStorage.getItem('ore-else') || '{}').iv & 1) === 1), 'the map counts as seen, and the save keeps it');
+  // the rest of this test is about the jobs themselves: every map counts as seen from here on
+  await p.evaluate(() => { __ore.picker.fly.gate.seen = 1023; });
   const cap = await p.evaluate(() => document.querySelector('#cut .ccap').textContent);
   check(/Claim 4471-T/.test(cap), 'the first panel has its caption');
   await p.evaluate(() => document.getElementById('cut').click());

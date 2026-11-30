@@ -5,7 +5,7 @@
 // The cards come from MAPS, so a map added later gets a card with nothing changed here. Each card shows assets/menu/map-<base>.webp
 // when there is one (the build puts it in the CSS as --map<base>), and otherwise a picture of the map taken from the game itself.
 import { MAPS, MAP, SIDE, FACTION, SIZES, baseOf, sizeOf, compass, homeXZ } from './data';
-import { fly, strokesOf, drawStrokes } from './flyover';
+import { fly, strokesOf, drawStrokes, hookWideShot } from './flyover';
 import { THEMES } from './theme';
 import type { Game } from './game';
 
@@ -156,6 +156,8 @@ export function initPicker(H: PickerHost) {
     for (const { i } of todo) { H.pickMap(i); const u = snap(H, i); if (u) pics.set(i, u); }
     H.pickMap(cur); H.fresh(); for (const { i } of todo) paint(i); return todo.length;
   };
+  // The story's wide shot: the job's own world, built as the job would build it, from the side the player plays there.
+  hookWideShot(base => { fly.stop(); H.fresh(); const g = H.game(); if ((MAP.base ?? -1) !== base) return null; const P = g.myTeam; return { g, P, E: P === SIDE.home ? SIDE.out : SIDE.home }; }, () => H.fresh());
   build(); setInterval(mark, 600);
   // Pictures are taken by themselves a little after the Skirmish screen first shows, when nothing is being played (and never under a
   // test driver, whose pages are timed; the picture tool asks for them itself).

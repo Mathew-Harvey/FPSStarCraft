@@ -337,6 +337,57 @@ export function loop(name: string, lp = 16000): Loop | null {
 }
 /** The wind bed's level (1 is a normal breeze), set from the weather each frame. */
 export function setWind(x: number) { if (ctx && windG) windG.gain.setTargetAtTime(.035 * Math.max(.2, Math.min(3, x)) * (level ? 1 : 0), ctx.currentTime, .8); }
+// ---------------------------------------------------------------- place beds
+// Each theme (theme.ts) names a bed: the sound of the place under the match. They are made here from noise and tones, like the music, because
+// no fitting free recording could be fetched. Steady layers fade in and out with the place and the weather; the rest are single events
+// (a tin sheet rattling, a pump knocking far off, salt cracking, thunder after a flash), timed by plain arithmetic on the audio clock.
+type Bed = { g: GainNode; set: (k: number) => void };
+const beds: Record<string, Bed> = {}; let bedId = '', bedNext: Record<string, number> = {}, lastFlash = -1;
+function noiseBed(type: BiquadFilterType, f: number, q: number, lfoHz = 0, lfoDepth = 0, type2?: BiquadFilterType, f2 = 0): Bed | null {
+  if (!ctx || !master || !noiseBuf) return null; const s = ctx.createBufferSource(), a = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; s.loop = true; a.type = type; a.frequency.value = f; a.Q.value = q; g.gain.value = .0001;
+  let tail: AudioNode = a; s.connect(a); if (type2) { const b = ctx.createBiquadFilter(); b.type = type2; b.frequency.value = f2; b.Q.value = .5; a.connect(b); tail = b; }
+  if (lfoHz) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = lfoHz; lg.gain.value = lfoDepth; l.connect(lg); lg.connect(a.frequency); l.start(); }
+  tail.connect(g); g.connect(master); s.start(0, Math.random() * 1.5); const c = ctx; return { g, set: k => g.gain.setTargetAtTime(Math.max(.0001, k), c.currentTime, .8) };
+}
+function toneBed(fs: number[], peak: number): Bed | null {
+  if (!ctx || !master) return null; const g = ctx.createGain(), f = ctx.createBiquadFilter(); g.gain.value = .0001; f.type = 'lowpass'; f.frequency.value = 2600; f.connect(g); g.connect(master);
+  fs.forEach((hz, i) => { const o = ctx!.createOscillator(), og = ctx!.createGain(), l = ctx!.createOscillator(), lg = ctx!.createGain(); o.type = 'sine'; o.frequency.value = hz; og.gain.value = 1 / (i + 1.5); l.frequency.value = .07 + i * .031; lg.gain.value = .45 / (i + 1.5); l.connect(lg); lg.connect(og.gain); o.connect(og); og.connect(f); o.start(); l.start(); });
+  const c = ctx; return { g, set: k => g.gain.setTargetAtTime(Math.max(.0001, k * peak), c.currentTime, 1.2) };
+}
+/** Thunder: a crack close to the flash, then a long low roll that comes and goes. `far` 0 is overhead, 1 a long way off. */
+function thunder(far: number, at: number) {
+  if (!ctx || !master || !noiseBuf) return; const t = ctx.currentTime + at, v = level * (1 - far * .6);
+  if (far < .5) swell(.5, 3200, 900, .16 * v, at, .5, .02);
+  for (let i = 0; i < 4; i++) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), st = t + .1 + i * (.45 + Math.random() * .5), d = 1.6 + Math.random() * 1.8;
+    s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = 160 + Math.random() * 120 - far * 60; f.Q.value = .7; g.gain.setValueAtTime(.0001, st); g.gain.exponentialRampToValueAtTime(Math.max(.0002, (.5 - i * .08) * v), st + .18); g.gain.exponentialRampToValueAtTime(.0001, st + d);
+    s.connect(f); f.connect(g); g.connect(master); s.start(st, Math.random(), d + .2); }
+}
+/** The place's bed, every frame: which one (a theme's `bed`), how windy and how wet it is, how dark, and the number of the last lightning flash. */
+export function placeTick(id: string, k: { wind: number; rain: number; dark: number; flash: number }) {
+  if (!ctx || !master || !level || ctx.state !== 'running') return; const now = ctx.currentTime, on = (n: string) => id === n ? 1 : 0;
+  if (id !== bedId) { bedId = id; bedNext = {}; }
+  const mk = (n: string, f: () => Bed | null) => beds[n] || (beds[n] = f()!);
+  // steady layers
+  const rain = mk('rain', () => noiseBed('highpass', 1300, .4, .11, 300, 'lowpass', 7200)), drum = mk('drum', () => noiseBed('lowpass', 520, .6, .07, 120)), water = mk('water', () => noiseBed('bandpass', 380, 1.1, .19, 140));
+  const glass = mk('glass', () => toneBed([523.25, 783.99, 1046.5, 1318.5, 1567.98], .018)), gust = mk('gust', () => noiseBed('bandpass', 900, 1.4, .05, 500));
+  rain?.set(.06 * Math.min(1.2, k.rain)); drum?.set(.045 * Math.min(1.2, k.rain)); water?.set(.03 * on('storm') * (.6 + .4 * Math.min(1, k.rain)));
+  glass?.set(on('glass') * (.7 + .3 * k.dark)); gust?.set((on('canyon') * .02 + on('glass') * .012) * Math.min(2.5, k.wind));
+  // events: each kind keeps its own next time
+  const due = (n: string, gap: number, jit: number) => { if (bedNext[n] === undefined) bedNext[n] = now + gap * Math.random(); if (now < bedNext[n]) return false; bedNext[n] = now + gap + Math.random() * jit; return true; };
+  if (on('canyon')) {
+    // loose tin: a sheet lifting in the wind and slapping back, two or three quick knocks
+    if (due('tin', 5, 9 / Math.max(.5, k.wind))) { const n = 2 + Math.floor(Math.random() * 3), pan = Math.random() * 1.6 - .8; for (let i = 0; i < n; i++) withPan(pan, () => { S('metal', .05 * (1 - i * .2), { lp: 4200, rate: 1.3 + Math.random() * .3, at: i * (.07 + Math.random() * .08), jit: .1 }); swell(.09, 3600, 2400, .02, i * .09, 4, .05); }); }
+    // the pump far off: a slow double knock through a lot of air
+    if (due('pump', 2.6, .15)) withPan(.35, () => { S('knock_deep', .05, { lp: 520, rate: .7 }); sub(70, 40, .3, .04); S('knock', .025, { lp: 700, rate: .6, at: .55 }); });
+  }
+  if (on('storm')) { if (k.flash !== lastFlash && k.flash >= 0) { lastFlash = k.flash; const far = Math.random(); thunder(far, .35 + far * 2.6); } if (due('drip', 1.4, 2.2)) withPan(Math.random() * 1.4 - .7, () => S('splash', .03, { lp: 3000, rate: 1.4 + Math.random() * .4, jit: .1 })); }
+  if (on('glass')) {
+    // salt cracking in the heat (or the cold): a run of tiny dry ticks
+    if (due('crack', 6, 10)) { const n = 3 + Math.floor(Math.random() * 5), pan = Math.random() * 1.6 - .8; for (let i = 0; i < n; i++) withPan(pan, () => swell(.03, 5200 + Math.random() * 2000, 3000, .028 * (1 - i / n), i * (.03 + Math.random() * .06), 3, .05)); }
+    // a pillar answering the wind: one high glass note that hangs
+    if (due('sing', 9, 12)) { const f = [1046.5, 1174.66, 1396.91, 1567.98][Math.floor(Math.random() * 4)]; withPan(Math.random() * 1.2 - .6, () => { pure(f, f, 4.5, .022); pure(f * 2.01, f * 2.01, 3, .008, .05); }); }
+  }
+}
 /** The building blocks, for the sound sets in other files (sound-abilities.ts). */
 export const kit = { S, sub, pure, swell, bell, chime, far, withPan, ready: () => ready, has: (n: string) => !!bank[n] };
 

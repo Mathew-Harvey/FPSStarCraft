@@ -179,9 +179,9 @@ export const vfov = (h: number) => 2 * Math.atan(Math.tan(h * Math.PI / 360) * 9
 /** Limits of the Options slider (degrees across). */
 export const FOV = { min: 70, max: 120, def: 100 };
 // ---- slim HUD (stage 7): the view model's own field of view
-/** The view model's own field of view (degrees across a 16:9 screen) for each Options size: small, normal, large. A wider one draws the gun
- *  smaller. `off` moves the gun right and down (metres in front of the eye, shrinking to nothing as the gun comes up to aim). */
-export const VMFOV = { size: [112, 104, 94], off: [[.018, -.03], [.008, -.012], [0, 0]] as [number, number][] };
+/** The view model's own field of view (degrees across a 16:9 screen) for each Options size: small, normal, large (large is the size the gun
+ *  was always drawn at, with the default field of view of 100). A wider one draws the gun smaller. `off` moves the gun right and down (metres in front of the eye, shrinking to nothing as the gun comes up to aim). */
+export const VMFOV = { size: [118, 108, 100], off: [[.02, -.03], [.008, -.014], [0, 0]] as [number, number][] };
 /** Stretches the box the view models hang in (g.vmBox) across and up by the ratio of the camera's field of view to the view model's own, so
  *  the gun is drawn as a camera with the view model's field of view would draw it: a wide field of view no longer pulls it long and thin.
  *  Sprinting, a hop, aiming and recoil widen or narrow the view model's field of view by as much as they do the camera's. For show only: it runs

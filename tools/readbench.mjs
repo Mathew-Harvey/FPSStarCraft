@@ -7,6 +7,8 @@
 //   dE      CIE76 colour distance between their mean colours
 //   noise   the standard deviation of a Laplacian of L* inside the body (eroded 2 px, so its own outline is left out) and inside the ring
 //   shape   perimeter squared over area of the body's mask (lower is a simpler shape), and the head's height in pixels (the head group)
+//   edge    along the body's outline: at each boundary pixel of the mask, the mean L* of the 3 px just inside (along the outline's inward
+//           normal) against the 3 px just outside; edgeMed is the median |dL*| over the outline, weakEdge the share of it under 12
 // It writes frames.csv (one row a frame) and summary.md (worst first) to the folder given, plus a picture of each frame to <out>/frames/.
 // Bodies are held by wrapping g.update (never __ore.hold, which leaves frames black). One browser at a time.
 //
@@ -29,7 +31,7 @@ const ONLY = opt.kinds ? opt.kinds.split(',') : null, SHOTS = opt.shots !== '0',
 const LIGHT = { day: [14, 'clear'], dusk: [18.8, 'clear'], storm: [14, 'dust'] };
 const FAC = { i: 0, v: 1, g: 2 };
 mkdirSync(join(OUT, 'frames'), { recursive: true });
-const CSV = join(OUT, 'frames.csv'), COLS = ['side', 'kind', 'air', 'ground', 'light', 'dist', 'lv', 'px', 'area', 'bodyL', 'ringL', 'dL', 'dE', 'bodyNoise', 'ringNoise', 'shape', 'headPx', 'ringN', 'skyL', 'dLsky', 'frameL'];
+const CSV = join(OUT, 'frames.csv'), COLS = ['side', 'kind', 'air', 'ground', 'light', 'dist', 'lv', 'px', 'area', 'bodyL', 'ringL', 'dL', 'dE', 'bodyNoise', 'ringNoise', 'shape', 'headPx', 'ringN', 'skyL', 'dLsky', 'frameL', 'edgeMed', 'weakEdge', 'edgeN'];
 if (!existsSync(CSV)) writeFileSync(CSV, COLS.join(',') + '\n');
 const done = new Set(readFileSync(CSV, 'utf8').trim().split('\n').slice(1).map(l => l.split(',').slice(1, 6).filter((_, i) => i !== 1).join('|')));
 const key = (k, gr, li, d) => [k, gr, li, d].join('|');
@@ -159,6 +161,17 @@ function shoot(d, hour, wx, keep, masks) {
   const sd = (a) => { if (a.length < 6) return -1; let m = 0; for (const v of a) m += v; m /= a.length; let s = 0; for (const v of a) s += (v - m) ** 2; return Math.sqrt(s / a.length); };
   sL /= area; sA /= area; sB /= area;
   Object.assign(out, { bodyL: +sL.toFixed(1), shape: +(per * per / area).toFixed(1), bodyNoise: +sd(bLap).toFixed(2), ringN: rn });
+  // the edge: what the eye uses to find a shape is the step in lightness across its outline, not the mean of the whole body
+  { const es = [];
+    for (let y = Math.max(4, y0); y <= Math.min(h - 5, y1); y++) for (let x = Math.max(4, x0); x <= Math.min(w - 5, x1); x++) { const i = y * w + x; if (!isB(i) || (isB(i - 1) && isB(i + 1) && isB(i - w) && isB(i + w))) continue;
+      // the outward normal: away from the body pixels in the 5x5 round this one
+      let nx = 0, ny = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (isB(i + dy * w + dx)) { nx -= dx; ny -= dy; }
+      const nl = Math.hypot(nx, ny); if (nl < 1e-3) continue; nx /= nl; ny /= nl;
+      let si = 0, ni = 0, so = 0, no = 0;
+      for (let k = 1; k <= 3; k++) { const xi = Math.round(x - nx * (k - 1)), yi = Math.round(y - ny * (k - 1)), xo = Math.round(x + nx * k), yo = Math.round(y + ny * k);
+        const a = yi * w + xi, b = yo * w + xo; if (isB(a)) { si += Lb[a]; ni++; } if (!isB(b)) { so += Lb[b]; no++; } }
+      if (ni && no) es.push(Math.abs(si / ni - so / no)); }
+    if (es.length >= 8) { es.sort((a, b) => a - b); Object.assign(out, { edgeMed: +es[es.length >> 1].toFixed(1), weakEdge: +(es.filter(v => v < 12).length / es.length).toFixed(3), edgeN: es.length }); } }
   tm.push(performance.now()); out.tm = tm.slice(1).map((t, i) => Math.round(t - tm[i]));
   if (rn > 20) { rL /= rn; rA /= rn; rB /= rn; Object.assign(out, { ringL: +rL.toFixed(1), dL: +Math.abs(sL - rL).toFixed(1), dE: +Math.hypot(sL - rL, sA - rA, sB - rB).toFixed(1), ringNoise: +sd(rLap).toFixed(2) }); }
   if (kn > 20) { kL /= kn; Object.assign(out, { skyL: +kL.toFixed(1), dLsky: +Math.abs(sL - kL).toFixed(1) }); }
@@ -223,7 +236,7 @@ async function session(map, grounds, kindsOf, foeF) {
           if (r.mpic) writeFileSync(join(OUT, 'frames', `${k}-${gr}-${li}-${d}.mask.png`), Buffer.from(r.mpic.split(',')[1], 'base64')); delete r.mpic;
           const side = await p.evaluate((k) => __ore.reg.UNIT[k].team, k); const row = { side: 'ivg'[side], kind: k, air: air ? 1 : 0, ground: gr, light: li, dist: d, ...r }; delete row.pic;
           appendFileSync(CSV, COLS.map(c => row[c] ?? '').join(',') + '\n'); done.add(key(k, gr, li, d)); taken++;
-          console.log(k, gr, li, d, 'px', r.px, 'dL', r.dL, 'noise', r.bodyNoise, '/', r.ringNoise, 'frameL', r.frameL, 'ms', (r.tm || []).join('/'));
+          console.log(k, gr, li, d, 'px', r.px, 'dL', r.dL, 'edge', r.edgeMed, r.weakEdge, 'noise', r.bodyNoise, '/', r.ringNoise, 'frameL', r.frameL, 'ms', (r.tm || []).join('/'));
         }
       }
     }

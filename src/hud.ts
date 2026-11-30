@@ -8,10 +8,14 @@ import type { Game } from './game';
 import { UNIT, BLD, FACTION, SIDE, fac, foeOf, atHome, homeXZ, Kind, Unit, Building, MAP, MAPS, OUTPOST, VHOME, ROAD, NORTH_PATH, roadPt, isWorker, OVERTIME } from './data';
 import { keyName, abilityWords } from './card';
 import { emblem } from './emblems';
-import { abilitiesOf, whyNot } from './core/ability';
+import { abilitiesOf, abilityOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
 import { cone, conePx } from './gunplay';
 import { KINDS, shownKey } from './sides/table';
+import { KIT } from './kit';
+import { fixedKeys } from './keys';
+import { kitRow, rowHtml, radialHtml } from './kitshow';
+import { meterOf, pidOf, radialNow, radialOf, kitState } from './kitplay';
 import { sideLine } from './sides/drive';
 import { sideCross } from './sides/show';
 import { viewKind, heldItem } from './loot/play';
@@ -40,6 +44,10 @@ export const SLIM = { open: 6, name: 3, hintMins: 3, hintMatches: 3, newHint: 8,
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 export class Hud {
+  /** The kit row's wipe for a slot the body's drive code runs: the longest wait seen since it was last ready stands for the whole. */
+  private kitFull: Record<string, number> = {};
+  private codeWait(g: Game, code: string): [number, number] { const w = Math.max(0, code === 'AltLeft' ? g.hopCd : code === 'KeyT' || code === 'KeyR' ? g.vCd : code === 'KeyC' ? g.nadeCd : 0), f = this.kitFull;
+    if (w <= 0) f[code] = 0; else if (w > (f[code] || 0)) f[code] = w; return [w, f[code] || 0]; }
   W = 1600; H = 900; scale = 1; /** The crosshair's gap from the middle, in HUD pixels, as last drawn. */ private crossG = 5;
   portraits: Record<string, string> = {};
   /** The map's small pictures: a kind of body, or 'b:' and a kind of building, seen from above (drawn by mapIcons in main.ts). `half` on each is half the width of ground the picture covers, in metres. */
@@ -185,7 +193,12 @@ export class Hud {
     const used = g.supplyUsed(side), cap = Math.min(200, g.supplyCap(side)); this.set('sup', `${used}/${cap}`); this.cls('resSup', used >= cap ? 'low' : '');
     this.set('flux', String(Math.floor(g.flux(side))));
     // The driven body's abilities: key, name, and what stops it now (energy or the wait).
-    { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0);
+    // Stage 9a: every body has the kit row instead (src/kitshow.ts): one icon per slot with its key, the wait as a wipe, the charged move's ring last.
+    if (KIT[me.kind]) { const on = !cv && !tab; this.vis('abil', on); this.cls('abil', 'abil kit');
+      if (on) { const m = meterOf(g, pidOf(g, me)), ks = kitState(g), cells = kitRow(me.kind, k => [me.abCd?.[k] ?? 0, abilityOf(me.kind, k)?.cd ?? 0], k => { const w = whyNot(g, me, k, { x: me.pos.x, z: me.pos.z }); return w === 'energy' || w === 'busy' || w === 'cannot act' ? abilityWords(w, abilityOf(me.kind, k)!, me) : w === 'cooldown' || w === 'refused' || w === 'range' || w === 'aim' || w === 'target' ? '' : w; }, g.kitOff ? 0 : m, c => this.codeWait(g, c));
+        this.set('abil', rowHtml(me.kind, g.kitOff ? cells.filter(c => c.slot !== 'q') : cells, ks.full && Math.floor(g.time * 2) % 2 === 0), true); }
+      const rad = radialNow(g); this.vis('kitRad', on && rad.open); if (on && rad.open) this.set('kitRad', radialHtml(radialOf(me.kind), rad.pick), true); }
+    else { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0); this.vis('kitRad', false); this.cls('abil', 'abil');
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
         return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
@@ -202,7 +215,7 @@ export class Hud {
     else if (g.eco && !g.story) this.set('goal', `${['Break', 'Silence', 'Squash'][fac(foe)]} ${nk > 1 ? 'every ' + BLD[fq].name : 'the ' + BLD[fq].name} · <em>${MAP.hid ? nk ? nk + ' seen' : 'not seen yet' : nk + ' standing'}</em>` + (sq ? ` · ${['Squad', 'Chorus', 'Swarm'][fac(side)]} ${sq}` : ''), true); else if (g.story) { const next = D.objectives().find(o => !o.done); this.set('goal', (next ? next.text : 'Job done') + clock + (sq ? ` · ${['Squad', 'Chorus', 'Swarm'][fac(side)]} ${sq}` : ''), true); } else this.set('goal', `${SIDE.out === 2 ? 'Squash the Mother Caps' : 'Smash the Choir Stones'} · <em>${st} left</em>` + (sq ? ` · Squad ${sq}` : ''), true);
     this.set('qm', `<span class="k" style="font-size:13px">G</span> ${F.voice} <b>${S.auto ? 'Auto' : 'Off'}</b>`, true); this.cls('qm', 'qm c out' + (S.auto ? '' : ' off'));
     // who
-    this.set('whoName', UNIT[me.kind].name); this.img('whoImg', me.kind); this.set('whoHp', String(Math.max(0, Math.ceil(me.hp))));
+    this.set('whoName', UNIT[me.kind].name + (KIT[me.kind] ? ` · ${KIT[me.kind].role}` : ''));   // the role word (stage 9a) shows with the name after a swap this.img('whoImg', me.kind); this.set('whoHp', String(Math.max(0, Math.ceil(me.hp))));
     const hpw = Math.max(0, me.hp / me.maxHp * 100).toFixed(0); if (this.cache.get('hpw') !== hpw) { this.cache.set('hpw', hpw); const b = this.$('whoBar'); b.style.width = hpw + '%'; b.style.background = +hpw < 35 ? 'var(--red)' : 'var(--grn)'; }
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);
@@ -223,7 +236,7 @@ export class Hud {
     const building = rig && g.tool === 2, blist = FACTION[me.team].builds; this.vis('build', building);
     if (building) this.set('buildRows', blist.map((k, i) => { const lock = !g.unlocked(k, me.team), miss = g.missing(k, me.team); return `<div class="${i === g.buildSel ? 'on' : ''}${lock ? ' lock' : cash < BLD[k].cost ? ' no' : ''}"><span>${BLD[k].name}<small>${lock ? (miss.length ? 'Needs ' + miss.map(n => BLD[n].name).join(' and ') : 'Not on this job') : BLD[k].blurb}</small></span><span>${lock ? 'locked' : BLD[k].cost + ' ore'}</span></div>`; }).join(''), true);
     this.vis('prompt', !!g.prompt && !building); if (g.prompt) this.set('prompt', g.prompt, true);
-    this.set('hint', `<span><span class="k">TAB</span> Swap${g.jumpCd > 0 ? ` <span class="cd">${g.jumpCd.toFixed(1)}s</span>` : ''}</span>` + (g.lastBody?.alive ? `<span><span class="k">Q</span> Last body</span>` : '') + (g.army(side).some(u => u !== me) ? `<span><span class="k">V</span> ${D.following(S) ? 'Send squad home' : 'Squad on me'}</span><span><span class="k">MMB</span> Send</span>` : '') + (!g.story ? `<span><span class="k">H</span> Scout</span>` : '') + `<span><span class="k">N</span> Command</span><span><span class="k">M</span> Map</span>`, true);
+    this.set('hint', `<span><span class="k">TAB</span> Swap${g.jumpCd > 0 ? ` <span class="cd">${g.jumpCd.toFixed(1)}s</span>` : ''}</span>` + (g.lastBody?.alive ? (fixedKeys() ? `<span><span class="k">TAB</span> tap: Last body</span>` : `<span><span class="k">Q</span> Last body</span>`) : '') + (g.army(side).some(u => u !== me) ? `<span><span class="k">V</span> ${D.following(S) ? 'Send squad home' : 'Squad on me'}</span><span><span class="k">MMB</span> Send</span>` : '') + (!g.story ? `<span><span class="k">H</span> Scout</span>` : '') + `<span><span class="k">N</span> Command</span><span><span class="k">M</span> Map</span>`, true);
     // squad callout and countdown
     const co = S.callout; this.vis('callout', !!co && !tab);
     if (co) { this.set('callKeys', co.keys.map(k => `<span><b>${k[0]}</b>${k[1]}</span>`).join(''), true); this.set('callWho', co.who); this.set('callText', co.text, true); this.img('callImg', F.lead); this.$('callTm').style.width = Math.max(0, co.t / co.dur * 100) + '%'; }

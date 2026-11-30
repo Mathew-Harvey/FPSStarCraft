@@ -13,6 +13,7 @@ import { multi, MATCH, isFriend, type TeamPlan } from './core/sides';
 import { usePlan } from './mapcode';
 import { reseed } from './gfx';
 import { Wire, serverCmd, serverMove } from './netgame';
+import { kitSwap } from './kitplay';
 import { lootBring, setRackHook, lootOf, carryOf, type GunRule, type Brought } from './loot/play';
 import { RACK, roomFor } from './loot/rack';
 
@@ -26,7 +27,7 @@ export interface Setup { map: number; /** A made map's code (src/mapcode.ts), or
   /** What racked guns may do (src/loot/play.ts GunRule): 'ranked', 'off' (a versus lobby with Brought guns off) or 'bring'. Unset is 'bring'. */ guns?: GunRule;
   /** The cover kit (src/cover.ts): its layout seed plus one, or 0 / missing for none (a replay from before the kit plays without it). */ cover?: number }
 /** Custom-game rules a host can set in the lobby: the ore and Flux each side starts with, and how fast the match runs (1 is normal). */
-export interface Rules { ore: number; flux: number; speed: number; /** False: no cover kit (src/cover.ts). */ cover?: boolean }
+export interface Rules { ore: number; flux: number; speed: number; /** False: no cover kit (src/cover.ts). */ cover?: boolean; /** False: no charged moves (src/kitplay.ts). */ charged?: boolean }
 export const SPEEDS = [.5, .75, 1, 1.25, 1.5, 2];
 export const RULES0: Rules = { ore: 100, flux: 0, speed: 1 };
 /** The rules from a lobby message, checked: anything missing or out of range is left as it comes. Null when nothing differs from the usual. */
@@ -36,7 +37,8 @@ export function cleanRules(o: any, was: Rules | null = null): Rules | null {
   if (Number.isFinite(o.flux) && o.flux >= 0 && o.flux <= 2000) r.flux = Math.round(o.flux);
   if (SPEEDS.includes(o.speed)) r.speed = o.speed;
   if (o.cover === false) r.cover = false; else if (o.cover === true) delete r.cover;
-  return r.ore === RULES0.ore && r.flux === RULES0.flux && r.speed === RULES0.speed && r.cover !== false ? null : r;
+  if (o.charged === false) r.charged = false; else if (o.charged === true) delete r.charged;
+  return r.ore === RULES0.ore && r.flux === RULES0.flux && r.speed === RULES0.speed && r.cover !== false && r.charged !== false ? null : r;
 }
 /** A recorded match: the setup, who was in it, and every input in tick order. */
 export interface Replay {
@@ -89,6 +91,7 @@ export class Match {
       // From here on the match has dice of its own, so what happens next does not depend on what was built before.
       this.rnd = seeded(L.seed ^ 0x5eed); Math.random = this.rnd;
       this.g = g; g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; g.lootSeed = (L.seed >>> 0) || 1;   // the drops hash from it (src/loot/play.ts)
+      g.kitOff = L.rules?.charged === false;   // the host's Charged moves switch (stage 9a)
       if (L.cover) placeCover(g, L.cover - 1);   // a match people play in gets the cover kit; every page that shows it lays the same from the same seed
       if (L.rules) for (let t = 0; t < g.purse.length; t++) { g.purse[t] = L.rules.ore; g.fluxPurse[t] = L.rules.flux; } this.wire = new Wire(g); this.hp0 = g.props.map(q => q.hp);
       g.lootRule = L.guns || 'bring'; setRackHook(g, (pid, op, code, id) => { const s = this.seats.find(x => x.id === pid); if (s && this.recording) this.racks?.changed(s, op, code, id); });
@@ -112,7 +115,7 @@ export class Match {
   }
   get players() { return this.seats.filter(s => s.team >= 0); }
   private crew() { const g = this.g, P = this.players; g.coop = Math.max(1, P.filter(p => p.team === SIDE.home).length); g.human = g.human.map((_, t) => P.some(p => p.team === t)); }
-  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', guns: L.guns || 'bring', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1, cv: L.cover || 0 }; }
+  beginMsg(s: Seat, ph?: number[][]) { const g = this.g, L = this.setup; return { t: 'begin', ko: L.rules?.charged === false ? 1 : 0, guns: L.guns || 'bring', plan: L.plan || '', map: L.map, diff: L.diff, unit: s.unit ? s.unit.id : 0, names: g.names, ph, team: s.team, teams: g.teams, eco: g.eco ? 1 : 0, out: L.out, mt: L.mt || null, watch: s.team < 0 ? 1 : 0, speed: L.rules?.speed || 1, cv: L.cover || 0 }; }
 
   /** Hands a body back to the AI. */
   release(p: Seat) {
@@ -122,7 +125,7 @@ export class Match {
     else if (u.team !== SIDE.home) { const st = g.stones()[0]; u.order = st && Math.hypot(u.pos.x - st.pos.x, u.pos.z - st.pos.z) > 60 ? { type: 'raid', x: 0, z: 0 } : { type: 'guard', x: u.pos.x, z: u.pos.z }; }
     else g.dir.enlist(u);
   }
-  pilot(p: Seat, u: Unit) { if (p.unit && p.unit !== u) this.release(p); u.pilot = p.id; p.unit = u; u.target = null; u.wind = 0; if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle'; /* ore in the pack stays there until the body walks it home: banking it here was a free trip */ u.order = { type: 'guard', x: u.pos.x, z: u.pos.z }; }
+  pilot(p: Seat, u: Unit) { if (p.unit && p.unit !== u) { if (p.unit.alive) kitSwap(this.g, p.id); this.release(p); } u.pilot = p.id; p.unit = u; u.target = null; u.wind = 0; if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle'; /* ore in the pack stays there until the body walks it home: banking it here was a free trip */ u.order = { type: 'guard', x: u.pos.x, z: u.pos.z }; }
 
   /** Each side hears who holds the other end, and what has to fall there. */
   private greet(players: Seat[]) {

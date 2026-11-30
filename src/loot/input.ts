@@ -6,12 +6,14 @@ import type { Game } from '../game';
 import { BLD, isWorker } from '../data';
 import { sfx } from '../audio';
 import { canHold, codeParts, gradeIndex } from './items';
-import { fk, keyText } from '../keys';
+import { fk, keyText, useId } from '../keys';
 import { lootOf, carryOf, myPid, itemOf, lookedDrop, pickUp, localDraw, barracksAt, rackPut, rackTakeWhy, rackTake, rackScrap, memoryRack, scrapPay, sideRack, LOOT, type Carry, type LootState } from './play';
 
 /** Keys of the loot, all of them rebindable first-person keys (src/keys.ts: the ids are the keys they start on). The rack is on 4: L and the
  *  arrows belong to player two's half of the keyboard in split screen (src/main.ts P2KEYS), and 4 is free in both sets. */
-export const LOOT_KEYS = { take: 'KeyE', rack: 'Digit4', slots: ['Digit1', 'Digit2', 'Digit3'], scrap: ['Backspace', 'Delete'] };
+export const LOOT_KEYS = { /** The Classic key: the Fixed keys read F (src/keys.ts useId). */ take: 'KeyE', rack: 'Digit4', slots: ['Digit1', 'Digit2', 'Digit3'], scrap: ['Backspace', 'Delete'] };
+/** The take key now: F with the Fixed ability keys, E with the Classic ones. */
+export const takeKey = () => useId();
 /** The rack key as the player reads it (it can be moved in Options). */
 export const rackKeyText = () => keyText(fk(LOOT_KEYS.rack));
 /** A gun's grade index (0 Issue to 4 One-off). */
@@ -36,8 +38,8 @@ export function lootInput(g: Game, P: Set<string>, eye: THREE.Vector3, dir: THRE
   if (L) L.look = d ? d.id : 0;
   if (L && d) {
     const it = itemOf(d.code), c = carryOf(L, myPid(g)), full = !!(c.slots[0] && c.slots[1]), waiting = L.asked[d.id] !== undefined;
-    g.prompt = waiting ? 'Taking it...' : `<b>E</b> ${full ? 'Swap' : 'Take'} the ${it.kind === 'gun' ? 'gun' : it.kind === 'tuning' ? 'Tuning' : 'Graft'}`;
-    if (P.has(LOOT_KEYS.take)) { P.delete(LOOT_KEYS.take); if (!waiting) take(g, L, d.id); }
+    g.prompt = waiting ? 'Taking it...' : `<b>${keyText(fk(takeKey()))}</b> ${full ? 'Swap' : 'Take'} the ${it.kind === 'gun' ? 'gun' : it.kind === 'tuning' ? 'Tuning' : 'Graft'}`;
+    if (P.has(takeKey())) { P.delete(takeKey()); if (!waiting) take(g, L, d.id); }
     took = true;
   }
   // the rack at the barracks
@@ -91,8 +93,8 @@ function rackKeys(g: Game, L: LootState, P: Set<string>) {
     if (P.has('ArrowUp')) mv = r < 0 ? -1 : r < PANEL.cols ? (r < half ? 0 : 1) - L.rackSel : -PANEL.cols; }
   if (mv) { L.rackSel = Math.max(0, Math.min(n - 1, L.rackSel + mv)); L.scrapArm = ''; sfx.tick(); }
   const sel = L.rackSel, items = sideRack(g, rack.list());   // this side's part of the rack
-  if (P.has(LOOT_KEYS.take)) {
-    P.delete(LOOT_KEYS.take); L.scrapArm = '';
+  if (P.has(takeKey())) {
+    P.delete(takeKey()); L.scrapArm = '';
     if (sel < PANEL.held) {
       // put: the carried gun goes to the rack (a gun brought from the rack only goes back: it never left)
       const code = c.slots[sel]; if (!code) { sfx.deny(); return; } const back = !!c.brought[sel];

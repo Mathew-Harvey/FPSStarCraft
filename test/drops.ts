@@ -14,6 +14,7 @@ import { DIFFS, UNIT, BLD, setMap, setSides, type Kind, type Unit } from '../src
 import { clearMatch } from '../src/core/sides';
 import * as T from '../src/terrain';
 import { eyeOf } from '../src/moveplay';
+import { takeKey } from '../src/loot/input';
 import { rollDrop, makeItem, itemCode, dps, STOCK, GRADES, FAMILIES, canHold, type Item, type GunItem, type Family, type GradeId } from '../src/loot/items';
 import { lootOf, carryOf, lootTick, lootMiss, heldItem, heldGun, LOOT, OFFLINE_PID, memoryRack, scrapPay, barracksAt, itemOf } from '../src/loot/play';
 initHeadless();
@@ -109,7 +110,7 @@ const near = (a: number, b: number, tol = .02) => Math.abs(a - b) <= tol * Math.
   const { g, H, O } = match(); const [x, z] = open(g); const me = g.spawn('linesman', H, x, z); g.possess(me, true); (g as any).safeT = 1e9; frames(g, 3);
   const L = lootOf(g), c = carryOf(L, OFFLINE_PID), drop = (it: Item, dx = 0) => { L.drops.push({ id: L.next++, code: it.code, x: me.pos.x + dx, z: me.pos.z + .4, t: 40, big: false, at: g.time }); };
   const r1 = find('rifle', 'tuned'), r2 = find('pistol', 'fitted'), r3 = find('burst', 'prize');
-  drop(r1); g.pitch = -1.2; frame(g, ['KeyE']); frame(g);
+  drop(r1); g.pitch = -1.2; frame(g, [takeKey()]); frame(g);
   check(c.slots[0] === r1.code && L.drops.length === 0, 'E on a drop underfoot takes it into the first free slot');
   check(c.drawn === 1 && heldItem(g)?.code === r1.code && g.ammo === (r1 as GunItem).mag, 'the first found gun comes up into the hands with a full magazine');
   check(near(g.drawT, LOOT.drawT, .2) || g.drawT > 0, `taking a gun brings it up over ${LOOT.drawT} s`);
@@ -118,10 +119,10 @@ const near = (a: number, b: number, tol = .02) => Math.abs(a - b) <= tol * Math.
   g.ammo = 17; frame(g, ['Digit2']); check(c.drawn === 1 && g.ammo === 5, `key 2 draws the found gun back with the 5 rounds it had (${g.ammo})`);
   g.reloadT = 1; frame(g, ['Digit1']); check(g.reloadT === 0, 'a swap cancels a reload');
   check(g.ammo === 17, `the stock gun kept its 17 rounds (${g.ammo})`);
-  drop(r2); g.pitch = -1.2; frame(g, ['KeyE']); frame(g); check(c.slots[1] === r2.code, 'a second drop goes into slot 3');
+  drop(r2); g.pitch = -1.2; frame(g, [takeKey()]); frame(g); check(c.slots[1] === r2.code, 'a second drop goes into slot 3');
   frame(g, ['Digit3']); check(c.drawn === 2 && heldItem(g)?.code === r2.code, 'key 3 draws the second found gun');
   g.wheel = 1; frame(g); check(c.drawn === 0, `the wheel cycles to the next gun (drawn ${c.drawn})`); g.wheel = 1; frame(g); check(c.drawn === 1, 'and on round to slot 2');
-  drop(r3); g.pitch = -1.2; frame(g, ['KeyE']); frame(g);
+  drop(r3); g.pitch = -1.2; frame(g, [takeKey()]); frame(g);
   check(c.slots[0] === r3.code && c.slots[1] === r2.code, 'with both slots full, E swaps the drop for the drawn found gun');
   check(L.drops.length === 1 && L.drops[0].code === r1.code, 'the gun swapped out falls as a new drop');
   check(heldGun(g)!.mag === (r3 as GunItem).mag && g.weapon()!.mag === (r3 as GunItem).mag, 'g.weapon() and heldGun give the drawn found gun\'s numbers');
@@ -238,9 +239,9 @@ const near = (a: number, b: number, tol = .02) => Math.abs(a - b) <= tol * Math.
     const L = lootOf(g), c = carryOf(L, OFFLINE_PID), rack = L.rack = memoryRack(), a = find('rifle', 'prize'), b = find('pistol', 'tuned');
     c.slots = [a.code, b.code]; c.ammo = [24, 10, 10];
     frame(g, ['Digit4']); check(L.rackOpen, '4 (the rack key) at the barracks opens the rack');
-    L.rackSel = 0; frame(g, ['KeyE']); check(rack.list().length === 1 && rack.list()[0].code === a.code && c.slots[0] === 0, 'E on a carried gun puts it on the rack');
-    L.rackSel = 2; frame(g, ['KeyE']); check(rack.list().length === 0 && c.slots[0] === a.code, 'E on a racked gun takes it down into a free slot');
-    L.rackSel = 0; frame(g, ['KeyE']); L.rackSel = 1; frame(g, ['KeyE']); check(rack.list().length === 2, 'both carried guns racked');
+    L.rackSel = 0; frame(g, [takeKey()]); check(rack.list().length === 1 && rack.list()[0].code === a.code && c.slots[0] === 0, 'the use key (F) on a carried gun puts it on the rack');
+    L.rackSel = 2; frame(g, [takeKey()]); check(rack.list().length === 0 && c.slots[0] === a.code, 'the use key (F) on a racked gun takes it down into a free slot');
+    L.rackSel = 0; frame(g, [takeKey()]); L.rackSel = 1; frame(g, [takeKey()]); check(rack.list().length === 2, 'both carried guns racked');
     const p0 = g.purse[H]; L.rackSel = 2; frame(g, ['Backspace']); check(rack.list().length === 2, 'one press of Backspace only arms the scrap');
     frame(g, ['Backspace']); check(rack.list().length === 1 && g.purse[H] - p0 === scrapPay(a.code), `the second scraps it and pays ${g.purse[H] - p0} ore (${GRADES[3].name}: dial ${LOOT.scrapOre[3]})`);
     place(LOOT.rackReach + 1); frame(g); check(!L.rackOpen, 'walking away from the barracks closes the rack');

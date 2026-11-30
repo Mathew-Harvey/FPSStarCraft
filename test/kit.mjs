@@ -1,0 +1,148 @@
+// Stage 9a in the browser (src/kit.ts, src/kitplay.ts, src/kitshow.ts): one kit shape on the Fixed keys, in split screen versus, where the
+// match runs on a host and both halves are its clients (the same path as online). For one body of each side and role (15 bodies):
+//  - the body is made 25 m from the other player's body, and driven in its half;
+//  - C and E each fire: the icon for that slot shows its wait as a wipe (--cd above 0) in the driver's kit row;
+//  - Q at a full meter starts the charged move: the meter empties (the ring's wipe goes back to full), and the start is seen and heard in
+//    BOTH halves: each half's record (KITSHOW.seen) counts it, names the move, and says how loud its sound came out there (above 0 at 25 m);
+//  - the host's own meter (the one that counts) is what the move needs: a half that fakes a full meter while the host's is empty gets nothing.
+// Then hold C on a body with three abilities opens the radial, and the kit row stays inside the bottom left of its half.
+// Run with: npm run build && node test/kit.mjs   (SHOTS=dir saves the icon rows, each charged move mid-effect, and the Options row)
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { testPage } from './page.mjs';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+const page = await testPage(), SHOTS = process.env.SHOTS || '';
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const fail = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fail.push(what); };
+const NAMES = ['Ironhold', 'Veyl', 'Gloam'], ROLES = ['Line', 'Flank', 'Heavy', 'Support', 'Air'];
+// bodies that do not fight from where they stand (fixed guns, mines, carriers), that hold the radial, or whose abilities need a building to
+// work on (the Sapper's Satchel, the Quillback's and Shellback's Ripen) are not the ones staged here
+const SKIP = ['hauldrone', 'shaftmine', 'staketurret', 'stingerwalk', 'puffwalk', 'sapper', 'quillback', 'shellback', 'pup', 'drifter', 'lookoutsac', 'hopper', 'surveyor', 'ferry', 'listener', 'choirmaster', 'grazer', 'tender', 'rigger', 'flakwalker', 'longshot', 'omen', 'keeper', 'piledriverset', 'gantryflak'];
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
+let p = null;
+const until = (fn, arg, ms = 60000) => p.waitForFunction(fn, arg, { timeout: ms, polling: 40 }).then(() => true, () => false);
+
+/** Split screen versus with player one on Ironhold and player two on `foe` (1 Veyl, 2 Gloam). */
+async function versus(foe) {
+  await p.evaluate(f => { __ore.setFree(true); __ore.pickSide(0, f - 1); __ore.startSplit(true); }, foe);
+  check(await until(f => { const a = __ore.game, c = __ore.game2(); return a.me && c && c.me && a.me.team === 0 && c.me.team === f && __ore.game.units.length > 6; }, foe, 300000), `split screen versus: Ironhold against the ${NAMES[foe]}, both halves driving`);
+  // every research done on both sides, so an ability that needs one (Overtime) is there to press
+  await p.evaluate(() => { for (const g of [__ore.split().host, __ore.game, __ore.game2()]) for (const u of Object.values(g.ups || {})) for (const k in u) if (u[k] === false) u[k] = true; const H = __ore.split().host; for (let t = 0; t < H.purse.length; t++) { H.purse[t] = 1e5; H.fluxPurse[t] = 1e5; } });   // and ore to change shape (Ripen)
+  await p.evaluate(() => { const H = __ore.split().host; H.truce = true; for (const g of [H, __ore.game, __ore.game2()]) { g.introT = 0; g.hourFix = 15; g.wxFix = 'clear'; } });
+  await p.waitForTimeout(1500);
+}
+/** Makes `kind` on the host 25 m from the other half's body, and drives it in half `drv` (0 player one, 1 player two). */
+async function stage(drv, kind) {
+  const id = await p.evaluate(([drv, kind]) => {
+    const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), vh = H.units.find(u => u.id === V.me.id);
+    // the other half's body stands in the open, 50 m out from its main building toward the middle of the map, and this body 25 m further
+    const hq = H.buildings.filter(b => b.alive && b.team === V.me.team).sort((a, b) => Math.hypot(a.pos.x, a.pos.z) - Math.hypot(b.pos.x, b.pos.z)).pop() || vh, dx0 = -hq.pos.x, dz0 = -hq.pos.z, L = Math.hypot(dx0, dz0) || 1, dx = dx0 / L, dz = dz0 / L;
+    for (const w of [vh, V.me]) w.pos.set(hq.pos.x + dx * 50, w.pos.y, hq.pos.z + dz * 50);
+    const u = H.spawn(kind, D.myTeam, vh.pos.x + dx * 25, vh.pos.z + dz * 25); u.pilot = 0;
+    if (window.__keep) clearInterval(window.__keep);
+    window.__keep = setInterval(() => { for (const x of H.units) if (x.id === u.id || x.id === vh.id) { x.hp = x.maxHp; if (x.maxEnergy) x.energy = x.maxEnergy; } }, 60);
+    return u.id;
+  }, [drv, kind]);
+  const got = await until(([drv, id]) => { const D = drv ? __ore.game2() : __ore.game, u = D.units.find(x => x.id === id); if (!u) return false; if (D.me !== u) { D.jumpCd = 0; D.possess(u, true); } return D.me === u && __ore.split().host.units.some(x => x.id === id && x.pilot === drv + 1); }, [drv, id], 60000);
+  await p.evaluate(([drv]) => { const D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(); window.__drvId = D.me.id;
+    window.__face = () => { const a = D.me, c = V.me; if (!a || !c) return; const f = window.__foe ? D.units.find(u => u.id === window.__foe && u.alive) : null, t = f || c, dx = t.pos.x - a.pos.x, dz = t.pos.z - a.pos.z; D.yaw = Math.atan2(dx, dz);
+      D.pitch = window.__pitch ?? (f ? Math.atan2((f.pos.y || 0) + 1 - ((a.pos.y || 0) + (a.alt || 0) + 1.5), Math.hypot(dx, dz)) : -.04); V.yaw = Math.atan2(-dx, -dz); V.pitch = -.04; D.lmb = D.rmb = V.lmb = V.rmb = false; D.mdx = D.mdy = V.mdx = V.mdy = 0; };
+    if (window.__faceT) clearInterval(window.__faceT); window.__faceT = setInterval(() => { for (const g of [D, V]) if (g.phase === 'card') g.phase = 'play'; __face(); }, 30); }, [drv]);
+  await p.waitForTimeout(2500);   // past the name line
+  return got;
+}
+/** The driver's kit row cell for `slot`: its wipe and whether it is there. */
+const cell = (drv, slot) => p.evaluate(([drv, slot]) => { const row = [...document.querySelectorAll('#abil')].find(e => !!e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv); const c = row?.querySelector(`[data-slot="${slot}"]`);
+  return c ? { cd: parseFloat(c.style.getPropertyValue('--cd')) || 0, name: c.title, on: c.classList.contains('on') } : null; }, [drv, slot]);
+/** Taps a key in half `drv` (the key as this half reads it: player two's half takes the same ids). */
+const tap = (drv, code) => p.evaluate(([drv, code]) => { const D = drv ? __ore.game2() : __ore.game; D.pressed.add(code); D.keys.add(code); setTimeout(() => D.keys.delete(code), 90); }, [drv, code]);
+async function fires(drv, slot, code, kind) {
+  const before = await cell(drv, slot); if (!before) return { ok: false, why: 'no cell' };
+  // an ability that works on a friend is cast on one: a friendly body stands between the two, under the crosshair
+  await p.evaluate(([drv, slot]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, r = __ore.kit.KIT[D.me.kind][slot], a = r.ab || r.kit ? __ore.kit.abilityOf(D.me.kind, r.ab || 'k_' + r.kit) : null;
+    window.__pitch = a && a.target === 'point' && (a.range || 99) < 25 ? -.55 : undefined;   // a short throw or a dig: look at the ground a few metres ahead
+    if (a && a.who === 'ally' && a.target === 'body') { const m = D.me, V = drv ? __ore.game.me : __ore.game2().me, dx = V.pos.x - m.pos.x, dz = V.pos.z - m.pos.z, L = Math.hypot(dx, dz);
+      const f = H.spawn(m.kind, D.myTeam, m.pos.x + dx / L * Math.min(4, Math.max(1.6, (a.range || 4) * .7)), m.pos.z + dz / L * Math.min(4, Math.max(1.6, (a.range || 4) * .7))); f.hp = f.maxHp * .5; window.__foe = f.id; }
+    else if (a && a.target === 'body') { const m = D.me, V = drv ? __ore.game.me : __ore.game2().me, dx = V.pos.x - m.pos.x, dz = V.pos.z - m.pos.z, L = Math.hypot(dx, dz);   // an enemy in reach, under the crosshair
+      const n = Math.min(6, Math.max(1.6, (a.range || 6) * .7)), e = H.spawn(V.kind, V.team, m.pos.x + dx / L * n, m.pos.z + dz / L * n); e.hp = e.maxHp; window.__foe = e.id; } }, [drv, slot]);
+  await p.waitForTimeout(400);
+  await until(drv => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, me = H.units.find(u => u.id === D.me.id); return me && !me.cast; }, drv, 8000);   // the last slot's cast (a dig) is over
+  await until(([drv, slot]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv); return !!row?.querySelector(`[data-slot="${slot}"].on`); }, [drv, slot], 12000);   // and this slot is ready (a landing flier cannot act for a moment)
+  for (let i = 0; i < 4; i++) { await tap(drv, code); const ok = await until(([drv, slot, name]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv); const c = row?.querySelector(`[data-slot="${slot}"]`); return c && ((parseFloat(c.style.getPropertyValue('--cd')) || 0) > 0 || c.title.split(' · ')[0] !== name); }, [drv, slot, before.name.split(' · ')[0]], 6000);   // a switch (Land / Take off) shows as its other half
+    if (ok) { let host = false, err = '';
+      for (let k = 0; k < 25 && !host; k++) { const r = await p.evaluate(([drv, slot, kind0]) => { try { const H = __ore.split().host, r = __ore.kit.KIT[kind0][slot], key = r.kit ? 'k_' + r.kit : r.ab, me = H.units.find(u => u.id === window.__drvId);
+          return !key || !me || me.kind !== kind0 || (me.abCd?.[key] ?? 0) > 0 || !!me.cast ? 'yes' : 'no'; } catch (e) { return 'error ' + e.message; } }, [drv, slot, kind]); host = r === 'yes'; if (r.startsWith('error')) err = r; if (!host) await p.waitForTimeout(300); }
+      await p.evaluate(() => { window.__pitch = undefined; window.__foe = 0; });
+      return host ? { ok: true, name: before.name } : { ok: false, name: before.name, why: 'the host did not cast it' + (err ? ' (' + err + ')' : '') }; } }
+  await p.evaluate(() => { window.__pitch = undefined; window.__foe = 0; });
+  return { ok: false, name: before.name, why: JSON.stringify(await cell(drv, slot)) + ' ' + kind };
+}
+async function charged(drv, kind, side, role) {
+  const pre = await p.evaluate(([drv]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), K = __ore.kit, S = K.KITSHOW.seen;
+    const pid = K.pidOf(H, H.units.find(u => u.id === D.me.id)); K.kitState(H).meter.set(pid, 0); K.kitState(D).meter.set(K.pidOf(D, D.me), 1);   // the half thinks it is full; the host knows it is not
+    return { pid, d: (S.get(D) || { n: 0 }).n, v: (S.get(V) || { n: 0 }).n, ht: H.time }; }, [drv]);
+  await tap(drv, 'KeyQ'); await p.waitForTimeout(1500);
+  const fake = await p.evaluate(([drv, pre]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen; return (S.get(D) || { n: 0 }).n === pre.d && (S.get(V) || { n: 0 }).n === pre.v && __ore.kit.kitState(H).runs.length === 0; }, [drv, pre]);
+  check(fake, `${NAMES[side]} ${role} (${kind}): a half claiming a full meter gets no charged move while the host's meter is empty`);
+  const r0 = await p.evaluate(([drv, pre]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, K = __ore.kit; K.kitState(H).meter.set(pre.pid, 1); K.kitState(D).meter.set(K.pidOf(D, D.me), 1); return H.time; }, [drv, pre]);
+  await p.waitForTimeout(400);
+  const ring0 = await cell(drv, 'q');
+  const tq = await p.evaluate(() => __ore.split().host.time); await tap(drv, 'KeyQ');
+  if (SHOTS) { // the start as the other half sees it (the column and the closing ring), then mid-effect; the driver's half is the first person view
+    const c = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r], [side, role]), tag = `${NAMES[side].toLowerCase()}-${role.toLowerCase()}-${kind}-${drv ? 'p2' : 'p1'}`;
+    await until(([drv, n]) => ((__ore.kit.KITSHOW.seen.get(drv ? __ore.game : __ore.game2()) || { n: 0 }).n > n), [drv, pre.v], 20000); await p.screenshot({ path: `${SHOTS}/charged-${tag}-start.jpg`, quality: 80 });
+    await until(t => __ore.split().host.time > t, tq + c.wind + (c.t ? 1.4 : .12), 20000); await p.screenshot({ path: `${SHOTS}/charged-${tag}-mid.jpg`, quality: 80 });
+  }
+  const both = await until(([drv, pre]) => { const D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen; return (S.get(D) || { n: 0 }).n > pre.d && (S.get(V) || { n: 0 }).n > pre.v; }, [drv, pre], 20000);
+  const rec = await p.evaluate(([drv]) => { const D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen, H = __ore.split().host, me = H.units.find(u => u.id === D.me.id), K = __ore.kit;
+    const a = S.get(D) || {}, c = S.get(V) || {}, run = K.kitState(H).runs.find(r => r.u === me); return { dn: a.name, vn: c.name, vv: c.v, dv: a.v, vby: c.by, id: D.me.id, meter: K.meterOf(H, K.pidOf(H, me)), wind: run ? +(run.go - H.time).toFixed(2) : -1, dist: Math.hypot(D.me.pos.x - V.me.pos.x, D.me.pos.z - V.me.pos.z) }; }, [drv]);
+  const name = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r].name, [side, role]);
+  check(both && rec.dn === name && rec.vn === name && rec.vby === rec.id && rec.vv > 0 && rec.meter < .05, `${NAMES[side]} ${role} (${kind}): Q starts ${name}; the host's meter empties (${rec.meter.toFixed(2)}); the other half, ${rec.dist.toFixed(0)} m off, sees it start and hears it at ${rec.vv.toFixed(2)} of full (the driver at ${(rec.dv ?? 0).toFixed(2)})`);
+  const ring1 = await cell(drv, 'q');
+  check(ring0 && ring1 && ring0.cd < .05 && ring0.on && ring1.cd > .9, `${NAMES[side]} ${role} (${kind}): the charged ring was full and lit before (${ring0?.cd}) and is empty after (${ring1?.cd})`);
+  await until(t => __ore.split().host.time > t + 9, r0, 60000);
+}
+
+try {
+  p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(600000);
+  p.on('pageerror', e => { console.log('[pageerror]', (e.stack || e.message).slice(0, 900)); fail.push('page error'); });
+  await p.goto(page); await p.waitForFunction('window.__ore && __ore.game');
+  await p.evaluate(() => localStorage.setItem('ore-else', JSON.stringify({ q: 1, hn: 3 }))); await p.reload(); await p.waitForFunction('window.__ore && __ore.game');
+  check(await p.evaluate(() => __ore.keys.KB.ab === 'fixed'), 'the Fixed ability keys are on by default');
+  const picks = await p.evaluate(SKIP => { const K = __ore.kit.KIT, out = {}; for (const s of [0, 1, 2]) for (const r of ['Line', 'Flank', 'Heavy', 'Support', 'Air']) out[s + r] = Object.keys(K).find(k => K[k].side === s && K[k].role === r && !SKIP.includes(k)); return out; }, SKIP);
+  console.log('bodies:', Object.entries(picks).map(([k, v]) => `${k}=${v}`).join(' '));
+  for (const foe of [1, 2]) {
+    await versus(foe);
+    for (const [side, drv] of foe === 1 ? [[0, 0], [1, 1]] : [[2, 1]]) for (const role of ROLES) {
+      const kind = picks[side + role]; if (!kind) { check(false, `${NAMES[side]} has a ${role} body`); continue; }
+      const ok = await stage(drv, kind); check(ok, `${NAMES[side]} ${role}: ${kind} is made and driven in player ${drv + 1}'s half`); if (!ok) continue;
+      for (const [slot, code] of [['c', 'KeyC'], ['e', 'KeyE']]) { const f = await fires(drv, slot, code, kind); check(f.ok, `${NAMES[side]} ${role} (${kind}): ${code.slice(3)} fires ${f.name || '?'} and its icon shows the wait${f.ok ? '' : ' · ' + f.why}`); }
+      await charged(drv, kind, side, role);
+    }
+    if (foe === 1) { // the radial: hold C on the Longshot (three abilities)
+      const ok = await stage(0, 'longshot');
+      await p.evaluate(() => { __ore.game.keys.add('KeyC'); __ore.game.pressed.add('KeyC'); });
+      const open = ok && await until(() => { const e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return e && !e.hidden && e.querySelectorAll('.kr').length >= 3; }, undefined, 8000);
+      await p.evaluate(() => __ore.game.keys.delete('KeyC'));
+      check(open, 'holding C on the Longshot opens the radial with its three or more abilities');
+      // the row sits in the bottom left of its half, clear of the middle
+      const box = await p.evaluate(() => { const e = [...document.querySelectorAll('#abil')].find(x => !x.closest('.hud').classList.contains('p2')), r = e.getBoundingClientRect(), h = e.closest('.hud').getBoundingClientRect(); return { l: r.left - h.left, r: r.right - h.left, t: r.top - h.top, b: r.bottom - h.top, w: h.width, h: h.height }; });
+      check(box.b <= box.h + 1 && box.t > box.h * .6 && box.r < box.w * .62, `the kit row sits at the bottom, left of centre, in its half (${JSON.stringify(box)})`);
+    }
+    if (SHOTS) { // the icon row for six bodies of each side in this match
+      const sides = foe === 1 ? [[0, 0], [1, 1]] : [[2, 1]];
+      for (const [side, drv] of sides) { const six = await p.evaluate(s => Object.keys(__ore.kit.KIT).filter(k => __ore.kit.KIT[k].side === s && !['shaftmine', 'staketurret', 'piledriverset', 'gantryflak', 'stingerwalk', 'puffwalk'].includes(k)).filter((_, i) => i % 2 === 0).slice(0, 6), side);
+        for (const kind of six) { if (!await stage(drv, kind)) continue; await p.waitForTimeout(600); const el = (await p.$$('#abil')).find(Boolean); const all = await p.$$('.hud' + (drv ? '.p2' : ':not(.p2)') + ' #abil');
+          if (all[0]) await all[0].screenshot({ path: `${SHOTS}/row-${NAMES[side].toLowerCase()}-${kind}.png` }); void el; } }
+    }
+    await p.evaluate(() => { clearInterval(window.__keep); clearInterval(window.__faceT); document.getElementById('toMenu')?.click(); });
+    await p.waitForTimeout(1000);
+  }
+  // Options: the Ability keys row, and Classic switches the keys back
+  await p.evaluate(() => { document.getElementById('menu').hidden = false; document.getElementById('optsBtn').click(); document.querySelectorAll('#keySet button')[0].click(); document.getElementById('fHome').hidden = true; document.getElementById('fInner').hidden = false; document.getElementById('abKeysRow').scrollIntoView({ block: 'center' }); });
+  const opt = await p.evaluate(() => { const r = document.getElementById('abKeysRow'), bs = [...r.querySelectorAll('button')]; const on0 = bs[0].classList.contains('on'); bs[1].click(); const ab1 = __ore.keys.KB.ab, on1 = bs[1].classList.contains('on'); bs[0].click(); return { shown: !r.hidden && r.getBoundingClientRect().height > 0, on0, ab1, on1, ab2: __ore.keys.KB.ab }; });
+  check(opt.shown && opt.on0 && opt.ab1 === 'classic' && opt.on1 && opt.ab2 === 'fixed', `Options: "Ability keys: Fixed / Classic" switches the set (${JSON.stringify(opt)})`);
+  if (SHOTS) { const r = await p.$('#abKeysRow'); if (r && await r.isVisible()) await r.screenshot({ path: `${SHOTS}/options-abilitykeys.png` }); }
+} catch (e) { console.log('ERROR', e); fail.push('exception'); }
+await b.close();
+console.log(fail.length ? `\n${fail.length} FAILED` : '\nall kit browser checks passed'); process.exit(fail.length ? 1 : 0);

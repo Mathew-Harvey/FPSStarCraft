@@ -9,7 +9,7 @@ import type { VmPose } from '../core/registry';
 import { h as groundH } from '../terrain';
 import { offDice, toonMaterial, heldMaterial, M, L_VM } from '../gfx';
 import { sfx } from '../audio';
-import { UNIT, isWorker } from '../data';
+import { UNIT, isWorker, fac } from '../data';
 import { GRADES, STOCK, FAMILY_SIDE, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
 import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, sideRack, type Drop, type LootState } from './play';
 import { PANEL, rackKeyText, refuseWords } from './input';
@@ -191,7 +191,7 @@ function tickCard(g: Game, L: LootState, S: Show) {
 /** The comparison card for a gun on the rack (the in-match rack panel and the menu's Rack screen, src/loot/front.ts): its grade, maker, every
  *  stat against its family's stock gun and its tricks. 0 is the empty card. `extra` goes at the foot (the menu puts its buttons there). */
 export function rackDetail(code: number, extra = ''): string {
-  if (!code) return `<div class="rd none c">Pick a gun</div>`;
+  if (!code) return `<div class="rd none c">Pick one</div>`;
   const it = itemOf(code), d = describe(it, STOCK[it.family]), G = GRADES[gradeOf(code)];
   return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(code), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div><div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div>${extra}</div>`;
 }
@@ -239,7 +239,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
   const keys = `${act ? `<span data-k="KeyE"><b>E</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel && bringOk ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap (+${scrapPay(sel)} ore)`}</span>` : ''}<span data-k="Digit4"><b>${esc(rackKeyText())}</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
   const rule = bringOk ? '' : `<div class="rw c">${esc(refuseWords(g.lootRule))}</div>`;
   const store = rack && !rack.persistent ? `<div class="rw c">Not saved: ${esc(rack.note || 'this rack only lasts while the page is open')}</div>` : '';
-  e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · guns kept between matches</span></div>`
+  e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · ${['guns', 'Tunings', 'Grafts'][fac(me.team)]} kept between matches</span></div>`
     + `<div class="rbody"><div class="rl"><div class="rs c">In your hands</div><div class="rhold">${held}</div><div class="rs c">On the rack</div><div class="rgrid">${grid}</div></div>${detail}</div>`
     + `<div class="rf">${keys}</div>${L.note ? `<div class="rn c">${esc(L.note)}</div>` : ''}${rule}${store}`;
   e.hidden = false;

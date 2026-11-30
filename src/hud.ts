@@ -178,7 +178,7 @@ export class Hud {
     const me = g.me; if (!me) return;
     const C = g.cmd, cv = C.on, tab = g.tab, lost = g.staticT > 0 && !cv, ref = cv ? C.focus : me.pos;
     if (this.cache.get('cv') !== (cv ? '1' : '0')) { this.cache.set('cv', cv ? '1' : '0'); this.root.classList.toggle('cmdv', cv); } this.command(g, cv);
-    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b) this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);
+    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost); this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b)
     // top row
     const side = g.myTeam, F = FACTION[side], cash = g.cash(side); this.set('ore', String(Math.floor(cash)));
     // Supply is out of 200 at most, however many supply buildings stand. Flux is the second resource; it reads 0 until the side has any.

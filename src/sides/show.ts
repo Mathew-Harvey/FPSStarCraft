@@ -215,8 +215,8 @@ function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: bool
   const c = box.getCenter(new THREE.Vector3()), cl = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   // the pieces are built about 0.3 m ahead of their root: the root sits that far behind the front of the view model
   // a Veyl piece sits at the hand (the right, low); a Gloam one between the jaws, low
-  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), cl(veyl ? box.max.y - (box.max.y - box.min.y) * .2 : c.y, -.3, -.12), cl(box.min.z + .24, -.45, -.1));
-  const hold = new THREE.Group(); hold.position.copy(at); hold.scale.setScalar(veyl ? .5 : .6); hold.add(root); g.cam.add(hold);
+  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), veyl ? cl(box.max.y - (box.max.y - box.min.y) * .2, -.3, -.12) : cl(c.y, -.34, -.26), cl(box.min.z + .24, -.45, -.1));
+  const hold = new THREE.Group(); hold.position.copy(at); hold.scale.setScalar(veyl ? .5 : .45); hold.add(root); g.cam.add(hold);
   hold.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
   hold.userData.at = at.clone(); return { hold, p0: v.position.clone(), r0: v.rotation.clone() };
 }

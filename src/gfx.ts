@@ -450,7 +450,7 @@ export const READ = {
   band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
   rim: { near: .15, far: .5, d0: 6, d1: 30 },
   ground: { from: 15, full: 25, to: 80, amt: .5 },
-  shape: { far: 0, head: 1, kinds: [] as string[] },
+  shape: { far: .01, head: 1.5, kinds: ['chord', 'reedwalker', 'lyre', 'warden', 'cantor', 'choirmaster', 'flakkite', 'cantus', 'prism', 'gadfly', 'lancer'] as string[] },
   fog: { fig: .55 },
   edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],

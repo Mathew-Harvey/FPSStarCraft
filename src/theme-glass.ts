@@ -4,7 +4,7 @@
 // spires are glass, the boulders salt, the arch a gate of glass; each keeps the place, size and strength of the plain one. None of the rest is
 // solid or a target.
 import * as THREE from 'three';
-import { M, mk, beam } from './gfx';
+import { M, mk, beam, SHARED } from './gfx';
 import { MAP, ROAD, roadPt } from './data';
 import { lathe, hard, slab, ring, shard, crag, plate, rrect, blob } from './sculpt';
 import { defineArt, paintLater, pen, tone, INK, R, paint, nicks, scrawl, type Kit, type Dice } from './theme-kit';
@@ -16,10 +16,12 @@ paintLater(S => {
   const glass = (base: string) => paint(base, (g, s) => {
     for (let i = 0; i < 9; i++) { const x = R(0, s); g.fillStyle = `rgba(110,90,190,${R(.12, .3)})`; g.fillRect(x, 0, R(20, 70), s); }
     for (let i = 0; i < 14; i++) { const x = R(0, s), w = R(4, 14); pen(g, [[x, s], [x + R(-20, 20), 0]], w, i % 3 ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.35)', .2); }
-    for (let i = 0; i < 5; i++) { const x = R(0, s); pen(g, [[x, s], [x + R(-30, 30), s * R(.2, .7)]], 3, INK, .3); }
+    // the facets: thin ink lines where one face meets the next, and fainter ones inside where a flaw catches the light
+    for (let i = 0; i < 7; i++) { const x = (i + R(-.2, .2)) * s / 6; pen(g, [[x, s], [x + R(-12, 12), 0]], 2.5, INK, .1); }
+    for (let i = 0; i < 9; i++) { const x = R(0, s), y = R(0, s); pen(g, [[x, y], [x + R(-60, 60), y + R(-90, 90)]], 2, 'rgba(60,90,130,.45)', .2); }
   }, { blot: 0 });
-  S('glGlass', glass('#b4ecf4'), { shine: .8, hatch: .35 });
-  S('glGlassV', glass('#c4bff0'), { shine: .8, hatch: .35 });
+  S('glGlass', glass('#d2f6fa'), { shine: .8, hatch: .12, emis: .08, glass: true });
+  S('glGlassV', glass('#dcd8f8'), { shine: .8, hatch: .12, emis: .08, glass: true });
   // salt: white crust, a cyan crackle, grey grit in the cracks
   S('glSalt', paint('#eef0f2', (g, s) => {
     for (let i = 0; i < 26; i++) { let x = R(0, s), y = R(0, s); const pts: number[][] = [[x, y]]; for (let j = 0; j < 4; j++) { x += R(-60, 60); y += R(-60, 60); pts.push([x, y]); } pen(g, pts, R(2, 5), i % 4 ? '#8fb6c4' : INK, .3); }
@@ -42,12 +44,25 @@ paintLater(S => {
   S('glPlaque', paint('#2c2450', (g, s) => { scrawl(g, 'VEYL', s * .5, s * .3, s * .16, GOLD, .17, 1, s * .7); scrawl(g, 'KEEP THE RING', s * .5, s * .62, s * .08, '#e8e4ff', .15, 1.3, s * .84); scrawl(g, 'WHOLE', s * .5, s * .78, s * .08, '#e8e4ff', .15, 1.3); }));
 });
 
+/** Light bent through glass onto the salt: a web of tinted bright lines, laid on the ground and added to it, gone when the sun is. */
+let causMat: THREE.ShaderMaterial | null = null;
+function caustic(g: THREE.Object3D, D: Dice, r: number, x = 0, z = 0) {
+  if (!causMat) causMat = new THREE.ShaderMaterial({ uniforms: { uKey: SHARED.uKey }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    vertexShader: 'varying vec2 vU; void main(){ vU=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `precision highp float; uniform float uKey; varying vec2 vU;
+      void main(){ vec2 p=vU*3.2; float w=0.; for(int i=0;i<3;i++){ p+=vec2(sin(p.y*1.7+float(i)),cos(p.x*1.3-float(i)*2.))*.55; w+=pow(1.-abs(sin(p.x*2.)*sin(p.y*2.3)),9.); }
+        float m=smoothstep(1.,.35,length(vU)); vec3 c=mix(vec3(.45,.95,1.),vec3(.75,.6,1.),.5+.5*sin(vU.x*3.+vU.y*2.));
+        gl_FragColor=vec4(c*min(w,1.3)*m*.6*smoothstep(.7,.95,uKey),1.); }` });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 1.4), causMat); m.rotation.set(-Math.PI / 2, 0, D(0, 6.28)); m.position.set(x, .07, z); g.add(m);
+}
 /** A six-sided glass prism standing `h` high, `r` round at the foot, leaning and tapering a little, with a cut top. */
 const prism = (r: number, h: number, top = .55) => lathe(hard([[0, 0], [r, 0], [r * .96, h * .12], [r * top, h * .86], [r * top * .55, h], [0, h * .97]]), 6);
 const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 /** A cluster of glass: `n` prisms out of one salt foot, the tallest `h`. */
 function glassClump(g: THREE.Object3D, D: Dice, h: number, n: number, spread = 1) {
   mk(crag(spread * 1.1, spread * 1.6, .8, 7, () => D(), 2), M.glSalt, [0, .2, 0], 0, [0, D(0, 3), 0], g);
+  caustic(g, D, h * .45 + 1, h * .3 + .8, D(-.5, .5));
   for (let i = 0; i < n; i++) { const a = D(0, 6.28), d = i ? D(.4, 1.2) * spread : 0, hh = i ? h * D(.35, .75) : h, r = hh * D(.07, .11) + .15;
     mk(prism(r, hh), i % 3 === 2 ? M.glGlassV : M.glGlass, [Math.cos(a) * d, 0, Math.sin(a) * d], 0, [Math.cos(a) * D(.05, .3) * (i ? 1 : .3), D(0, 1), Math.sin(a) * D(.05, .3) * (i ? 1 : .3)], g); }
 }
@@ -62,7 +77,8 @@ function singer(g: THREE.Object3D, D: Dice, k: Kit, h: number) {
   mk(blob(2.5, 1.5, 2.5), M.glCore, [0, h * .55, 0], 0, 0, p);
   for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; mk(plate(rrect(1.3, 1.6, .1), .08, .02), M.glGlyph, [Math.cos(a) * 1.62, 2.4, Math.sin(a) * 1.62], 0, [0, -a + H2, 0], p); }
   for (let i = 0; i < 4; i++) { const a = D(0, 6.28); mk(shard(.3, D(1.4, 2.6), 5, .3), M.glGlassV, [Math.cos(a) * 2.2, .5, Math.sin(a) * 2.2], 0, [Math.cos(a) * .5, 0, Math.sin(a) * .5], g); }
-  k.lamp(p, [0, h * .55, 0], 16, CYAN, .9);
+  caustic(g, D, 6, 5.5, 0);
+  k.lamp(p, [0, h * .55, 0], 22, CYAN, 1.4);
 }
 /** A Veyl way stone: a squat four-sided stone with a gold glyph plate on two faces and a shard of glass set in its top. */
 function wayStone(g: THREE.Object3D, D: Dice) {
@@ -84,6 +100,7 @@ function fins(g: THREE.Object3D, D: Dice) {
   for (let i = 0; i < n; i++) { const h = D(1.6, 3.6), l = h * D(.6, 1.1), pts = [[0, 0], [l, 0], [l * .82, h * .3], [l * .5, h * .7], [l * .18, h], [0, h * .5]];
     mk(plate(pts, D(.12, .2), .04), i % 2 ? M.glGlassV : M.glGlass, [D(-1.4, 1.4), 0, D(-1, 1) + i * .7], 0, [0, D(-.2, .2), 0], g); }
   mk(crag(.9, 1.3, .4, 6, () => D(), 1), M.glSalt, [0, .05, .6], 0, [0, D(0, 3), 0], g);
+  caustic(g, D, 2.6, 0, 2.4);
 }
 
 defineArt('glass', {
@@ -96,6 +113,7 @@ defineArt('glass', {
     archLeg: (g, a, D) => { const z = a.side * 8.5;
       mk(crag(2.6, 3.2, 1.6, 8, () => D(), 2), M.glSalt, [0, .5, z], 0, [0, D(0, 3), 0], g);
       mk(prism(2.3, 13.5, .78), M.glGlass, [0, 0, z], 0, [0, a.side * .3, a.side * .04], g);
+      caustic(g, D, 5, 4.5, z);
       for (const y of [2.2, 7.4]) mk(ring(2.25 - y * .03, .16, 1.5, 6), M.glGold, [0, y, z], 0, [H2, 0, a.side * .3], g);
       for (let i = 0; i < 3; i++) { const b = D(0, 6.28); mk(shard(.35, D(1.6, 3), 5, .3), M.glGlassV, [Math.cos(b) * 2.6, .4, z + Math.sin(b) * 2.6], 0, [Math.cos(b) * .5, 0, Math.sin(b) * .5], g); } },
     archTop: (g, _a, D) => {
@@ -124,5 +142,10 @@ defineArt('glass', {
     { let n = 0; for (let i = 0; i < 200 && n < Math.round(30 * K); i++) { const near = i % 4 === 0, a = D(0, 6.28), d = D(40, 60), x = near ? Math.cos(a) * d : D(-170, 170) * K + MAP.out[0] / 2, z = near ? Math.sin(a) * d : D(-140, 140) * K + MAP.out[1] / 2; if (!k.open(x, z, 2.2, { base: true })) continue; n++; k.put(x, z, D(0, 6.28), 2.2, g => saltPlates(g, D)); } }
     // glass fins, all cut the same way by the wind
     { let n = 0; for (let i = 0; i < 160 && n < Math.round(14 * K); i++) { const x = D(-170, 170) * K + MAP.out[0] / 2, z = D(-140, 140) * K + MAP.out[1] / 2; if (!k.open(x, z, 2)) continue; n++; k.put(x, z, .7 + D(-.15, .15), 2, g => fins(g, D)); } }
+    // where players spend their time: way stones and small glass along the road, salt plates and glass by the yards, glass round the ore
+    k.around('road', Math.round(8 * K), 1.6, g => glassClump(g, D, D(1.4, 2.6), 2 + Math.floor(D(0, 2)), .5));
+    k.around('road', Math.round(8 * K), 2, g => saltPlates(g, D));
+    k.around('yard', Math.round(8 * K), 1.8, (g, i) => i % 2 ? saltPlates(g, D) : glassClump(g, D, D(2, 3.5), 3, .6));
+    k.around('site', Math.round(8 * K), 1.8, (g, i) => i % 2 ? fins(g, D) : glassClump(g, D, D(1.8, 3.2), 3, .6));
   },
 });

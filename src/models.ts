@@ -631,6 +631,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
       mk(slab(9, 3, 3.6, 3, .14), M.wallR, [0, 1.6, 0], 0, 0, g); mk(slab(3.6, 2.6, 3.4, 3, .12), M.wallT, [-6.6, 1.3, .4], 0, [0, .2, .1], g); mk(slab(2.2, 2.6, 3.2, 2.6, .2), M.wallD, [5.4, 1.9, 0], 0, 0, g); mk(plate(rrect(2.4, .9, .1), .1, .03), M.visG, [6.5, 2.3, 0], 0, [0, H2, 0], g);
       for (const x of [-3, 0, 3, 5.4]) for (const sz of [-1, 1]) { mk(can(.75, .7, .12), M.rib, [x, .5, sz * 1.9], 0, [Math.PI / 2, 0, 0], g); mk(blob(.7, .7, .2), M.nD, [x, .5, sz * 2.24], 0, 0, g); }
       mk(G.cyl, M.steelD, [4.6, 3.9, -1], [.3, 1.6, .3], 0, g); for (let i = 0; i < 5; i++) mk(shard(.3, 1.4, 5, .3), M.ore, [-2.5 + i * 1.2 + R(-.3, .3), 3.2, R(-.8, .8)], [1, R(.8, 1.3), 1], [R(-.4, .4), 0, R(-.4, .4)], g); });
+    note('hauler', { x: wx, z: wz });
     for (const [x, z] of [[wx - 4, wz - 2], [wx + 4, wz + 2.4]]) { const part = prop('metal', 'Wrecked hauler', x, z, 2.6, 3.4, 1, { solid: true }); part.owner = hull; hull.link.push(part); }
     prop('crystal', 'Spilled ore', wx - 8, wz + 4, 3.5, 1.2, 80, {}, g => { for (let i = 0; i < 6; i++) mk(shard(.25, 1.1, 5, .3), M.ore, [wx - 8 + R(-4, 4), .4, wz + 4 + R(-3, 3)], [1, R(.8, 1.3), 1], [R(-1, 1), 0, R(-1, 1)], g); }); }
   // base dressing

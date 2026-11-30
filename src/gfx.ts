@@ -158,7 +158,7 @@ uniform vec3 uGP[8]; uniform vec3 uSkyT,uSkyM; uniform float uTime,uSheen;
 uniform vec4 uChans[8]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
 #endif
 // What the ground adds on top of its lit colour (the sky seen in it), and how much of it glows of its own accord.
-vec3 gAdd=vec3(0.); float gGlow=0.;
+vec3 gAdd=vec3(0.); float gGlow=0., gPud=0.;
 // The colour of the sky seen in a flat mirror from here: horizon, then the middle band, then overhead.
 vec3 skyIn(vec3 p){ vec3 v=normalize(p-cameraPosition); float e=-v.y; return e<.14?mix(uFog,uSkyM,clamp(e/.14,0.,1.)):mix(uSkyM,uSkyT,clamp((e-.14)/.55,0.,1.)); }
 float fresG(vec3 p){ vec3 v=normalize(p-cameraPosition); return pow(1.-abs(v.y),4.); }
@@ -210,10 +210,17 @@ vec3 groundAt(vec2 p){
     float sr=length(dd-vec2(.5,-.5)*rad); c=mix(c,deep*.72,(1.-smoothstep(rad*.95-fw*.5,rad*.95+fw*.5,sr))*pf*on*.8);
     c=mix(c,hh.x>.5?pale*1.04:earth*.92,(1.-smoothstep(rad-fw*.5,rad+fw*.5,r))*pf*on);
     ink=max(ink,(1.-smoothstep(.014,.014+fw,abs(r-rad)))*pf*on*clamp(.03/fw,0.,1.)*(.35+.65*smoothstep(-.2,.6,dd.x-dd.y)/1.)); }
+#ifdef G_DRY
+  // Dry country: big damp-dark patches, pale streaks the wind has combed out of the sand, tufts of scrub and spilt oil.
+  { float dk=smoothstep(.58,.66,vnoise(p*.045+80.))*(1.-rm); c=mix(c,deep*.82,dk*.45);
+    float wv=vnoise(vec2(p.x*.05+p.y*.02,p.y*.6-p.x*.25)+90.), ws=smoothstep(.62,.7,wv)*(1.-rm)*(1.-dk); c=mix(c,pale*1.06,ws*.55);
+    vec2 tq=p*.55, ti=floor(tq); vec2 th=h2(ti+31.); float ton=step(.86,hash(ti+77.))*(1.-rm)*clamp((.08-lod)/.04,0.,1.); float tr=length(fract(tq)-.5-(th-.5)*.5);
+    c=mix(c,vec3(.36,.3,.16),(1.-smoothstep(.07,.07+fw*.6,tr))*ton); ink=max(ink,(1.-smoothstep(.012,.012+fw,abs(tr-.075)))*ton*.7*clamp(.03/fw,0.,1.)); }
+#endif
 #ifdef G_LINE
-  // old paint down the middle of the road, worn through to the dirt in most places
-  { float dl=(1.-smoothstep(.1,.1+fw,abs(side+(vnoise(vec2(along*.05,3.))-.5)*.3)))*step(.5,fract(along/6.))*smoothstep(.45,.62,vnoise(vec2(along*.35,side*4.)+9.))*rm;
-    c=mix(c,uGP[7],dl*.85); ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(abs(side)-.1)))*dl*.5*clamp(.04/fw,0.,1.)); }
+  // old paint down the middle of the road, worn through to the dirt in places
+  { float dl=(1.-smoothstep(.13,.13+fw,abs(side+(vnoise(vec2(along*.05,3.))-.5)*.3)))*step(.42,fract(along/6.))*smoothstep(.3,.45,vnoise(vec2(along*.35,side*4.)+9.))*rm;
+    c=mix(c,uGP[7],dl*.95); ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(abs(side)-.1)))*dl*.5*clamp(.04/fw,0.,1.)); }
 #endif
 #ifdef G_SALT
   // Salt: the whole floor is broken into big plates, each pushed up at its edge into a white ridge with an inked crack along it,
@@ -230,10 +237,10 @@ vec3 groundAt(vec2 p){
   // Wet: everything darker and a little shiny, and pools of water in the ruts and the low places that show the sky, ringed by the rain.
   { vec3 wp=vec3(p.x,0.,p.y); float pn=vnoise(p*.21+3.)*.7+vnoise(p*.9)*.3, pm=smoothstep(.64,.68,pn+rm*rut*.2+rm*.06), fe=fwidth(pn)+.001;
     c*=.78; gAdd+=skyIn(wp)*fresG(wp)*.08;
-    c=mix(c,deep*.4,pm); gAdd+=skyIn(wp)*(.14+.45*fresG(wp))*pm;
+    c=mix(c,deep*.3,pm); gAdd+=skyIn(wp)*(.3+.6*fresG(wp))*pm; gPud=pm;
     ink=max(ink,(1.-smoothstep(.0,fe*1.6,abs(pn+rm*rut*.2+rm*.06-.66)))*.55*clamp(.05/fw,0.,1.));
     vec2 rq=p*3.2, ri=floor(rq); float rh=hash(ri), ph=fract(uTime*1.3+rh), rr=length(fract(rq)-.5-(h2(ri)-.5)*.4);
-    gAdd+=vec3(.5,.55,.6)*(1.-smoothstep(.0,.03+fw,abs(rr-ph*.42)))*(1.-ph)*pm*clamp(.03/fw,0.,1.)*.45; }
+    gAdd+=vec3(.5,.55,.6)*(1.-smoothstep(.0,.03+fw,abs(rr-ph*.42)))*(1.-ph)*max(pm,.3)*clamp(.03/fw,0.,1.)*.45; }
 #endif
 #ifdef G_CHAN
   { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<8;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
@@ -242,6 +249,8 @@ vec3 groundAt(vec2 p){
     float fl=vnoise(vec2(ca*.18-uTime*uChanV,dot(p,vec2(-cdir.y,cdir.x))*2.2)), st=smoothstep(.7,.76,fl)*cm;
     vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2)); c=mix(c,wc,cm);
     ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(fl-.7)))*cm*.35*clamp(.04/fw,0.,1.));
+    // foam where the water breaks at the banks
+    { float bf=(1.-smoothstep(0.,.7+fw,abs(cd-we+.35)))*smoothstep(.35,.6,vnoise(vec2(ca*.5-uTime*uChanV*1.6,cd*3.)))*(1.-uChanE); c=mix(c,vec3(.86,.9,.9),bf*.85); gPud=max(gPud,cm*.6); }
     vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)); }
 #endif
   c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
@@ -400,7 +409,12 @@ void main(){
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
       if(dd<r*r){ float q=1.-sqrt(dd)/r+nz*.05, nl=dot(wn,dl)*inversesqrt(dd+1e-4); pl+=uPLc[i]*(smoothstep(0.,.55,q)*.4+smoothstep(.42,.47,q)*.28+smoothstep(.72,.77,q)*.32)*(smoothstep(-.3,.2,nl)*.82+.18); } }
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
-    pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
+    pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl;
+#ifdef GROUND
+    // standing water shows the lamp too: a bright smear in every puddle inside its pool
+    col+=pl*gPud*.85;
+#endif
+    }
 #ifdef BLOOM
   float em=min(1.,uEmis+vEm+bl.a*.8);
 #elif defined(GROUND)
@@ -409,6 +423,17 @@ void main(){
   float em=min(1.,uEmis+vEm);
 #endif
   col=mix(col,base*1.08,em);
+#ifdef GLASS
+  // Glass: the body is pale and lit from inside, brightest where you look straight into it; its rim catches the sky; the sun makes hard
+  // white glints; and the far faces, drawn first, show faintly through the near ones.
+  { float fr=1.-max(dot(n,normalize(-vP)),0.), ff=gl_FrontFacing?1.:0.;
+    col=mix(col,base*mix(uAmbT,uSunT,.5)*1.02,.5);
+    col+=base*(.16+.2*(1.-fr))*mix(.5,1.,ff)*(.5+.5*ky);
+    col+=vec3(.72,.94,1.)*smoothstep(.5,.9,fr)*.55*ff;
+    vec3 hv=normalize(normalize(vL)+normalize(-vP)); float g=pow(max(dot(n,hv),0.),90.);
+    col=mix(col,vec3(1.),smoothstep(.35,.45,g)*ky*ff);
+    if(!gl_FrontFacing) col=col*vec3(.62,.72,.85); }
+#endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
   // The map view looks straight down through all of it from high up, so weather is kept from blotting it out.
@@ -423,6 +448,9 @@ void main(){
   // an opaque thing that glows says so in alpha, which nothing else reads; the post pass lets it spill light
   gl_FragColor=vec4(col,uOpacity*(1.-min(em,1.)*.9));
 #endif
+#ifdef GLASS
+  gl_FragColor.a=gl_FrontFacing?.8:.55;
+#endif
 }`;
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
@@ -433,11 +461,11 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
 export const GROUND_PAL: [number, number, number][] = [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]];
 export const CLIFF_PAL: [number, number, number][] = [[.66, .3, .2], [.8, .42, .25], [.87, .53, .32], [.58, .26, .185], [.86, .62, .42], [.2, .08, .07]];
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
-export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
+export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** Glass: lit from inside, a bright rim, hard white glints, and the far side faintly seen through. */ glass?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
-    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
+    vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || (o.glass ? THREE.DoubleSide : THREE.FrontSide), defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : o.glass ? { GLASS: 1 } : {}, ...(o.glass ? { transparent: true } : {}),
   });
 }
 /** A copy of a toon material for things held in the hand: see VM in the shader. Copies are kept, one per material. */
@@ -519,10 +547,12 @@ export function setLayer(o: THREE.Object3D, layer: number) { o.traverse(x => x.l
 // ---------------------------------------------------------------- sky
 // Dust in the air: specks that drift on the wind in a box that follows the camera. Where the sun reaches them they catch it, and in the
 // shadow of a building they go dull, so a shaft of light between two sheds shows as a shaft. Count, speed and colour come from the hour.
-const MOTEU = { uCam: { value: V3() }, uDrift: { value: V3() }, uPxH: { value: 600 }, uCol: { value: V3(1, 1, 1) }, uAmt: { value: 0 }, uKey: { value: 1 }, uSize: { value: 1 } };
+const MOTEU = { uCam: { value: V3() }, uDrift: { value: V3() }, uPxH: { value: 600 }, uCol: { value: V3(1, 1, 1) }, uAmt: { value: 0 }, uKey: { value: 1 }, uSize: { value: 1 }, uKind: { value: 0 }, uT: { value: 0 } };
+/** Speck kinds by name (theme.ts air.specks): dust drifts, rain is drawn as streaks (and its specks are spray), ash tumbles grey with embers that rise, spores float down and glow. */
+export const SPECK_KIND: Record<string, number> = { dust: 0, rain: 1, ash: 2, spore: 3 };
 /** What a place puts in its air and over its picture (theme.ts): the kind of specks and how many, their colour if it is their own, how fast they
  *  fall and how big they are; rain; and heat shimmer near the ground. The plain map has dust and nothing else. Low picture quality turns all of it off. */
-export const LOOK = { specks: 'dust', speckN: 1, speckCol: null as [number, number, number] | null, fall: 0, size: 1, rain: 0, rainCol: [.72, .8, .86] as [number, number, number], shimmer: 0 };
+export const LOOK = { specks: 'dust', speckN: 1, speckCol: null as [number, number, number] | null, fall: 0, size: 1, rain: 0, rainCol: [.72, .8, .86] as [number, number, number], shimmer: 0, sat: 1 };
 const MOTE_N = 1400; let moteGeo: THREE.BufferGeometry | null = null, moteMat: THREE.ShaderMaterial | null = null;
 function makeMotes() {
   if (!moteGeo) { let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = new Float32Array(MOTE_N * 3), a = new Float32Array(MOTE_N); for (let i = 0; i < MOTE_N; i++) { p[i * 3] = r(); p[i * 3 + 1] = r(); p[i * 3 + 2] = r(); a[i] = r(); }
@@ -530,13 +560,18 @@ function makeMotes() {
   if (!moteMat) moteMat = new THREE.ShaderMaterial({ uniforms: { ...MOTEU, uShadow: SHARED.uShadow, uShadowMat: SHARED.uShadowMat }, transparent: true, depthWrite: false,
     // the picture's fourth channel says what glows: a speck takes a little off it, so it glows a little, as dust in a sunbeam and a firefly both do
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    vertexShader: `uniform vec3 uCam,uDrift; uniform float uPxH,uSize; uniform mat4 uShadowMat; uniform sampler2D uShadow; attribute float aR; varying float vA,vLit; const vec3 B=vec3(26.,10.,26.);
-    void main(){ vec3 q=position*B+uDrift*(.6+.8*aR); vec3 w=vec3(mod(q.x-uCam.x,B.x)-B.x*.5,mod(q.y,B.y),mod(q.z-uCam.z,B.z)-B.z*.5), wp=vec3(uCam.x+w.x,w.y+.15,uCam.z+w.z);
-      vec4 mv=viewMatrix*vec4(wp,1.); gl_Position=projectionMatrix*mv; float dist=-mv.z; gl_PointSize=clamp(.06*(.5+aR)*uPxH/max(dist,.3)*uSize,2.,uPxH*.017*uSize);
+    vertexShader: `uniform vec3 uCam,uDrift; uniform float uPxH,uSize,uKind,uT; uniform mat4 uShadowMat; uniform sampler2D uShadow; attribute float aR; varying float vA,vLit,vE; const vec3 B=vec3(26.,10.,26.);
+    void main(){ vec3 q=position*B+uDrift*(.6+.8*aR); vE=0.;
+      // ash tumbles and a few embers rise against it; spores sink slowly, swaying from side to side
+      if(uKind>1.5&&uKind<2.5){ float em=step(.9,aR); vE=em; q.y+=em*uT*(1.2+aR)*2.4-(1.-em)*uT*.35; q.x+=sin(uT*(.7+aR)+aR*40.)*.6; }
+      if(uKind>2.5){ q.y-=uT*(.25+.2*aR); q.x+=sin(uT*.5+aR*30.)*1.6; q.z+=cos(uT*.37+aR*20.)*1.2; vE=.5; } vec3 w=vec3(mod(q.x-uCam.x,B.x)-B.x*.5,mod(q.y,B.y),mod(q.z-uCam.z,B.z)-B.z*.5), wp=vec3(uCam.x+w.x,w.y+.15,uCam.z+w.z);
+      vec4 mv=viewMatrix*vec4(wp,1.); gl_Position=projectionMatrix*mv; float dist=-mv.z; float sz=uSize*(uKind>1.5&&uKind<2.5?(.7+.6*abs(sin(uT*3.+aR*50.))):1.); gl_PointSize=clamp(.06*(.5+aR)*uPxH/max(dist,.3)*sz,2.,uPxH*.017*sz);
       vA=smoothstep(.6,3.,dist)*(1.-smoothstep(9.,13.,length(w.xz)))*(.4+.6*aR);
       vec4 sc=uShadowMat*vec4(wp,1.); vec3 p=sc.xyz/sc.w*.5+.5; vLit=(p.x<0.||p.x>1.||p.y<0.||p.y>1.||p.z>1.)?1.:step(p.z-.002,texture2D(uShadow,p.xy).x); }`,
-    fragmentShader: `precision highp float; uniform vec3 uCol; uniform float uAmt,uKey; varying float vA,vLit;
-    void main(){ float a=(1.-smoothstep(.2,.5,length(gl_PointCoord-.5)))*vA*uAmt*mix(.28,1.,mix(1.,vLit,uKey)); if(a<.004) discard; gl_FragColor=vec4(uCol,a); }` });
+    fragmentShader: `precision highp float; uniform vec3 uCol; uniform float uAmt,uKey,uKind; varying float vA,vLit,vE;
+    void main(){ vec2 pc=gl_PointCoord-.5; float r=uKind>1.5&&uKind<2.5&&vE<.5?max(abs(pc.x),abs(pc.y))*1.15:length(pc); float a=(1.-smoothstep(.2,.5,r))*vA*uAmt*mix(.28,1.,mix(1.,vLit,uKey));
+      vec3 c=uCol; if(uKind>1.5&&uKind<2.5&&vE>.5){ c=vec3(1.,.55,.2); a=min(1.,a*2.2); } if(uKind>2.5){ c=mix(uCol,vec3(.75,1.,.7),.5); a*=1.25; }
+      if(a<.004) discard; gl_FragColor=vec4(c,a*(1.-vE*.5)); }` });
   const pts = new THREE.Points(moteGeo, moteMat); pts.frustumCulled = false; pts.renderOrder = 5; setLayer(pts, L_FX); return pts;
 }
 /** Rain: streaks that fall through a box that follows the camera, slanted by the wind and stretched along their fall, brightest where a lamp or
@@ -552,10 +587,10 @@ function makeRain() {
     vertexShader: `uniform vec3 uCam; uniform float uT,uPx; uniform vec2 uWind; attribute vec2 aC; varying float vA,vX; const vec3 B=vec3(34.,16.,34.);
     void main(){ float sp=13.+position.y*5.; vec3 v=vec3(uWind.x,-sp,uWind.y); vec3 q=position*B+v*uT*(.9+.2*position.z);
       vec3 w=vec3(mod(q.x-uCam.x,B.x)-B.x*.5,mod(q.y-uCam.y+2.,B.y)-2.,mod(q.z-uCam.z,B.z)-B.z*.5), wp=uCam+w; wp.y=max(w.y+uCam.y,-.2);
-      vec3 tail=wp-normalize(v)*(1.1+.9*position.x);
+      vec3 tail=wp-normalize(v)*(.22+.3*position.x);
       vec4 a=viewMatrix*vec4(wp,1.), b=viewMatrix*vec4(tail,1.); vec4 m=mix(a,b,aC.y); vec2 d0=b.xy/max(-b.z,.1)-a.xy/max(-a.z,.1); float dl=length(d0); vec2 dir=dl>1e-6?d0/dl:vec2(0.,1.);
       m.xy+=vec2(-dir.y,dir.x)*aC.x*.009*max(-m.z,.3)/(.8+.4*uPx)*.6; gl_Position=projectionMatrix*m;
-      float dist=-a.z; vA=smoothstep(.4,1.6,dist)*(1.-smoothstep(12.,17.,length(w.xz)))*(.45+.55*position.z); vX=aC.x; }`,
+      float dist=-a.z; vA=(.25+.75*smoothstep(1.5,9.,dist))*smoothstep(.4,1.6,dist)*(1.-smoothstep(12.,17.,length(w.xz)))*(.45+.55*position.z)*.42; vX=aC.x; }`,
     fragmentShader: `precision highp float; uniform vec3 uCol; uniform float uAmt; varying float vA,vX; void main(){ float a=(1.-abs(vX))*vA*uAmt; if(a<.004) discard; gl_FragColor=vec4(uCol,a*.5); }` });
   rainMesh = new THREE.Mesh(geo, mat); rainMesh.frustumCulled = false; rainMesh.renderOrder = 6; setLayer(rainMesh, L_FX); return rainMesh;
 }
@@ -579,12 +614,14 @@ export function makeCone() {
   const m = new THREE.Mesh(coneGeo, coneMat); m.frustumCulled = true; m.renderOrder = 4; setLayer(m, L_FX); return m;
 }
 /** What the sky reads each frame. The far air is shared with everything else, so the land fades into the sky's own horizon. */
-const SKYU = { uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 } };
+const SKYU = { uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 }, uStorm: { value: 0 }, uFlashK: { value: 0 }, uFlashA: { value: 0 } };
+/** The planet, its ring and the moon: a storm hides them. */
+const BODIES: THREE.Object3D[] = [];
 export function makeSky() {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPx: SHARED.uPx, uFog: SHARED.uFog, uFogS: SHARED.uFogS, ...SKYU }, side: THREE.BackSide, depthWrite: false,
     vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform float uPx,uStars,uCover,uTime; ${NOISE}
+    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform float uPx,uStars,uCover,uTime,uStorm,uFlashK,uFlashA; ${NOISE}
     void main(){ vec3 d=normalize(vD); float h=d.y;
       float t=h+(vnoise(d.xz*5.+d.y*3.)-.5)*.05; t=floor(t*14.)/14.;
       float sd=dot(d,normalize(uSunD)), kd=pow(max(dot(d,normalize(uKeyD)),0.),3.);
@@ -603,22 +640,28 @@ export function makeSky() {
       col=mix(col,col*.84,step(dt,.36*(1.-clamp(h*3.2,0.,1.))));
       vec2 sv=vec2(atan(d.z,d.x)*150.,h*240.), sg=floor(sv); float st=hash(sg), sr=length(fract(sv)-.5);
       col=mix(col,vec3(1.,.95,.85),step(.988,st)*(1.-smoothstep(.1+.25*fract(st*77.),.16+.3*fract(st*77.),sr))*uStars*smoothstep(.06,.3,h)*(.6+.4*sin(uTime*(1.5+st*40.)+st*90.))*(1.-smoothstep(th,th+.02,c)*band));
+      // A storm: the whole sky is cloud, in drawn bands with dark undersides and an inked edge, lit from inside where the lightning is.
+      if(uStorm>0.){ vec2 cp=vec2(d.x*2.4+d.z*1.7+uTime*.01,h*7.); float n1=vnoise(cp)*.6+vnoise(cp*2.6+3.)*.3+vnoise(cp*7.)*.1, n2=vnoise(cp+vec2(0.,.45))*.6+vnoise((cp+vec2(0.,.45))*2.6+3.)*.3+vnoise((cp+vec2(0.,.45))*7.)*.1;
+        float lay=floor(n1*5.)/5., under=clamp((n2-n1)*6.+.5,0.,1.); vec3 lid=uCloud*(.55+lay*.7); lid=mix(lid,lid*.45,under*.8);
+        float ed=1.-smoothstep(.0,.012,abs(fract(n1*5.)-.02)); lid=mix(lid,lid*.3,ed*.6);
+        float fd=dot(normalize(d.xz+1e-4),vec2(-sin(uFlashA),-cos(uFlashA))), fl=uFlashK*smoothstep(.4,.95,fd)*smoothstep(.45,.75,n1); lid+=vec3(.8,.86,1.)*fl*.9+vec3(.5,.55,.65)*uFlashK*.25;
+        col=mix(col,lid,uStorm*smoothstep(-.03,.06,h)); }
       if(h<0.) col=hor;
       // the disc and the ring of sky round it glow
-      gl_FragColor=vec4(col,1.-(disc*.8+halo*.25)*step(0.,h)); }`,
+      gl_FragColor=vec4(col,1.-(disc*.8+halo*.25)*step(0.,h)*(1.-uStorm)); }`,
   });
   const g = new THREE.Group();
   setLayer(mk(new THREE.SphereGeometry(2600, 32, 20), mat, 0, 0, 0, g), L_FX); g.add(makeMotes()); offDice(() => { g.add(makeRain()); g.add(makeBolt()); });   // made on dice of their own: three.js draws an id from Math.random for each
   const pd = V3(.5, .3, -1).normalize().multiplyScalar(1500);
-  mk(G.sph, M.planet, [pd.x, pd.y, pd.z], [470, 470, 470], [.3, 0, .35], g);
-  mk(new THREE.RingGeometry(300, 430, 48), M.ring, [pd.x, pd.y, pd.z], 0, [Math.PI / 2 - .32, .35, 0], g);
+  BODIES.length = 0; BODIES.push(mk(G.sph, M.planet, [pd.x, pd.y, pd.z], [470, 470, 470], [.3, 0, .35], g));
+  BODIES.push(mk(new THREE.RingGeometry(300, 430, 48), M.ring, [pd.x, pd.y, pd.z], 0, [Math.PI / 2 - .32, .35, 0], g));
   const md = V3(1, .2, .12).normalize().multiplyScalar(1500);
-  mk(G.sph, M.planet, [md.x, md.y, md.z], [150, 150, 150], [1, 0, .2], g);
+  BODIES.push(mk(G.sph, M.planet, [md.x, md.y, md.z], [150, 150, 150], [1, 0, .2], g));
   return g;
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight,uShim; uniform vec2 uSunUV; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uOLift,uVig,uPunch,uFlare,uAsp,uFarInk,uNight,uShim,uRain,uRainS; uniform vec3 uRainC; uniform vec2 uSunUV; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
 float edgeAt(vec2 u, vec2 sp){
@@ -670,6 +713,10 @@ void main(){
   vec3 col=texture2D(tC,vUv).rgb;
   // Heat off a hot flat: the far ground wavers, the sky above it does not.
   if(uShim>0.&&uOrtho<.5){ float dd=lin(vUv), hk=uShim*smoothstep(18.,110.,dd)*(1.-smoothstep(700.,1200.,dd)); if(hk>0.){ vec2 so=vec2(vnoise(vec2(vUv.x*34.,vUv.y*120.-uTime*3.1))-.5,vnoise(vec2(vUv.x*22.+7.,vUv.y*90.-uTime*2.3))-.5)*hk*vec2(.0045,.0028); col=texture2D(tC,vUv+so).rgb; } }
+  // Rain further off: a soft slanted curtain of streaks that thickens with distance and greys the far rock.
+  if(uRain>0.&&uOrtho<.5){ float dd=lin(vUv), far=smoothstep(10.,70.,dd); vec2 sp=gl_FragCoord.xy/uPx; float rx=(sp.x+sp.y*uRainS)/5., cx=floor(rx);
+    float ln=(1.-smoothstep(.06,.2,abs(fract(rx)-.5)))*smoothstep(.5,.75,vnoise(vec2(cx*1.73,sp.y/38.+uTime*(6.+hash(vec2(cx,2.))*3.)+hash(vec2(cx,7.))*20.)));
+    col=mix(col,uRainC,uRain*.3*smoothstep(25.,220.,dd)); col=mix(col,uRainC*1.35,ln*far*uRain*.22); }
   if(uOrtho<.5&&uAO>0.){ float d0=lin(vUv); if(d0<140.){ float oc=hollow(vUv,d0)*uAO; col*=mix(vec3(1.),vec3(.42,.36,.56),oc); } }
   // Worn edges: a light line just inside the ink on the side that faces the sun, along an outside edge or a ridge.
   if(uOrtho<.5&&uGrit>0.){ float d0=lin(vUv); if(d0<60.){
@@ -703,6 +750,8 @@ void main(){
   if(uOrtho<.5){ vec2 vq=vUv-.5; col*=1.-uVig*smoothstep(.25,.95,dot(vq,vq)*2.2); }
   // The sky steps back: paler and less teal under the grade, so it is a backdrop and not the loudest thing in the frame.
   if(uOrtho<.5&&uGrit>0.&&lin(vUv)>900.){ float sl=dot(col,vec3(.3,.59,.11)); col=mix(col,mix(vec3(sl),col,.6)*vec3(1.,.99,1.02)+vec3(.04,.035,.045),uGrit); }
+  // From above in a storm the grade's firm curve would crush the whole map to black: the map view is lifted before it.
+  if(uOLift>1.) col=mix(col,pow(max(col,vec3(0.)),vec3(.55))*1.08,min(1.,uOLift-1.));
   col=mix(vec3(dot(col,vec3(.3,.59,.11))),col,1.18*uSat);
   // The grade: a firmer curve so darks go properly dark, colour held back a little, cool shadows under warm lights.
   { vec3 g=clamp(col,0.,1.); float l=dot(g,vec3(.3,.59,.11)); g=mix(g,g*g*(3.-2.*g),min(1.,.75+.13*uPunch)); { float gl2=dot(g,vec3(.3,.59,.11)), sa=max(g.r,max(g.g,g.b))-min(g.r,min(g.g,g.b)); g=mix(vec3(gl2),g,.9+uPunch*(.34-.2*sa)); }
@@ -729,13 +778,16 @@ void main(){ vec2 st=(uSunUV-vUv)*uLen/12., p=vUv+st*fract(52.9829189*fract(dot(
   for(int i=0;i<12;i++){ float v; if(uOpen>.5&&(p.x<0.||p.x>1.||p.y<0.||p.y>1.)){ v=1.-smoothstep(0.,1.25,length((p-uSunUV)*vec2(uAsp,1.))); v=v*v*v; } else v=texture2D(tC,p).r; a+=v*w; ws+=w; w*=.92; p+=st; } gl_FragColor=vec4(vec3(a/ws),1.); }`;
 const SUNV = new THREE.Vector3(), lum3 = (c: number[]) => c[0] * .3 + c[1] * .59 + c[2] * .11;
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
+/** True for the views that look down on the map from high up (the command view and the full map), which are graded for reading. */
+const FWD = new THREE.Vector3();
+export const fromAbove = (cam: THREE.Camera) => (cam as any).isOrthographicCamera || (cam.position.y > 25 && cam.getWorldDirection(FWD).y < -.55);
 export const farInkOf = (cam: THREE.Camera) => (cam as any).isOrthographicCamera ? 0 : Math.min(1, Math.max(0, (cam.position.y - 14) / 40));
 /** Called before every draw with the scene, the camera and the picture height in pixels (levels of detail, src/meshes.ts). */
 export const PRE_DRAW: ((scene: THREE.Scene, cam: THREE.Camera, h: number) => void)[] = [];
 /** Called with true just before the shadow map is drawn and false just after (src/meshes.ts draws bodies' shadows from a coarser model). */
 export const SHADOW_SWAP: ((on: boolean) => void)[] = [];
 export class Pipeline {
-  /** The storm's state (light.ts SKYX), for pictures and tests. */ readonly skyx = SKYX;
+  /** The storm's state (light.ts SKYX), the look of the air (LOOK) and where the sun is, for pictures and tests. */ readonly skyx = SKYX; readonly look = LOOK; readonly sunDir = SUNDIR;
   /** How much white the last second or two has already put on the screen, 0 to 1 (see flashShown). */
   private flashTired = 0; private flashAt = -1;
   /** The white frame as drawn. One blast gets its flash; a barrage does not hold the screen white. Each flash drawn tires the next ones
@@ -790,7 +842,7 @@ export class Pipeline {
     SHARED.uShadow.value = this.rtS.depthTexture; SHARED.uShadowTex.value = 1 / S;
     this.rtC = new THREE.WebGLRenderTarget(4, 4); this.rtN = new THREE.WebGLRenderTarget(4, 4);
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uShim: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uShim: { value: 0 }, uRain: { value: 0 }, uRainS: { value: .2 }, uRainC: { value: V3(.6, .66, .7) }, uOLift: { value: 1 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -854,12 +906,13 @@ export class Pipeline {
       m.uCam.value.copy(cam.position); m.uDrift.value.copy(this.gust); m.uPxH.value = this.h * cam.projectionMatrix.elements[5] * .5; m.uKey.value = ENV.key; m.uAmt.value = ortho || this.shafts <= 0 ? 0 : Math.min(.9, .42 + ENV.motes * .07);
       { const nk = ENV.stars, dk = 1 - nk; m.uCol.value.set(Math.min(1, ENV.fog[0] * .4 + .62) * dk + nk, Math.min(1, ENV.fog[1] * .4 + .6) * dk + .86 * nk, Math.min(1, ENV.fog[2] * .4 + .56) * dk + .36 * nk); }   // by night they are fireflies   // lighter than the air behind them, or they cannot be seen
       // a place's own specks: their colour, size, how many and how fast they fall
-      if (LOOK.speckCol) { const c = LOOK.speckCol, nk = ENV.stars; m.uCol.value.set(c[0], c[1], c[2]).multiplyScalar(1 - nk * .35); } this.gust.y -= dt * LOOK.fall; m.uSize.value = LOOK.size;
+      if (LOOK.speckCol) { const c = LOOK.speckCol, nk = ENV.stars; m.uCol.value.set(c[0], c[1], c[2]).multiplyScalar(1 - nk * .35); } this.gust.y -= dt * LOOK.fall; m.uSize.value = LOOK.size; m.uKind.value = SPECK_KIND[LOOK.specks] ?? 0; m.uT.value = this.time;
       if (moteGeo) moteGeo.setDrawRange(0, Math.min(MOTE_N, Math.round(220 * ENV.motes * LOOK.speckN)));
       // rain: the place's own and the weather's, off from above and at Low picture quality
-      { const ra = ortho || this.shafts <= 0 ? 0 : Math.min(1, LOOK.rain + SKYX.rain), R2 = RAINU; R2.uAmt.value = ra; if (rainMesh) rainMesh.visible = ra > .01; R2.uCam.value.copy(cam.position); R2.uT.value = this.time; R2.uWind.value.set(1.5 + wd * 2.2, .6 + wd * .7); R2.uPx.value = this.px;
+      { const ra = ortho || this.shafts <= 0 ? 0 : Math.min(1, LOOK.rain + SKYX.rain), R2 = RAINU; R2.uAmt.value = ra; if (rainMesh) rainMesh.visible = ra > .01; R2.uCam.value.copy(cam.position); R2.uT.value = this.time; const gs = 1 + Math.sin(this.time * .41) * .45 + Math.sin(this.time * 1.27) * .2; R2.uWind.value.set((1.5 + wd * 2.2) * gs, (.6 + wd * .7) * gs); if (rainMesh) rainMesh.geometry.setDrawRange(0, Math.round(RAIN_N * 6 * Math.min(1, .15 + ra * .2))); R2.uPx.value = this.px;
         const lit = .95 + ENV.key * .2 + this.flashK * 1.2 + lum3(ENV.fog) * .3; R2.uCol.value.set(LOOK.rainCol[0], LOOK.rainCol[1], LOOK.rainCol[2]).multiplyScalar(Math.min(1.6, lit)); }
-      if (boltMesh) { boltMesh.visible = this.flashK > .3 && !ortho; boltMesh.rotation.y = SKYX.flashA; } }
+      if (boltMesh) { boltMesh.visible = this.flashK > .3 && !ortho; boltMesh.rotation.y = SKYX.flashA; }
+      const st = Math.min(1, SKYX.rain * 1.4); SKYU.uStorm.value = st; SKYU.uFlashK.value = this.flashK * st; SKYU.uFlashA.value = SKYX.flashA; for (const b of BODIES) b.visible = st < .5; if (st > 0) SKYU.uStars.value *= 1 - st; }
     if (this.frameN++ % this.shadowEvery === 0 || shadows) {
       sun.left = sun.bottom = -span / 2; sun.right = sun.top = span / 2; sun.updateProjectionMatrix();
       sun.position.copy(focus).addScaledVector(LIGHT, 220); sun.lookAt(focus); sun.updateMatrixWorld();
@@ -870,13 +923,17 @@ export class Pipeline {
       for (const f of SHADOW_SWAP) f(false);
     }
 
+    // From above the map has to read at any hour and in any weather: dark air is lifted and thick air thinned for the view from the sky.
+    const S0 = SHARED, amb0 = S0.uAmbT.value.toArray(), fog0 = S0.uFogD.value, ort = fromAbove(cam);
+    if (ort) { const L = lum3(amb0) + lum3(S0.uSunT.value.toArray()) * S0.uKey.value * .6, k = Math.max(1, Math.min(2.6, 1.35 / Math.max(.05, L))); S0.uAmbT.value.multiplyScalar(k); if (SKYX.rain > 0) S0.uFogD.value = fog0 * .45; }
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);
     r.setRenderTarget(this.rtC); r.setClearColor(0xffdc94, 1); r.clear(); r.render(scene, cam);
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
 
-    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
+    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat * LOOK.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();
+    { const ra = this.shafts > 0 ? Math.min(1, LOOK.rain + SKYX.rain) : 0, ot = fromAbove(cam); u.uRain.value = ot ? ra * .3 : ra; u.uOLift.value = ot ? 1 + ra * .95 : 1; u.uRainS.value = .18 + ENV.wind * .05 + Math.sin(this.time * .41) * .08; u.uRainC.value.fromArray(ENV.fog).multiplyScalar(1 + this.flashK * .8); }
     SHARED.uTime.value = this.time; u.uShim.value = this.shafts > 0 ? LOOK.shimmer * Math.min(1, ENV.key * 1.2) : 0;
     SHARED.uGrit.value = this.grit; u.uGlow.value = this.glow * .9 * ENV.glow; SKYU.uTime.value = this.time; SHARED.uCloudO.value.set(this.time * .011 * (1 + ENV.wind * .6), this.time * .004);
     if (this.glow > 0) { const [a, b] = this.rtG, g = this.glowMat, bl = this.blurMat;
@@ -902,6 +959,7 @@ export class Pipeline {
     r.setRenderTarget(null);
     if (this.rect) { const q = this.rect; r.setViewport(q[0], q[1], q[2], q[3]); r.setScissor(q[0], q[1], q[2], q[3]); r.setScissorTest(true); r.render(this.postScene, this.postCam); r.setScissorTest(false); r.setViewport(0, 0, this.cw, this.ch); }
     else r.render(this.postScene, this.postCam);
+    if (ort) { S0.uAmbT.value.fromArray(amb0); S0.uFogD.value = fog0; }
   }
 }
 /** One player's part of a split screen. It stands in for the pipeline, keeps that player's own flash and static, and draws into its own rectangle. */

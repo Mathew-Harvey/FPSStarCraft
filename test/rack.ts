@@ -19,7 +19,7 @@ import { MemoryStore, RackSave } from '../src/loot/save';
 import { ownAttackCard } from '../src/loot/show';
 import { rackCounts } from '../src/career';
 import { KB, loadKeys, fk } from '../src/keys';
-import { LOOT_KEYS } from '../src/loot/input';
+import { LOOT_KEYS, takeKey } from '../src/loot/input';
 initHeadless();
 const BOT_MD5 = '9a8eec0c25fabce9e6802dd8ebd8d007';
 let fails = 0; const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -72,10 +72,10 @@ const A = find('rifle', 'prize'), B = find('scatter', 'fitted'), C = find('pisto
   const bk = g.addBuilding('bunkhouse', H, Math.round(x), Math.round(z + 12), true); me.pos.set(bk.pos.x + bk.hx + 2, 0, bk.pos.z); frames(g, 2);
   let rack = emptyRack(1); for (const [id, it] of [['a1', A], ['b1', B]] as [string, Item][]) rack = (addItem(rack, { code: it.code, id, at: 1 }) as any).rack;
   const save = new RackSave({ store: new MemoryStore(), delay: 1e9 }); save.rack = rack; L.rack = savedRack(save, true);
-  frame(g, [LOOT_KEYS.rack]); L.rackSel = 1; frame(g, ['KeyE']);
+  frame(g, [LOOT_KEYS.rack]); L.rackSel = 1; frame(g, [takeKey()]);
   check(c.slots[1] === 0 && save.rack.items.length === 2 && /back on the rack/.test(L.note), `putting a brought gun back empties the hand and adds no copy (${save.rack.items.length} on the rack: "${L.note}")`);
-  L.rackSel = 2 + 1; frame(g, ['KeyE']); check(c.slots[1] === B.code && save.rack.items.length === 1, 'a gun not in the hands can be taken down offline (it leaves the rack)');
-  L.rackSel = 2; frame(g, ['KeyE']); check(c.slots[1] === B.code && save.rack.items.length === 1 && /hands|in your hands/i.test(L.note), `but not one already in the hands, nor into full hands ("${L.note}")`);
+  L.rackSel = 2 + 1; frame(g, [takeKey()]); check(c.slots[1] === B.code && save.rack.items.length === 1, 'a gun not in the hands can be taken down offline (it leaves the rack)');
+  L.rackSel = 2; frame(g, [takeKey()]); check(c.slots[1] === B.code && save.rack.items.length === 1 && /hands|in your hands/i.test(L.note), `but not one already in the hands, nor into full hands ("${L.note}")`);
 }
 // ---------------------------------------------------------------- 3. a Tuning's card compares against the body's own attack
 {
@@ -130,7 +130,7 @@ const A = find('rifle', 'prize'), B = find('scatter', 'fitted'), C = find('pisto
     const [x, z] = open(g), me = g.spawn(kind as any, H, x, z); g.possess(me, true); (g as any).safeT = 1e9;
     const it = find(family, 'prize'), L = lootOf(g), c = carryOf(L, OFFLINE_PID); c.slots = [it.code, 0]; c.drawn = 0;
     const bk = g.addBuilding(bld as any, H, Math.round(x), Math.round(z + 12), true); me.pos.set(bk.pos.x + bk.hx + 2, 0, bk.pos.z); frames(g, 2);
-    L.rack = savedRack(save, true); frame(g, [LOOT_KEYS.rack]); L.rackSel = 0; frame(g, ['KeyE']);
+    L.rack = savedRack(save, true); frame(g, [LOOT_KEYS.rack]); L.rackSel = 0; frame(g, [takeKey()]);
     return { it, note: L.note, g };
   };
   const v = put(1, 'cantor', 'broodpit', 'edge'), gl = put(2, 'snapper', 'mothercap', 'fang');

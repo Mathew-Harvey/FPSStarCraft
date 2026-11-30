@@ -8,7 +8,7 @@ import { UNIT } from './data';
 import { sfx } from './audio';
 import { keyText, fk, fixedKeys, chargeId } from './keys';
 import { KIT, NEW, FAMILY, chargedOf, type Charged, type NewAbility, type Slot, type Verb } from './kit';
-import type { Target } from './core/ability';
+import { abilitiesOf, type Target } from './core/ability';
 
 /** Dials: how long C is held before the radial opens (s); the icon size in the row (px); how far away the charged move's sound carries (m). */
 export const KITSHOW = { radialT: .25, icon: 40, iconQ: 54, hear: 160, column: 16,
@@ -23,7 +23,8 @@ interface ShowState { marks: Mark[]; views: View[] }
 const SS = new WeakMap<Game, ShowState>();
 const RING = new THREE.RingGeometry(.86, 1, 40), COL = new THREE.CylinderGeometry(.5, .8, 1, 16, 1, true), DOME = new THREE.SphereGeometry(1, 20, 12);
 const mats = new Map<number, THREE.MeshBasicMaterial>();
-function matOf(col: number) { let m = mats.get(col); if (!m) mats.set(col, m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .7, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); return m; }
+/** Plain blending, not added light: an added glow vanished against the bright desert. */
+function matOf(col: number) { let m = mats.get(col); if (!m) mats.set(col, m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .7, depthWrite: false, side: THREE.DoubleSide })); return m; }
 function mark(g: Game, geo: THREE.BufferGeometry, col: number, x: number, y: number, z: number, s0: number, grow: number, life: number, follow: Unit | null = null, flat = true) {
   let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] });
   let k = S.marks.find(q => q.t <= 0); if (!k) { if (S.marks.length >= 48) return; const m = new THREE.Mesh(geo, matOf(col).clone()); m.renderOrder = 5; m.frustumCulled = false; g.scene.add(m); k = { m, t: 0, life: 1, grow: 0, s0: 1, follow: null, y: 0, spin: 0 }; S.marks.push(k); }
@@ -54,7 +55,8 @@ export function showCharged(g: Game, u: Unit, c: Charged) {
   if (off(g)) return; const F = fam(u), side = KIT[u.kind]?.side ?? 0, p = u.pos, v = g.vol(p, KITSHOW.hear);
   sfx.charge(Math.max(.35, v)); g.vol(p, KITSHOW.hear); sfx.boom(v * .7); g.vol(p, KITSHOW.hear); if (side === 0) sfx.alarm(); else if (side === 1) sfx.chain(); else sfx.hatch();
   const rec = KITSHOW.seen.get(g) || { n: 0, t: 0, kind: '', by: 0, v: 0, name: '' }; rec.n++; rec.t = g.time; rec.kind = u.kind; rec.by = u.id; rec.v = v; rec.name = c.name; KITSHOW.seen.set(g, rec);
-  mark(g, COL, F.col, p.x, (p.y || 0) + KITSHOW.column / 2, p.z, 1, 0, c.wind + .3, u, false)?.m.scale.set(1.4, KITSHOW.column, 1.4);
+  // the column is for everyone else: from inside it the driver's own view would be all one colour (the ring and the name still show)
+  if (u !== g.me) mark(g, COL, F.col, p.x, (p.y || 0) + KITSHOW.column / 2, p.z, 1, 0, c.wind + .3, u, false)?.m.scale.set(1.4, KITSHOW.column, 1.4);
   mark(g, RING, F.col, p.x, (p.y || 0) + .1, p.z, 6, -5, c.wind, u);
   g.hud.damage(new THREE.Vector3(p.x, (p.y || 0) + UNIT[u.kind].headY + 1.2, p.z), `${F.name.toUpperCase()}: ${c.name.toUpperCase()}`, 'ko');
   let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] }); const go = g.time + c.wind; S.views.push({ u, c, go, end: go + c.t, next: go, done: false });
@@ -137,7 +139,13 @@ export function slotLabel(kind: string, code: string): string {
   const r = KIT[kind]; if (r && fixedKeys()) for (const s of ['c', 'e', 'move'] as const) if (r[s].code === code) return keyText(fk(s === 'c' ? 'KeyC' : s === 'e' ? 'KeyE' : 'AltLeft'));
   return keyText(fk(code));
 }
-export interface RowCell { slot: 'c' | 'e' | 'move' | 'q'; key: string; name: string; icon: string; wait: number; num: string; why: string; ready: boolean }
+/** Abilities a body has that no slot of its kit row names (one a later stage or a test defines): they sit in the row after the slots and on
+ *  the hold-C radial, so nothing a body can do is out of reach in first person. */
+export function unslotted(kind: string): Slot[] {
+  const r = KIT[kind]; if (!r) return []; const used = new Set<string>([r.main, r.second, r.c, r.e, r.move].map(s => s.ab || '').concat(r.extra || []));
+  return abilitiesOf(kind).filter(a => !used.has(a.key)).map(a => ({ name: a.name, ab: a.key, was: a.hotkey }));
+}
+export interface RowCell { slot: 'c' | 'e' | 'move' | 'q' | 'x'; key: string; name: string; icon: string; wait: number; num: string; why: string; ready: boolean }
 /** The key a slot shows: the Fixed key (as moved in Options), or in Classic the key the thing sat on before ('' when it has none there). */
 function keyFor(kind: string, slot: 'c' | 'e' | 'move' | 'q', s: Slot | null): string {
   if (slot === 'q') return keyText(fk(chargeId()));
@@ -146,10 +154,13 @@ function keyFor(kind: string, slot: 'c' | 'e' | 'move' | 'q', s: Slot | null): s
 }
 /** The cells of the row for the driven body: ability one, ability two, the movement, the charged move. `cd` gives a key's wait now and its
  *  full wait; `why` says why a cast would be refused now ('' when it would go); `meter` is the charged move's fill. */
-export function kitRow(kind: string, cd: (key: string) => [number, number], why: (key: string) => string, meter: number): RowCell[] {
+/** `codeWait`: the wait of a slot the body's own drive code runs (a grenade, the Veyl second move, the dash), by the key that code reads. */
+export function kitRow(kind: string, cd: (key: string) => [number, number], why: (key: string) => string, meter: number, codeWait?: (code: string) => [number, number]): RowCell[] {
   const r = KIT[kind]; if (!r) return []; const out: RowCell[] = [], side = r.side;
-  for (const slot of ['c', 'e', 'move'] as const) { const s = r[slot], key = keyFor(kind, slot, s); if (!key) continue; const ak = s.kit ? 'k_' + s.kit : s.ab || '', [w, full] = ak ? cd(ak) : [0, 0], y = ak ? why(ak) : '';
+  for (const slot of ['c', 'e', 'move'] as const) { const s = r[slot], key = keyFor(kind, slot, s); if (!key) continue; const ak = s.kit ? 'k_' + s.kit : s.ab || '', [w, full] = ak ? cd(ak) : s.code && codeWait ? codeWait(s.code) : [0, 0], y = ak ? why(ak) : '';
     out.push({ slot, key, name: s.name, icon: iconName(s), wait: full > 0 ? Math.min(1, w / full) : 0, num: w > 0 ? Math.ceil(w).toString() : y === 'energy' ? 'energy' : '', why: y, ready: !y && w <= 0 }); }
+  for (const s of unslotted(kind)) { const ak = s.ab!, [w, full] = cd(ak), y = why(ak);
+    out.push({ slot: 'x', key: fixedKeys() ? 'hold ' + keyText(fk('KeyC')) : keyText(fk(s.was.startsWith('Key') || s.was.startsWith('Mouse') ? s.was : 'Key' + s.was)), name: s.name, icon: iconName(s), wait: full > 0 ? Math.min(1, w / full) : 0, num: w > 0 ? Math.ceil(w).toString() : '', why: y, ready: !y && w <= 0 }); }
   const c = chargedOf(kind)!; out.push({ slot: 'q', key: keyFor(kind, 'q', null), name: c.name, icon: 'star', wait: 1 - meter, num: meter >= 1 ? '' : Math.floor(meter * 100) + '%', why: meter >= 1 ? '' : 'charging', ready: meter >= 1 });
   void side; return out;
 }

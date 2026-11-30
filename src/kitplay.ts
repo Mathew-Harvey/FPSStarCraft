@@ -26,7 +26,7 @@ import { costOf } from './core/econ';
 import { sfx } from './audio';
 import { fixedKeys, chargeId } from './keys';
 import { KIT, NEW, METER, CHARGE_K, chargedOf, dpsOf, fillDealt, fillTook, fillTime, oldKeys, type Slot, type Charged, type NewAbility } from './kit';
-import { showKit, showCharged, KITSHOW } from './kitshow';
+import { showKit, showCharged, KITSHOW, unslotted } from './kitshow';
 import { lookedDrop, barracksAt } from './loot/play';
 
 /** Fixed keys: Tab held this long (s) opens the swap wheel; a shorter tap is the last body. */
@@ -200,7 +200,7 @@ export function kitKeys(g: Game, P: Set<string>, K: Set<string>, eye: THREE.Vect
   let c = P.has('KeyC'); const e = P.has('KeyE'); P.delete('KeyC'); P.delete('KeyE'); P.delete('KeyQ');
   for (const k of oldKeys(me.kind)) P.delete(k);
   // hold C: the radial of every ability the body has (only a body with three or more). A quick tap is ability one.
-  if (r.extra) {
+  if (radialOf(me.kind).length >= 3) {
     if (c) { s.cDown = g.time; s.rx = s.ry = 0; s.pick = -1; c = false; }
     if (s.cDown >= 0) { const held = g.time - s.cDown, list = radialOf(me.kind);
       if (K.has('KeyC') && held >= KITSHOW.radialT) { s.rx += g.mdx; s.ry += g.mdy; const d = Math.hypot(s.rx, s.ry); s.pick = d > 24 ? Math.round(((Math.atan2(s.rx, -s.ry) / (Math.PI * 2)) + 1) % 1 * list.length) % list.length : -1; }
@@ -211,20 +211,23 @@ export function kitKeys(g: Game, P: Set<string>, K: Set<string>, eye: THREE.Vect
   if (r.main.kit && P.has('Mouse0')) { P.delete('Mouse0'); fireSlot(g, r.main, P, eye, dir, look); }
 }
 /** The radial's items: ability one, ability two, then the extras, as slots. */
-export function radialOf(kind: string): Slot[] { const r = KIT[kind]; if (!r) return []; return [r.c, r.e, ...(r.extra || []).map(k => ({ name: abilityOf(kind, k)?.name || k, ab: k, was: abilityOf(kind, k)?.hotkey || '' }))]; }
+export function radialOf(kind: string): Slot[] { const r = KIT[kind]; if (!r) return []; return [r.c, r.e, ...(r.extra || []).map(k => ({ name: abilityOf(kind, k)?.name || k, ab: k, was: abilityOf(kind, k)?.hotkey || '' })), ...unslotted(kind)]; }
 /** Whether the radial is open on this screen, and which item is picked (-1 none). */
-export function radialNow(g: Game): { open: boolean; pick: number } { const s = KS.get(g); if (!s || s.cDown < 0 || !g.me || !KIT[g.me.kind]?.extra || !g.keys.has('KeyC')) return { open: false, pick: -1 }; return { open: g.time - s.cDown >= KITSHOW.radialT, pick: s.pick }; }
+export function radialNow(g: Game): { open: boolean; pick: number } { const s = KS.get(g); if (!s || s.cDown < 0 || !g.me || radialOf(g.me.kind).length < 3 || !g.keys.has('KeyC')) return { open: false, pick: -1 }; return { open: g.time - s.cDown >= KITSHOW.radialT, pick: s.pick }; }
 
 /** Presses one slot: hands its key to the drive code, or casts its ability. */
 function fireSlot(g: Game, sl: Slot, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null) {
-  if (sl.code && !/^Mouse/.test(sl.code)) { P.add(sl.code); return; }
+  // an ability is cast here (a client then shows its wait at once); only a move the drive code runs itself (no ability) is handed its old key
+  if (sl.code && !sl.ab && !sl.kit && !/^Mouse/.test(sl.code)) { P.add(sl.code); return; }
   const key = sl.kit ? 'k_' + sl.kit : sl.ab; if (!key) return; cast(g, key, eye, dir, look);
 }
 const WORDS: Record<string, string> = { energy: 'not enough energy yet', cooldown: 'not ready yet', range: 'too far', target: 'not a good target for that', refused: 'not here', busy: 'still busy', 'cannot act': 'not right now', aim: 'aim at the ground', inside: 'not from in here', dead: 'not now' };
 function cast(g: Game, key: string, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null) {
   const me = g.me!, a = abilityOf(me.kind, key); if (!a) return false;
   const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : kitAim(g, eye, dir, look, a.range || 30);
-  const why = g.net ? ((me.abCd?.[key] ?? 0) > 0 ? 'cooldown' : '') : whyNot(g, me, key, t);
+  // a client asks its own copy too (research and the purse come with each snapshot), so a cast the server would refuse is turned down here
+  // with the reason instead of shown as going; energy and being busy are left to the server, whose numbers this copy may not have yet
+  const w0 = whyNot(g, me, key, t), why = g.net ? ((me.abCd?.[key] ?? 0) > 0 ? 'cooldown' : w0 === 'energy' || w0 === 'busy' ? '' : w0) : w0;
   if (why) { sfx.deny(); g.hud.damage(new THREE.Vector3(me.pos.x + dir.x * 2.5, eye.y, me.pos.z + dir.z * 2.5), `${a.name}: ${WORDS[why] || why}`, 'kobad'); return false; }
   useAbility(g, me, key, t); if (g.net) (me.abCd || (me.abCd = {}))[key] = a.cd;   // a client shows the wait at once; the server keeps the real one
   return true;

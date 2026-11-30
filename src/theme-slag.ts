@@ -234,7 +234,7 @@ defineArt('slag', {
     const n = SHARED.uGlwN.value; SHARED.uGlw.value[n].set(fx + ux * (r + 7), fz + uz * (r + 7), 24, 8); SHARED.uGlc.value[n].set(.34, .13, .03); SHARED.uGlwN.value = n + 1;
     const g = new THREE.Group(); g.position.set(fx + ux * (r + 3), 3, fz + uz * (r + 3)); k.lamp(g, [0, 0, 0], 24, HOT, 1.5); k.keep(fx + ux * (r + 6), fz + uz * (r + 6), 8);
   },
-  dress: k => {
+  dress: k => { k.chunk = 48;   // merged in squares, each left out when out of sight
     const D = k.D, K = MAP.k || 1, L = ROAD.len, ang = Math.atan2(ROAD.dz, ROAD.dx), glw = SHARED.uGlw.value, glc = SHARED.uGlc.value;
     const glow = (x: number, z: number, r: number, c: P3, q = 6) => { const n = SHARED.uGlwN.value; if (n >= 24) return; glw[n].set(x, z, r, q); glc[n].set(...c); SHARED.uGlwN.value = n + 1; };
     // the lava: into the ground's shader (up to sixteen straight pieces) and into every material's heat (up to eight)

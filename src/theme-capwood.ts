@@ -199,7 +199,7 @@ defineArt('capwood', {
     for (const off of [26, -26, 32, -32, 38, -38, 46, -46]) for (const ds of [0, 10, -10, 20, -20, 32, -32]) { const s = ROAD.len * .5 + ds, [x, z] = roadPt(s, off); if (![-30, -22, -14, -6, 2, 10, 18, 24].every(t => { const [px, pz] = roadPt(s + t, off); return k.open(px, pz, 6.5, { high: true }); })) continue;
       MAP.mark = [x, z]; for (const t of [-30, -18, -6, 6, 18]) { const [px, pz] = roadPt(s + t, off); k.keep(px, pz, 8); } k.put(x, z, -ang + H2 + (off > 0 ? Math.PI : 0), 0, g => fallen(g, D, 3.6)); SHARED.uGlw.value[0].set(x, z, 26, 9); SHARED.uGlc.value[0].set(.5, .3, .1); SHARED.uGlwN.value = 1; return; }
   },
-  dress: k => {
+  dress: k => { k.chunk = 48;   // the forest is too thick to draw all of it every frame: it is merged in squares, each left out when out of sight
     const D = k.D, K = MAP.k || 1, L = ROAD.len, ang = Math.atan2(ROAD.dz, ROAD.dx), glw = SHARED.uGlw.value, glc = SHARED.uGlc.value;
     const glow = (x: number, z: number, r: number, c: C3, q = 6) => { const n = SHARED.uGlwN.value; if (n >= 24) return; glw[n].set(x, z, r, q); glc[n].set(...c); SHARED.uGlwN.value = n + 1; };
     if (MAP.arch) { const [lx, lz] = roadPt(MAP.arch, 0); const g = new THREE.Group(); g.position.set(lx, 6, lz); k.lamp(g, [0, 0, 0], 22, [1, .62, .26], 1.2); const [cx, cz] = roadPt(MAP.arch, 16); const g2 = new THREE.Group(); g2.position.set(cx, 8, cz); k.lamp(g2, [0, 0, 0], 20, [1, .6, .25], 1.1); }

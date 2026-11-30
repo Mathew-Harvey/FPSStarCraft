@@ -32,7 +32,7 @@ export const SCENE_LAMPS: [number, number, number, number, [number, number, numb
 const segD = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
 /** What a theme's art file builds with: its own dice, a test for free ground, and a way to put a prop down. */
 export class Kit {
-  D: Dice; private flat = new THREE.Group(); private live: THREE.Object3D[] = []; private solids: Prop[]; taken: number[][] = [];
+  D: Dice; /** When set, what is put down is merged in squares this many metres across, each culled on its own: for a place dressed so thickly that drawing all of it every frame costs too much. Off by default, so the older places draw as they did. */ chunk = 0; private flat = new THREE.Group(); private live: THREE.Object3D[] = []; private solids: Prop[]; taken: number[][] = [];
   constructor(public scene: THREE.Scene, public anim: ((t: number) => void)[], props: Prop[], seed: number) { this.D = dice(seed); this.solids = props.filter(p => p.solid); }
   /** Height of the ground. */ y(x: number, z: number) { return Math.max(0, groundH(x, z)); }
   /** Whether a prop `r` metres round fits here: off the bases, the ore fields, the paths, the high ground, every solid thing and every prop put
@@ -72,15 +72,18 @@ export class Kit {
   lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateWorldMatrix(true, false); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }
   /** Merges everything put down into one mesh per material, and adds it and the moving props to the world. */
   finish(w: THREE.Object3D) {
-    w.add(merge(this.flat));
+    w.add(merge(this.flat, this.chunk));
     for (const g of this.live) { for (const c of [...g.children]) if (!(c as THREE.Mesh).isMesh && c.children.length) c.userData.keep = true; w.add(g); flattenStatic(g); }
   }
 }
 /** Every mesh under `root`, in world space, merged into one mesh per material. */
-export function merge(root: THREE.Object3D) {
-  root.updateMatrixWorld(true); const by = new Map<THREE.Material, THREE.BufferGeometry[]>(), out = new THREE.Group();
-  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); let l = by.get(m.material); if (!l) by.set(m.material, l = []); l.push(g); });
-  for (const [mat, gs] of by) { const mesh = new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], mat); mesh.frustumCulled = false; out.add(mesh); }
+export function merge(root: THREE.Object3D, chunk = 0) {
+  root.updateMatrixWorld(true); const by = new Map<THREE.Material, Map<string, THREE.BufferGeometry[]>>(), out = new THREE.Group(), P = new THREE.Vector3();
+  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    let cell = ''; if (chunk > 0) { m.getWorldPosition(P); cell = Math.floor(P.x / chunk) + ',' + Math.floor(P.z / chunk); }
+    let c = by.get(m.material); if (!c) by.set(m.material, c = new Map()); let l = c.get(cell); if (!l) c.set(cell, l = []); l.push(g); });
+  // with squares, each one gets its own bounds so the camera and the sun's shadow pass can each leave out the squares they cannot see
+  for (const [mat, c] of by) for (const gs of c.values()) { const geo = gs.length > 1 ? mergeGeometries(gs) : gs[0], mesh = new THREE.Mesh(geo, mat); if (chunk > 0) { geo.computeBoundingSphere(); geo.boundingSphere!.radius += 2; } mesh.frustumCulled = chunk > 0; out.add(mesh); }   // a little room round each square for what sways in the wind
   return out;
 }
 /** A moving prop: the meshes that sit straight in its group are merged by material; groups inside it (the moving parts) are merged one by one. */

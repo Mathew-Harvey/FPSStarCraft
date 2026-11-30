@@ -126,7 +126,7 @@ uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; unif
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef FIG
 // A body (a figure with its own painted picture, src/meshes.ts) is drawn to read clean against the ground at fighting range: see READ.
-uniform vec4 uFigFar,uFigBand,uFigRim; uniform float uFigBias,uFigFog;   // uFigBand: lightness aimed at, how far toward it, colour, floor
+uniform vec4 uFigFar,uFigFar2,uFigBand,uFigRim; uniform float uFigBias,uFigFog;   // uFigBand: lightness aimed at, how far toward it, colour, floor
 #ifdef ACC
 uniform vec4 uFigAcc; uniform float uFigAccG;   // the side's accent (on the head and halo): its colour and how far the paint goes to it, and how much it lights itself
 #endif
@@ -283,6 +283,7 @@ vec4 bloomAt(vec2 p, float e){
 #endif
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
+  float fl2=0.;   // how far a small far body is drawn as flat shapes (READ.far2; bodies only)
 #ifdef GROUND
   vec3 base=uColor*groundAt(vW.xz);
   // Under the grade the ground goes dusty: paler and a third less orange, so the dark things standing on it read against it.
@@ -301,6 +302,9 @@ void main(){
   // only shimmer at thirty metres, and the body becomes a few clean flat shapes in its own colours instead.
   float figD=length(vP), figF=smoothstep(uFigFar.x,uFigFar.y,figD)*uFigFar.z;
   vec3 tx=texture2D(uMap,vUv).rgb; if(figF>0.) tx=mix(tx,texture2D(uMap,vUv,uFigBias).rgb,figF);
+  // and once it is only a few dozen pixels tall (measured in metres at 900 lines, so a bigger screen keeps detail further out) it goes to
+  // flat region colours: the paint's smallest levels, no strokes, no shine, its creases and pools of black eased, only its light and shade left
+  fl2=smoothstep(uFigFar2.x,uFigFar2.y,figD/max(uPx,.1))*uFigFar2.w*step(.001,uFigFar.z); if(fl2>0.) tx=mix(tx,texture2D(uMap,vUv,uFigFar2.z).rgb,fl2);
   vec3 base=uColor*tx;
   // Each side keeps its bodies in a band of lightness of its own (READ.band): the paint is taken toward a mid value and the colour
   // held up, so a body is never the same lightness as the ground it walks on. Glowing parts are left alone.
@@ -324,6 +328,7 @@ void main(){
 #else
   float nz=vnoise(vW.xz*2.3+vW.y*1.9)-.5;
 #endif
+  nz*=1.-fl2;
   float t=dot(n,normalize(vL))+nz*.24; t=mix(t,1.,uFlat*.6);
 #ifdef VM
   // The thing in your hands is lit like a hero prop: its own light over your left shoulder, and your own body never shades it.
@@ -347,10 +352,10 @@ void main(){
   // streak of shine where the sun glances off them.
   { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat)*(1.-uFill*.5));
     float shn=uShine+vSh; vec3 hv=normalize(normalize(vL)+normalize(-vP)); float sp=pow(max(dot(n,hv),0.),mix(6.,70.,shn));
-    col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22)); }
+    col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22))*(1.-fl2); }
   // A sculpted model says where it tucks in and where it stands proud. Tucks take the dark an inker lays into a fold, down to a
   // near-black line at the bottom of the crease, and proud edges catch a little light.
-  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6);
+  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82*(1.-fl2*.75)); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6*(1.-fl2));
   col=mix(col,min(base*1.22+vec3(.07,.06,.04),vec3(1.)),smoothstep(.2,.85,-vCav)*.4*lit);
   // Shading strokes are drawn on the thing, not on the screen, so they stay put when it or you move. They are laid out in its own
   // space on whichever side faces most squarely, and step down a size with distance so they stay about nine pixels apart.
@@ -367,11 +372,11 @@ void main(){
   float cst=smoothstep(-.03,.03,t)*(1.-smoothstep(.3,.7,sh))*ky;
   float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2, hkF=uHatch;
 #ifdef FIG
-  hkF*=1.-figF*uFigFar.w;   // and the shading strokes ease off with the picture, so far bodies are not covered in screen-sized hatching
+  hkF*=(1.-figF*uFigFar.w)*(1.-fl2);   // and the shading strokes ease off with the picture, so far bodies are not covered in screen-sized hatching
 #endif
   col=mix(col,col*.4,clamp(hatch,0.,1.)*hkF);
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
-  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uFill));
+  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uFill)*(1.-fl2*.7));
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
@@ -421,6 +426,8 @@ void main(){
 /** How bodies are made to read against the ground in first person (stage 8a). Every number here is for show: the match never reads them.
  *  far: the painted picture gives way to its blurred self from `start` to `end` metres (`amt` how far, `bias` how many mip levels down),
  *    and the shader's own shading strokes ease off by `hatch` with it.
+ *  far2: a small far body (from `start` to `end` metres, as measured at 900 lines: at 720 lines that is 0.8 of it) goes to flat region colours,
+ *    `bias` mip levels down, its strokes, shine and creases gone and its spotted blacks eased, by `amt`.
  *  ink: the drawn outline of a body keeps `min` to `max` pixels (at 900 lines) from 5 m out to 60 m and fades only to `keep` far off;
  *    the fine crease lines inside a body fade out from `crease0` to `crease1` metres.
  *  band: per side (0 Ironhold, 1 Veyl, 2 Gloam), the lightness `l` a body's paint is drawn toward, by `k`, its colour times `sat`,
@@ -430,17 +437,22 @@ void main(){
  *  fog: how much of the air's haze a body takes, against the land's 1 (first person only).
  *  accent: per side, the one bright accent every body of that side wears on its head (and a Veyl body's halo): colour `c` (linear 0..1),
  *    `k` how far the paint goes to it, `glow` how much it lights itself.
+ *  edge: a body's own edge, drawn so it holds on any ground: a band `px` pixels wide (at 900 lines) inside the outline is taken lighter or
+ *    darker, in the body's own colour, until it stands `dl` (0..1 lightness) off the ground just behind it; by `amt`, fully from `full` metres
+ *    (none at half that). First person only (the post pass reads it where a body is flagged in the normal picture).
  *  shape: the far model of each kind in `kinds` ('*' all) drawn fuller by `far` times its height, its head by `head` times that (meshes.ts fatten;
  *    read once, when a far model is first unpacked).
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
 export const READ = {
   far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
+  far2: { start: 40, end: 60, bias: 5, amt: 1 },
   ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
   rim: { near: .15, far: .5, d0: 6, d1: 30 },
   ground: { from: 15, full: 25, to: 80, amt: .5 },
   shape: { far: 0, head: 1, kinds: [] as string[] },
   fog: { fig: .55 },
+  edge: { amt: 1, dl: .26, px: 3.2, full: 14 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;
@@ -452,7 +464,7 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
-  uFigFar: { value: new THREE.Vector4(18, 45, 1, .85) }, uFigBias: { value: 3 }, uFigFog: { value: 1 }, uFigRim: { value: new THREE.Vector4(0, 0, 6, 30) }, uGndBand: { value: new THREE.Vector4(15, 25, 80, 0) } };
+  uFigFar: { value: new THREE.Vector4(18, 45, 1, .85) }, uFigFar2: { value: new THREE.Vector4(40, 60, 5, 0) }, uFigBias: { value: 3 }, uFigFog: { value: 1 }, uFigRim: { value: new THREE.Vector4(0, 0, 6, 30) }, uGndBand: { value: new THREE.Vector4(15, 25, 80, 0) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { /** Light in the shade, 0 to 1 (see uFill in the shader). */ fill?: number; color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
@@ -608,7 +620,7 @@ export function makeSky() {
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk; uniform vec2 uFigCrease; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk,uFigEdge; uniform vec2 uFigCrease; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
 float edgeAt(vec2 u, vec2 sp, float fg){
@@ -624,7 +636,7 @@ float edgeAt(vec2 u, vec2 sp, float fg){
   // 60 m instead of thinning to a hair, so at fighting range it is still a drawn shape; only its outside pen is held, not the fine one.
   if(fg>0.&&uFigInk.z>=0.&&uOrtho<.5) th=mix(th,clamp(th,uFigInk.x,uFigInk.y),fg);
   float wv=(.8+.4*vnoise(sp/46.))*uPx; th*=wv;
-  vec2 px=th*tk/uRes, pw=px*1.4, pn=th/uRes*.62;
+  vec2 px=th*tk/uRes*(1.+step(.001,uFigEdge.x)*fg), pw=px*1.4, pn=th/uRes*.62;   // inked on one side only (main), a body's outline reaches twice as far
   float dA=lin(u+px),dB=lin(u-px),dC=lin(u+px*vec2(-1.,1.)),dD=lin(u+px*vec2(1.,-1.));
   vec3 n0=nrm(u),nA=nrm(u+pn),nB=nrm(u-pn),nC=nrm(u+pn*vec2(-1.,1.)),nD=nrm(u+pn*vec2(1.,-1.));
   float de;
@@ -637,6 +649,9 @@ float edgeAt(vec2 u, vec2 sp, float fg){
     if(uFarInk>0.){ float foot=max(2.*dmin/(uProj*uRes.y),1e-5);
     de=max(de,uFarInk*.8*smoothstep(26.,44.,(max(abs(dA-dB),abs(dC-dD)))/(foot*th*tk))); }
   }
+  // Far off, where a body is only a few dozen pixels tall, the lines where one of its parts crosses another go: only its outline is left
+  if(fg>0.&&uFigEdge.x>0.&&texture2D(tN,u).a<.5){ float off=max(max(texture2D(tN,u+px).a,texture2D(tN,u-px).a),max(texture2D(tN,u+px*vec2(-1.,1.)).a,texture2D(tN,u+px*vec2(1.,-1.)).a));
+    de*=1.-(1.-step(.5,off))*fg*smoothstep(uFigCrease.y,uFigCrease.y*1.5,d0); }
   float nd=length(nA-nB)+length(nC-nD); float ne=smoothstep(.7,1.05,nd)*(1.-smoothstep(90.,220.,d0));
   // the fine lines inside a body (its creases and seams) go before its outline does
   if(fg>0.&&uFigInk.z>=0.) ne*=1.-fg*smoothstep(uFigCrease.x,uFigCrease.y,d0);
@@ -674,6 +689,32 @@ void main(){
     float ridge=smoothstep(.45,.8,length(n1-n0))*(1.-smoothstep(.02,.06,abs(d1-d0)/d0))*smoothstep(0.,.004,((d1+d2)*.5-d0)/d0);
     float wear=max(rimE,ridge)*same*(1.-min(1.,edge*1.4))*(1.-smoothstep(25.,60.,d0))*(.6+.4*vnoise(sp/7.));
     col=mix(col,min(col*1.5+vec3(.1,.09,.06),vec3(1.)),wear*.5*uGrit); } }
+  // A body's outline (READ.edge), first person only. Its ink line goes on whichever side of the outline makes the step stronger: inside the body when the ground behind is the lighter,
+  // outside on the ground when the ground is the darker (the line is found reaching twice as far, so it keeps its width on one side).
+  if(uFigEdge.x>0.&&fg>0.){ float onB=step(texture2D(tN,vUv).a,.5), d0=lin(vUv), r=max(uFigEdge.z*uPx*mix(1.,.65,smoothstep(30.,60.,d0)),2.), on=smoothstep(uFigEdge.w*.5,uFigEdge.w,d0)*uFigEdge.x;
+    // looks in eight directions: how much of the ring round this pixel is the other side of the outline, the body's lightness near here
+    // and the colour of the ground just past the outline (past its ink)
+    vec3 bc=vec3(0.); float nb=0., nin=0., sm=0., ou=0., lc=dot(col,vec3(.3,.59,.11));
+    for(int i=0;i<8;i++){ float a=float(i)*.7854+.39; vec2 dv=vec2(cos(a),sin(a))/uRes;
+      vec2 q1=vUv+dv*r; float o=step(.5,texture2D(tN,q1).a); ou+=abs(o-(1.-onB));
+      if(o<.5){ sm+=dot(texture2D(tC,q1).rgb,vec3(.3,.59,.11)); nin+=1.; }
+      else { vec2 q=vUv+dv*(r+2.5*uPx+1.); if(texture2D(tN,q).a>.5){ bc+=texture2D(tC,q).rgb; nb+=1.; } } }
+    if(onB>.5){ sm+=lc; nin+=1.; } else { bc+=col; nb+=1.; }
+    float ne=smoothstep(0.,2.,ou);
+    if(ne>0.&&nb>0.&&nin>0.){ bc/=nb; float lm=sm/nin, lb=dot(bc,vec3(.3,.59,.11)), df=lm-lb, want=uFigEdge.y;
+      // A body's own edge: along the inside of its outline, a band a few pixels wide is drawn lighter where the ground just behind it is
+      // darker, and darker where the ground is lighter, only as far as it takes for the step across the outline to read. The band keeps
+      // the body's own colour (the patch is scaled by one amount, so its drawing stays), and where it already stands clear nothing changes.
+      float sg=df>.03?1.:df<-.03?-1.:(lb<.45?1.:-1.); if(abs(df)<want){ if(sg>0.&&lb+want>.95) sg=-1.; if(sg<0.&&lb-want<.04) sg=1.; }
+      // the ink goes on the darker side: inside a body that is (or is drawn) darker than its ground, outside one that is lighter
+      edge*=mix(1.,onB>.5?step(sg,0.):step(0.,sg),ne*on);
+      if(onB>.5&&abs(df)<want){
+        float lt=clamp(lb+sg*want,.04,.95), k=lt/max(lm,.02); vec3 c2;
+        if(sg<0.) c2=col*k;
+        else { c2=min(col*min(k,4.),vec3(1.)); float l2=lm*min(k,4.);
+          // a body too dark to lift by scaling goes toward a light tint of its own colour, never toward white
+          if(l2<lt){ vec3 hb=col/max(max(col.r,max(col.g,col.b)),.004), hl=mix(hb,vec3(1.),.3); float lh=dot(hl,vec3(.3,.59,.11)); c2=mix(c2,hl,clamp((lt-l2)/max(lh-l2,.02),0.,1.)); } }
+        col=mix(col,c2,ne*on); } } }
   col=mix(col,vec3(.05,.045,.075),min(1.,edge*.95));
   // Lights spill: lamps, visors, fire and crystals glow into the air round them, tightly and then in a wide soft halo.
   if(uGlow>0.){ vec3 gl=(texture2D(tB,vUv).rgb*1.15+texture2D(tB2,vUv).rgb*1.25+texture2D(tB3,vUv).rgb*1.25)*uGlow;
@@ -800,7 +841,7 @@ vNrm=normalize(transformedNormal);
     // the same material draws every mesh of the normal pass, so the flag is set mesh by mesh just before each is drawn
     (nm as any).onBeforeRender = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, o: THREE.Object3D) => { const m = (o as THREE.Mesh).material as THREE.Material, f = m && !Array.isArray(m) && m.userData && m.userData.fig ? 1 : 0; if (nm.uniforms.uFig.value !== f) { nm.uniforms.uFig.value = f; nm.uniformsNeedUpdate = true; } };
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uFigInk: { value: new THREE.Vector4(.75, 1.05, .9, 0) }, uFigCrease: { value: new THREE.Vector2(15, 40) }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uFigInk: { value: new THREE.Vector4(.75, 1.05, .9, 0) }, uFigEdge: { value: new THREE.Vector4(0, .2, 3, 14) }, uFigCrease: { value: new THREE.Vector2(15, 40) }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -852,9 +893,9 @@ vNrm=normalize(transformedNormal);
     this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30));   // thick air is bright all over, and must not all glow
     // by night the ringed planet is what lights the land, so it shines
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
-    const R = READ; S.uFigFar.value.set(R.far.start, R.far.end, R.far.amt, R.far.hatch); S.uFigBias.value = R.far.bias; S.uFigRim.value.set(R.rim.near, R.rim.far, R.rim.d0, R.rim.d1);
+    const R = READ; S.uFigFar.value.set(R.far.start, R.far.end, R.far.amt, R.far.hatch); S.uFigBias.value = R.far.bias; S.uFigFar2.value.set(R.far2.start, R.far2.end, R.far2.bias, R.far2.amt); S.uFigRim.value.set(R.rim.near, R.rim.far, R.rim.d0, R.rim.d1);
     S.uGndBand.value.set(R.ground.from, R.ground.full, R.ground.to, R.ground.amt); for (let i = 0; i < 3; i++) { const b = R.band[i], a = R.accent[i]; FIG_BAND[i].value.set(b.l, b.k, b.sat, b.lift); FIG_ACC[i].c.value.set(a.c[0], a.c[1], a.c[2], a.k); FIG_ACC[i].g.value = a.glow; }
-    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1);
+    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full);
   }
   /** Renders the scene with shadows centred on `focus`, covering `span` metres. */
   draw(scene: THREE.Scene, cam: THREE.PerspectiveCamera | THREE.OrthographicCamera, focus: THREE.Vector3, span: number, shadows = false) {

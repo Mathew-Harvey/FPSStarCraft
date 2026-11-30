@@ -15,6 +15,7 @@
 // Run: node tools/readbench.mjs <out> [sides=i,v,g] [grounds=road,open,rock,creep,veyl] [lights=day,dusk,storm] [dists=10,30,60] [kinds=a,b] [shots=1] [size=1600x900]
 //   A row already in <out>/frames.csv is not taken again, so a run that stops can be started again with the same line.
 //   set={json} merges dials into the page's read rules (src/gfx.ts READ) first, for trying a setting without a build.
+//   one=1 takes every side in one match (Ironhold against the Gloam, the Veyl art fetched as well): quicker, for test/readable.mjs.
 //   shots=0 keeps no pictures (faster). DIST=<path to a dist folder> measures another build. BROWSER=<path> runs another Chromium binary.
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
@@ -210,6 +211,8 @@ async function session(map, grounds, kindsOf, foeF) {
     await p.waitForFunction(() => __ore.game.me && __ore.game.phase !== 'menu', null, { timeout: 600000, polling: 1000 });
     // the game is held still at once (nothing drawn while the art comes in: a page drawing frames no one shows grows by tens of MB a second)
     await p.evaluate(() => { const g = __ore.game, up = g.update.bind(g); window.__realUpdate = up; g.update = () => { }; });
+    // one=1: every side asked for is looked at in this one match; the art of a side not in it is fetched as well (test/readable.mjs)
+    if (opt.one === '1') console.log('art', await p.evaluate(async (f) => { await window.__oreArtFor(f); return f; }, [0, 1, 2]));
     const foe = await p.evaluate(() => { const g = __ore.game; const t = [...new Set(g.units.map(u => u.team))].find(t => t !== g.me.team); window.__benchFoe = t; return t; });
     if (foe === undefined) throw new Error('no foe in this match');
     // only the two sides' art is fetched (all of it at once does not fit beside the other jobs on this machine): wait until it has all come
@@ -251,10 +254,12 @@ async function run(map, grounds, kindsOf, foeF) { for (let t = 0; t < 30; t++) {
 const SKIP = new Set(['piledriverset', 'gantryflak', 'flakwalker', 'shaftmine']);
 // One match a side looked at, Ironhold driving: against the Gloam for Ironhold and Gloam bodies, against the Veyl for Veyl bodies, so the
 // page holds only those two sides' art.
-const kindsOf = (side) => `Object.keys(__ore.reg.UNIT).filter(k => __ore.reg.UNIT[k].team === ${side} && !${JSON.stringify([...SKIP])}.includes(k))`;
-const g0 = GROUNDS.filter(x => x !== 'veyl');
-for (const x of SIDES) { const side = FAC[x], foeF = side === 1 ? 0 : 1;
-  if (g0.length) await run(0, g0, kindsOf(side), foeF);
-  if (GROUNDS.includes('veyl')) await run(2, ['veyl'], kindsOf(side), foeF); }
+// Sides that share a match (Ironhold and Gloam bodies are both looked at against the Gloam) are taken in one browser, one after the other.
+const kindsOf = (sides) => `Object.keys(__ore.reg.UNIT).filter(k => ${JSON.stringify(sides)}.includes(__ore.reg.UNIT[k].team) && !${JSON.stringify([...SKIP])}.includes(k)).sort((a, b) => ${JSON.stringify(sides)}.indexOf(__ore.reg.UNIT[a].team) - ${JSON.stringify(sides)}.indexOf(__ore.reg.UNIT[b].team))`;
+const g0 = GROUNDS.filter(x => x !== 'veyl'), byFoe = new Map();
+for (const x of SIDES) { const side = FAC[x], foeF = opt.one === '1' ? 1 : side === 1 ? 0 : 1; if (!byFoe.has(foeF)) byFoe.set(foeF, []); byFoe.get(foeF).push(side); }
+for (const [foeF, sides] of byFoe) {
+  if (g0.length) await run(0, g0, kindsOf(sides), foeF);
+  if (GROUNDS.includes('veyl')) await run(2, ['veyl'], kindsOf(sides), foeF); }
 rmSync(PROF, { recursive: true, force: true });
 console.log('done', OUT);

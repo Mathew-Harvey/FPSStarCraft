@@ -147,7 +147,7 @@ export class Game {
     this.fair = LAYOUT.fair = this.eco && !mission && !STORY.on;
     setMap(mapI); this.sites = MAP.sites!; this.made = { plan: T.MADE.plan, code: T.MADE.code };   // terrain (J): a made map, if one is in use (M.ground as any).uniforms.uColor.value.setRGB(MAP.ground[0], MAP.ground[1], MAP.ground[2]); (M.mesa as any).uniforms.uColor.value.setRGB(MAP.mesa[0], MAP.mesa[1], MAP.mesa[2]); (M.rock as any).uniforms.uColor.value.setRGB(MAP.rock[0], MAP.rock[1], MAP.rock[2]); 
     this.wxSalt = mapI + (net ? 0 : Date.now() % 50);   // the clock, not the dice: a draw here would move every bot match that follows
-    const s = this.scene; s.add(makeSky()); MD.buildWorld(s, this.props, this.anim); this.spires = this.props.filter(p => p.solid); s.add(this.cam);
+    const s = this.scene; s.add(makeSky()); MD.buildWorld(s, this.props, this.anim, mission?.props || (STORY.on && STORY.props) || undefined); this.spires = this.props.filter(p => p.solid); s.add(this.cam);
     this.vm = { drill: MD.vmDrill(), rifle: MD.vmRifle(), scatter: MD.vmScatter(), shield: MD.vmShield(), cannon: MD.vmCannon(), long: MD.vmLong(), pistol: MD.vmPistol(), veyl: MD.vmVeyl() };
     if (fac(SIDE.home) === 2 || fac(SIDE.out) === 2 || MATCH.teams.some(t => fac(t) === 2)) for (const k of Object.keys(UNIT).filter(k => UNIT[k as Kind].team === 2)) { try { this.vm['g_' + k] = MD.vmG(k as any); } catch { /* no view model drawn for this kind yet */ } }
     this.carpet = new Bloom(s);

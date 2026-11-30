@@ -14,8 +14,9 @@ import type { BKind, Kind, Unit, UpKey, Building } from '../src/data';
 import { useAbility, whyNot } from '../src/core/ability';
 import { load, unload } from '../src/core/cargo';
 import { sendToVent } from '../src/core/econ';
-import { addonOf, crawl } from '../src/factions/ironhold/bases';
-import { MISSIONS, missionSides, charterTeam, Mission } from '../src/campaign';
+import { addonOf, crawl, fillDugout } from '../src/factions/ironhold/bases';
+import { MISSIONS, missionSides, charterTeam, lavaCrossings, Mission } from '../src/campaign';
+import { TER } from '../src/terrain';
 
 initHeadless();
 const VENT_TAPS: BKind[] = ['pumpjack', 'siphonbell', 'ventbladder' as BKind];
@@ -133,9 +134,15 @@ const SCRIPTS: Record<string, (p: Play) => void> = {
     p.build('headframe', far as [number, number], 8, 30); const h = g.hqs(p.me).find(b => Math.hypot(b.pos.x, b.pos.z) > 40); p.act(h, 'bastion', 40); p.defend(320, () => p.done(2)); },
   'Core Sample': p => { const g = p.g; p.build('mast'); p.bolt('bunkhouse', 'labbay'); p.train('longshot', 2); const [lx, lz] = [78.8, -47.6]; p.kill(u => Math.hypot(u.pos.x - lx, u.pos.z - lz) < 14);
     p.jump('rigger'); const go = () => { if (p.may('ledge')) p.walk(lx + 2, lz + 1); return false; }; p.run(24, () => { go(); return p.done(3); }, true); p.walk(4, 6); p.run(3, () => p.done(4)); },
+  // Dugouts at the three crossings nearest the yard, four Linesmen called into one, three attacks seen off, then the Rigger to the furnace.
+  'Cold Furnace': p => { const g = p.g, ways = lavaCrossings(g).near.slice(0, 3); p.build('bunkhouse'); p.train('linesman', 6);
+    for (const [x, z] of ways) p.build('dugout', [x, z], 0, 13); const d = g.ownB('dugout', true, p.me)[0];
+    if (d) { g.own('linesman', p.me).slice(0, 4).forEach((u, i) => { u.pos.x = d.pos.x + 3 + i * .5; u.pos.z = d.pos.z; }); fillDugout(g, d, 16); p.run(2, undefined, true); }
+    p.defend(900, () => (g.ms.held || 0) >= 3); const f = g.props.find(q => q.name === 'Blast furnace'); if (!f) { p.log.push('no blast furnace on the map'); return; }
+    p.jump('rigger'); p.run(24, () => { p.walk(f.x + f.r + 2, f.z); return p.done(3); }, true); p.run(3); },
   'Heavy Metal': p => { const g = p.g; p.build('foundry'); p.bolt('machineshop', 'labbay'); p.train('gantry', 1); p.train('piledriver', 1); p.run(3);
     const pit = g.pits()[0], pd = g.own('piledriver', p.me)[0]; if (pit && pd) { const d = Math.hypot(pit.pos.x, pit.pos.z); pd.pos.x = pit.pos.x * (1 - 24 / d); pd.pos.z = pit.pos.z * (1 - 24 / d); p.cast(pd, 'anchor'); p.run(5, undefined, true); }
-    p.prop('Needle\'s Eye', q => q.y0 === 0); p.run(6); if (g.props.some(q => q.alive && q.name === 'Needle\'s Eye' && q.y0 > 0)) { p.log.push('the arch top stayed up after its legs were shot out'); p.prop('Needle\'s Eye'); }
+    if (!g.props.some(q => q.alive && q.name === 'Hot blast stoves')) p.log.push('no hot blast stoves on the map'); p.prop('Hot blast stoves'); p.run(2);
     if (pit) g.damage(pit, 1e7, null); p.defend(10); },
   'Ground Rules': p => { const g = p.g; p.bolt('bunkhouse', 'labbay'); p.train('sapper', 2); const sap = g.own('sapper', p.me);
     sap.forEach((u, i) => { for (let k = 0; k < 2; k++) { const [x, z] = roadPt(ROAD.len * (.4 + i * .08 + k * .03), k ? 4 : -4); u.pos.x = x; u.pos.z = z; p.cast(u, 'mine', x + 1, z); p.run(4, undefined, true); } });
@@ -196,6 +203,11 @@ const SCRIPTS: Record<string, (p: Play) => void> = {
     p.run(300, () => (g.ms.fluxIn || 0) >= 100); p.up('gtongue'); p.run(2); p.kill(u => u.order.type === 'guard'); p.run(5); },
   'The Garden': p => { const g = p.g; p.cash(400); p.train('grazer', 10); p.build('warren'); p.build('quillgarden'); p.build('blisterbed'); p.build('puffball');
     p.defend(600, () => { p.kill(u => !!u.air); return p.done(3); }); p.raze('wardpylon'); p.run(2); p.raze('choir'); p.run(5); },
+  // Hide at an Old Growth, four Quillbacks up on a root shelf, then each cutting crew seen off before it reaches the cap.
+  'Under the Caps': p => { const g = p.g; p.cash(400); p.train('grazer', 10); p.build('warren'); p.build('quillgarden'); p.build('oldgrowth'); p.up('garmor'); p.train('quillback', 4);
+    const R = TER.ridges.find(r => r.kind === 'ledge'); if (!R) { p.log.push('no root shelf on the map'); return; }
+    const up = () => { if (!p.may('shelf')) return; g.own('quillback', p.me).slice(0, 4).forEach((u, i) => { const t = .35 + i * .1, x = R.ax + (R.bx - R.ax) * t, z = R.az + (R.bz - R.az) * t; u.pos.x = x; u.pos.z = z; u.order = { type: 'guard', x, z }; }); };
+    up(); p.run(2, () => { up(); return p.done(1); }, true); p.defend(1200, () => { up(); return (g.ms.broke || 0) >= 3; }); p.run(3); },
   'Under the Road': p => { const g = p.g; p.cash(400); p.train('grazer', 8); p.build('warren'); p.up('gdig'); p.train('snapper', 6);
     g.own('snapper', p.me).slice(0, 6).forEach((u, i) => { const [x, z] = roadPt(ROAD.len * (.4 + i * .04), i % 2 ? 3 : -3); u.pos.x = x; u.pos.z = z; u.order = { type: 'guard', x, z }; p.cast(u, 'dig'); });
     p.run(10, () => !!g.ms.col, true); p.defend(300, () => p.done(2)); },
@@ -230,7 +242,9 @@ const SCRIPTS: Record<string, (p: Play) => void> = {
     const cap = g.ownB('eldercap', true, p.me)[0]; if (p.act(cap, 'grow', 2) && (cap as any).grow) (cap as any).grow.t = 0; p.run(2); p.train('hooksail', 1); p.build('mothercap', [tx, tz], 6, 33); p.run(5); },
   'Old Opening': p => { const g = p.g; p.build('flaktower'); p.build('hangar'); p.train('flakkite', 1); p.defend(700, () => { p.kill(u => !!u.air); return p.done(2); }); p.raze('headframe'); p.run(5); },
   'Needle\'s Eye Road': p => { const g = p.g; p.jump('warden'); p.run(2); p.defend(500, () => (g.ms.done || 0) >= 3); p.prop('Needle\'s Eye', q => q.y0 === 0); p.run(6); if (g.props.some(q => q.alive && q.name === 'Needle\'s Eye' && q.y0 > 0)) { p.log.push('the arch top stayed up after its legs were shot out'); p.prop('Needle\'s Eye'); } p.run(5); },
-  'Rig Breakers': p => { p.prop('Deep Charge rig'); p.run(5); },
+  // Three rigs on far fields: a swarm that is split breaks all three; one that is not gets to one rig before the clock runs out.
+  'Rig Breakers': p => { const g = p.g, rigs = g.props.filter(q => q.alive && q.name === 'Deep Charge rig'); if (rigs.length !== 3) p.log.push(`${rigs.length} Deep Charge rigs on the map`);
+    if (p.may('split')) p.prop('Deep Charge rig'); else { g.damageProp(rigs[0], 1e7, null); p.run(1300, () => g.endT > 0, true); } p.run(5); },
   'Common Ground': p => { const g = p.g; p.build('bunkhouse'); p.train('linesman', 6); p.run(400, () => { p.help(); p.kill(u => u.order.type === 'raid' && (p.may('help') || Math.hypot(u.pos.x, u.pos.z) < 40)); return p.done(0); }, true); p.run(2); for (const b of g.buildings) if (b.alive && b.team === SIDE.out) g.damage(b, 1e7, null); p.defend(10, () => g.endT > 0); },
   'Three Voices': p => { const g = p.g; p.build('bunkhouse'); p.train('linesman', 6); p.run(1000, () => { p.help(); p.kill(u => u.order.type === 'raid' && (p.may('help') || Math.hypot(u.pos.x, u.pos.z) < 40)); return p.done(0); }, true); p.run(2); for (const b of g.buildings) if (b.alive && b.team === SIDE.out) g.damage(b, 1e7, null); p.defend(10, () => g.endT > 0); },
   'Fourteen Twenty': p => { const g = p.g, h = (g as any)._first; if (h) g.damage(h, 1e7, null); p.run(5); },
@@ -260,6 +274,7 @@ const TEACH: Record<string, { ban: string[]; lose: number }> = {
   'Tools of the Trade': { ban: ['labbay'], lose: 1200 },
   'Night Shift': { ban: ['bastion'], lose: 1200 },
   'Core Sample': { ban: ['ledge'], lose: 1200 },
+  'Cold Furnace': { ban: ['dugout'], lose: 1200 },
   'Heavy Metal': { ban: ['piledriver'], lose: 1200 },
   'Ground Rules': { ban: ['sapper'], lose: 1200 },
   'Lamps': { ban: ['flaktower'], lose: 1200 },
@@ -283,6 +298,7 @@ const TEACH: Record<string, { ban: string[]; lose: number }> = {
   'Two to a Bud': { ban: ['ventbladder'], lose: 1000 },
   'The Garden': { ban: ['puffball'], lose: 1200 },
   'Under the Road': { ban: ['gdig'], lose: 1200 },
+  'Under the Caps': { ban: ['shelf'], lose: 1200 },
   'Elder': { ban: ['grow'], lose: 1200 },
   'What It Remembers': { ban: ['tuskhollow'], lose: 1500 },
   'Wings': { ban: ['uproot'], lose: 1500 },
@@ -290,6 +306,7 @@ const TEACH: Record<string, { ban: string[]; lose: number }> = {
   'Deep Roots': { ban: ['tunnelroot'], lose: 1200 },
   'Spore Season': { ban: ['hooksail'], lose: 1500 },
   'Old Opening': { ban: ['flaktower'], lose: 1500 },
+  'Rig Breakers': { ban: ['split'], lose: 1400 },
   'Common Ground': { ban: ['help'], lose: 1500 },
   'Three Voices': { ban: ['help'], lose: 2500 },
 };

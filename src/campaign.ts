@@ -1520,7 +1520,8 @@ export const fromOldSave = (camp: number, st = 3) => {
  *  name). A save from this version keeps both; an older one lands on the same next job, with the jobs added since that sit before it not done. */
 export function loadCamp(camp: number, st: number, skip: unknown = []): { camp: number; skip: string[] } {
   if (st >= SAVE_ST) return { camp: Math.max(0, Math.min(STORY_JOBS, camp | 0)), skip: Array.isArray(skip) ? skip.filter((n): n is string => typeof n === 'string' && MISSIONS.some(m => m.name === n)) : [] };
-  const c = Math.min(STORY_JOBS, fromOldSave(camp, st));
+  let c = Math.min(STORY_JOBS, fromOldSave(camp, st));
+  while (c > 0 && NEW6.includes(MISSIONS[c - 1].name)) c--;   // a new job right before the next one is simply the next one
   return { camp: c, skip: NEW6.filter(n => MISSIONS.findIndex(m => m.name === n) < c) };
 }
 /** The story jobs a progress record counts as done, by name. */

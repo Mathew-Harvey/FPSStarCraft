@@ -7,7 +7,9 @@ import { initHeadless } from '../src/gfx';
 import { BLD, DIFFS, FACTION, MAP, ROAD, SIDE, STORY, TRAINS, UNIT, fac, roadPt, setMap, setSides, setTeamGame } from '../src/data';
 import type { BKind, Kind } from '../src/data';
 import { fieldsOn } from '../src/factions/veyl/fields';
-import { MISSIONS, STORY_JOBS, missionSides, charterTeam, fromOldSave, Mission } from '../src/campaign';
+import { MISSIONS, STORY_JOBS, missionSides, charterTeam, fromOldSave, loadCamp, doneJobs, lavaCrossings, Mission } from '../src/campaign';
+import { INTRO, introSeen, wideShotFirst } from '../src/introgate';
+import { baseOf } from '../src/maps';
 
 initHeadless();
 const mins = +(process.argv[2] || 3), only = process.argv.slice(3).map(Number);
@@ -40,6 +42,7 @@ MISSIONS.forEach((m, i) => {
 const run = (g: Game, secs: number) => { for (let k = 0; k < secs / T && g.endT <= 0 && g.phase === 'play'; k++) g.update(T); };
 const ended = (g: Game) => { for (let k = 0; k < 120 && g.phase === 'play'; k++) g.update(T); return g.phase === 'over' ? (g.won ? 'won' : 'lost') : 'running'; };
 const job = (name: string) => MISSIONS.find(m => m.name === name)!;
+const NEWJ = ['Cold Furnace', 'Under the Caps'];
 if (!only.length) {
   { const { g } = host(job('Ore Else')); run(g, 2); for (const b of g.buildings.filter(b => b.team === SIDE.out)) g.damage(b, 1e7, null); run(g, 3);
     check(g.ms.erupt === 1 && g.ms.clock! < 90, 'Ore Else: breaking the last Stone opens the canyon and starts the hold');
@@ -53,8 +56,23 @@ if (!only.length) {
     check(ended(g) === 'lost' && /yard/.test((job('The Last Verse').fail as any)(g)), 'The Last Verse: staying in the song to the end of the verse loses it, and the end screen says the yard is under the glass'); }
   { const { g } = host(job('Spore Season')); run(g, 2); for (const q of g.props.filter(q => q.alive && q.name === 'Drill tower')) g.damageProp(q, 1e7, null); run(g, 1);
     check(!g.props.some(q => q.alive && q.name === 'Drill tower'), 'Spore Season: the drill tower can be broken'); }
-  { const { g } = host(job('Rig Breakers')); run(g, 2); check(g.props.filter(q => q.alive && q.name === 'Deep Charge rig').length === 3, 'Rig Breakers: three Deep Charge rigs stand on the Drill Site');
+  { const { g } = host(job('Rig Breakers')); run(g, 2); check(job('Rig Breakers').map === 29 && MAP.name === 'The Slagworks' && g.props.filter(q => q.alive && q.name === 'Deep Charge rig').length === 3, `Rig Breakers: three Deep Charge rigs stand on the Slagworks Large (${MAP.name})`);
     for (const q of g.props.filter(q => q.alive && q.name === 'Deep Charge rig')) g.damageProp(q, 1e7, null); check(ended(g) === 'won', 'Rig Breakers: breaking all three rigs wins'); }
+  // ---- the jobs on the Slagworks and Capwood: what they stand on is there, and the cheated endings go the right way
+  for (const name of ['Cold Furnace', 'Heavy Metal']) { const m = job(name); check(baseOf(m.map) === 9 && !m.dusk, `${name}: on the Slagworks, at the map's own hour`); }
+  for (const name of ['The Garden', 'Under the Caps', 'Elder']) { const m = job(name); check(baseOf(m.map) === 8 && !m.dusk, `${name}: in Capwood, at the map's own hour`); }
+  { const { g } = host(job('Cold Furnace')); run(g, 2); const w = lavaCrossings(g);
+    check(w.near.length >= 3 && w.far.length >= 2 && g.props.some(q => q.name === 'Blast furnace'), `Cold Furnace: ${w.near.length} crossings over the near channel, ${w.far.length} over the far one, and the blast furnace`);
+    run(g, 205); check(g.ms.live === 1 && g.units.some(u => u.alive && u.team === SIDE.out && u.order.type !== 'idle' && (u.order as any).path), 'Cold Furnace: with no Dugout dug, the first attack comes at the fourth minute, over the lava crossings');
+    const f = g.props.find(q => q.name === 'Blast furnace')!, r = g.spawn('rigger', SIDE.home, f.x + f.r + 2, f.z); for (let k = 0; k < 22 / T; k++) { r.pos.x = f.x + f.r + 2; r.pos.z = f.z; r.hp = r.maxHp; g.update(T); }
+    check((g.ms.plug || 0) >= 20, `Cold Furnace: a Rigger at the furnace drills the plug out in twenty seconds (${Math.round(g.ms.plug || 0)})`); }
+  { const { g } = host(job('Heavy Metal')); run(g, 2); const st = g.props.filter(q => q.alive && q.name === 'Hot blast stoves'); check(st.length > 0, 'Heavy Metal: the hot blast stoves stand at the Slagworks');
+    for (const q of st) g.damageProp(q, 1e7, null); run(g, 1); check(job('Heavy Metal').objectives.some(o => /stoves/.test(o.text(g)) && o.done(g)), 'Heavy Metal: knocking the stoves down meets the objective'); }
+  { const { g } = host(job('Under the Caps')); run(g, 2); const ps = g.props.filter(q => q.alive && q.solid && q.y0 === 0 && !q.dress && Math.hypot(q.x - 43, q.z - 50.2) < 11);
+    check(ps.length >= 2, `Under the Caps: the fallen cap stands on ${ps.length} root pillars`);
+    run(g, 300); check(g.ms.crew === 1 && g.ms.live === 1, 'Under the Caps: the first cutting crew leaves the yard at the fifth minute');
+    g.damageProp(ps[0], 1e7, null); check(ended(g) === 'lost' && /fallen cap came down/.test((job('Under the Caps').fail as any)(g)), 'Under the Caps: a root pillar cut through loses the job, and the end screen says why'); }
+  { const { g } = host(job('Elder')); run(g, 2); const bell = g.units.find(u => u.alive && u.kind === 'bell'); check(!!bell && Math.hypot(bell.pos.x - 43, bell.pos.z - 50.2) < 12, `Elder: the Veyl Bell stands under the fallen cap (${bell ? Math.round(bell.pos.x) + ',' + Math.round(bell.pos.z) : 'none'})`); }
   { const { g } = host(job('Fourteen Twenty')); run(g, 2); check(STORY.charter === SIDE.home && SIDE.out === 3, 'Fourteen Twenty: Charter Security holds the yard and the player the outpost'); g.ms.clock = .5; check(ended(g) === 'lost', 'Fourteen Twenty: the order landing loses it'); }
   { const { g } = host(job('Fourteen Twenty')); run(g, 2); const h = (g as any)._first; g.damage(h, 1e7, null); check(ended(g) === 'won', 'Fourteen Twenty: breaking the first Headframe wins'); }
   { const { g } = host(job('What It Remembers')); run(g, 1); check(g.props.filter(q => q.name === 'Glass wall').length >= 12 && g.props.some(q => q.name === 'First Stone'), 'What It Remembers: First Stone has its walls and the Stone'); }
@@ -86,6 +104,25 @@ for (const name of ['Common Ground', 'Three Voices']) { const m = job(name); con
 { const at = (n: string) => MISSIONS.findIndex(m => m.name === n);
   check(fromOldSave(11, 4) === at('Ore Else') && fromOldSave(12, 4) === at('Wrong Body') && fromOldSave(19, 4) === at('Sky Choir') && fromOldSave(30, 4) === at('Deep Roots') && fromOldSave(38, 4) === STORY_JOBS, 'a save from the 38-job list moves to the same next job');
   check(MISSIONS.slice(0, STORY_JOBS).every((m, i) => m.tag === `Job ${i + 1}`), 'the jobs are numbered in order'); }
+// ---- a save from the 42-job list (st 5, before Cold Furnace and Under the Caps): every job it had done stays done, the two new jobs are not done
+{ const LIST5 = MISSIONS.slice(0, STORY_JOBS).map(m => m.name).filter(n => n !== 'Cold Furnace' && n !== 'Under the Caps');
+  check(LIST5.length === 42, 'the old list less the two new jobs has 42 jobs');
+  for (const c of [0, 6, 7, 10, 29, 30, 31, 42]) { const { camp, skip } = loadCamp(c, 5), was = LIST5.slice(0, c), now = doneJobs(camp, skip);
+    const same = was.length === now.length && was.every(n => now.includes(n)), next = camp >= STORY_JOBS ? 'end' : MISSIONS[camp].name;
+    check(same && !now.includes('Cold Furnace') && !now.includes('Under the Caps') && (c >= 42 ? camp === STORY_JOBS : next === LIST5[c] || NEWJ.includes(next)), `an st 5 save with ${c} jobs done keeps the same ${was.length} done, the new jobs not done (next ${next}, still to do ${skip.join(', ') || 'none'})`); }
+  { const { camp, skip } = loadCamp(6, 5); check(MISSIONS[camp].name === 'Cold Furnace' && !skip.length, 'an st 5 save next on Heavy Metal is next on Cold Furnace, which comes right before it'); }
+  { const { camp, skip } = loadCamp(42, 5); check(camp === STORY_JOBS && skip.length === 2, 'a finished st 5 save is finished, with the two new jobs open and not done'); }
+  { const { camp, skip } = loadCamp(12, 4); check(MISSIONS[camp].name === 'Wrong Body' && doneJobs(camp, skip).length === 14 && skip.includes('Cold Furnace'), 'an st 4 save past Ore Else lands on Wrong Body, Cold Furnace not done'); }
+  { const { camp, skip } = loadCamp(20, 6, ['Cold Furnace', 'Nonsense', 3]); check(camp === 20 && skip.length === 1 && skip[0] === 'Cold Furnace', 'an st 6 save keeps its count and its known still-to-do jobs'); } }
+// ---- the intro wide shot plays once per map, before the job's own scenes, and only when something can play it
+{ const order: string[] = []; INTRO.seen = 0; INTRO.shot = null; delete (globalThis as any).__ore;
+  wideShotFirst(9, () => order.push('job')); check(order.join() === 'job' && !introSeen(9), 'with no wide shot hooked in, the job starts and the map stays unseen');
+  let saved = 0; (globalThis as any).__ore = { wideShot: (base: number, done: () => void) => { order.push('shot' + base); done(); return true; } };
+  wideShotFirst(9, () => order.push('job'), () => saved++); wideShotFirst(9, () => order.push('job'), () => saved++);
+  check(order.join() === 'job,shot9,job,job' && introSeen(9) && saved === 1, `the wide shot plays first, once, and the save is written once (${order.join()})`);
+  (globalThis as any).__ore = { wideShot: () => false }; order.length = 0; wideShotFirst(8, () => order.push('job')); check(order.join() === 'job' && !introSeen(8), 'a wide shot that cannot play a map leaves it unseen and starts the job');
+  INTRO.shot = (b, done) => { order.push('own' + b); setTimeout(done, 0); return true; }; order.length = 0; wideShotFirst(8, () => order.push('job')); check(order.join() === 'own8' && introSeen(8), 'an injected wide shot is used before the page hook, and the job waits for it');
+  delete (globalThis as any).__ore; INTRO.shot = null; INTRO.seen = 0; }
 // ---- the three scouting jobs: a hidden map, nothing known at the start, the bot side on the build plan the job names, the pause screen's reading
 for (const [name, plan, read] of [['Lost Property', 'rush', 'rush'], ['Second Cap', 'boom', 'boom'], ['Behind the Wall', 'fort', 'fort']] as const) {
   const { g, mine } = host(job(name)); run(g, 3); const foe = mine === SIDE.home ? SIDE.out : SIDE.home;

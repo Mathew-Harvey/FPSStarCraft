@@ -235,7 +235,7 @@ The scout order, the scout report and the pause screen list work on every map si
 
 ## Campaign
 
-The campaign is a story in four acts and 42 jobs, plus three side jobs. You play Rigger Nineteen, a new hire on the moon Tithe. Act 1 (Dig) plays the Ironhold Charter, Act 2 (Sing) the Veyl, Act 3 (Grow) the Gloam, and Act 4 (Or Else) each side against Charter Security, the company's own troops in grey, ending with two team jobs and a last job against the clock. Every job teaches part of the game, and cut scenes between jobs are drawn as comic panels in the game's own renderer. Finishing Act 1 unlocks multiplayer. Progress and the ore you bank across the campaign are saved in the browser.
+The campaign is a story in four acts and 44 jobs, plus three side jobs. You play Rigger Nineteen, a new hire on the moon Tithe. Act 1 (Dig) plays the Ironhold Charter, Act 2 (Sing) the Veyl, Act 3 (Grow) the Gloam, and Act 4 (Or Else) each side against Charter Security, the company's own troops in grey, ending with two team jobs and a last job against the clock. Every job teaches part of the game, and cut scenes between jobs are drawn as comic panels in the game's own renderer. Finishing Act 1 unlocks multiplayer. Progress and the ore you bank across the campaign are saved in the browser.
 
 | Act | Jobs | Plays | What it teaches |
 | --- | --- | --- | --- |

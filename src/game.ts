@@ -66,7 +66,7 @@ export const beamMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, depthWrite
 // Lamp colours, and where each kind of building and body carries its lamps.
 import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/lamps';
 import { hitBody } from './weak';
-import { CROUCH_K, moveBody, eyeOf, crouchHeld, resetMove } from './moveplay';
+import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
 import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */

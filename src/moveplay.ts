@@ -6,6 +6,7 @@
 // Per-match state lives in a WeakMap keyed by the Game.
 import * as T from './terrain';
 import { UNIT, type Unit } from './data';
+import { abilitiesOf } from './core/ability';
 import type { Game } from './game';
 import { sfx } from './audio';
 import { land } from './gunplay';
@@ -44,9 +45,11 @@ export function resetMove(g: Game) { STATE.delete(g); g.footY = 0; g.crouchK = 0
 export const moveK = (g: Game) => STATE.get(g)?.k ?? 0;
 /** Is the body sliding, climbing or in the air (for tests and the HUD). */
 export const moveState = (g: Game) => { const s = st(g); return { air: s.air, slide: s.slideT > 0, climb: s.climbT >= 0, vx: s.vx, vz: s.vz, vy: s.vy }; };
-/** The crouch keys: Left Ctrl, and the mouse's side button as a second key. */
-export const crouchHeld = (K: Set<string>) => K.has('ControlLeft') || K.has('Mouse3');
-const crouchHit = (P: Set<string>) => P.has('ControlLeft') || P.has('Mouse3');
+/** The crouch keys: Left Ctrl, and the mouse's side button as a second key. A body whose own ability is on Ctrl (a Gloam body's Dig In)
+ *  crouches on the second key only. */
+const ctrlFree = (kind: string) => !abilitiesOf(kind).some(a => a.hotkey === 'ControlLeft');
+export const crouchHeld = (K: Set<string>, kind = '') => (K.has('ControlLeft') && ctrlFree(kind)) || K.has('Mouse3');
+const crouchHit = (P: Set<string>, kind: string) => (P.has('ControlLeft') && ctrlFree(kind)) || P.has('Mouse3');
 /** Height of the eye above the feet for the driven body, with the crouch and the jump. */
 export const eyeOf = (g: Game, u: Unit) => UNIT[u.kind].eye * (1 - CROUCH_K * g.crouchK) + g.footY;
 
@@ -80,11 +83,11 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
     me.moving = true; s.k = .5; return;
   }
   // crouch: held down, or kept down through a slide
-  const wantDown = crouchHeld(K) || s.slideT > 0;
+  const wantDown = crouchHeld(K, me.kind) || s.slideT > 0;
   g.crouchK = Math.max(0, Math.min(1, g.crouchK + (wantDown ? 1 : -1) * dt / M.crouchT));
   const down = g.crouchK > .5;
   // the slide starts when crouch is pressed at a sprint on the ground
-  if (crouchHit(P) && sprint && !s.air && s.slideCd <= 0 && s.slideT <= 0) {
+  if (crouchHit(P, me.kind) && sprint && !s.air && s.slideCd <= 0 && s.slideT <= 0) {
     const l = Math.hypot(s.vx, s.vz); s.sdx = l > .5 ? s.vx / l : sn; s.sdz = l > .5 ? s.vz / l : cs; s.sv = walk * M.sprint * M.slideK; s.slideT = M.slideT; sfx.dash(.5);
   }
   // jump, or climb over a low rock straight ahead when walking into it

@@ -57,6 +57,11 @@ export function scrap(r: Rack, id: string, now = r.t): Result {
   if (!r.items.some(x => x.id === id)) return bad(r, 'not on the rack');
   return { ok: true, rack: seal({ ...r, t: now, items: r.items.filter(x => x.id !== id), bring: r.bring.filter(b => b !== id), counts: { ...r.counts, scrapped: r.counts.scrapped + 1 } }) };
 }
+/** Takes a gun off the rack to use it (it leaves the bring list too). Unlike scrap, the scrapped count does not go up. */
+export function takeOff(r: Rack, id: string, now = r.t): Result {
+  if (!r.items.some(x => x.id === id)) return bad(r, 'not on the rack');
+  return { ok: true, rack: seal({ ...r, t: now, items: r.items.filter(x => x.id !== id), bring: r.bring.filter(b => b !== id) }) };
+}
 /** Picks the guns to bring into the next match (at most RACK.bring, each on the rack, no repeats). An empty list brings nothing. */
 export function pickBring(r: Rack, ids: string[], now = r.t): Result {
   const u = [...new Set(ids)];

@@ -9,6 +9,9 @@
 import type { Game } from './game';
 import { UNIT, Unit, Building, fac } from './data';
 import { clear } from './net-fog';
+import { itemOf, LOOT } from './loot/play';
+import { BURST_GAP } from './loot/items';
+import { DRIVE_WEAK } from './weak';
 
 export interface Move {
   /** Attack name, for logs and tests. */ name: string;
@@ -82,11 +85,37 @@ const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; return 0
 /** The most a hit can be pushed up by this side's research, the difficulty and the Veyl's song. */
 function mulOf(g: Game, team: number) { return Math.max(1, g.gunMul(team), g.foeK(team) * g.gunMul(team), fac(team) === 1 ? g.vMul(team) : 1) * (g.upOf(team).glass ? 1.15 : 1); }
 
-/** Checks one damage report. Returns how much of it stands (0 when it is dropped). */
-export function checkClaim(g: Game, by: Unit, t: Unit | Building, amt: number): number {
+/** The attacks a body has with a found gun drawn (src/loot): the claim names the gun by its 32-bit code ('dm', fifth field), and the server
+ *  bounds the hit by that gun's own numbers. A found Ironhold gun: its damage a pellet at its weak point, its pellets and rounds a pull, its
+ *  pull time and its reach; a Tuning or a Graft: the body's own rows above with their hit, rate and reach scaled. Each trick the gun carries
+ *  adds a row for the damage it deals (Pierce, Blast, Arc, Burn's ticks, Skip). Plate Cut and Shield Cut raise the main row's hit. */
+export function gunMoves(kind: string, code: number): Move[] {
+  const key = kind + ':' + code; let out = GUN_MOVES.get(key); if (out) return out; out = [];
+  const it = itemOf(code), tr = (id: string) => it.tricks.find(x => x.id === id)?.strength || 0, cut = (1 + tr('platecut')) * Math.max(1, tr('shieldcut'));
+  let top = 0, every = 1, range = 0;
+  if (it.kind === 'gun') {
+    const pull = it.cd + (it.burst - 1) * BURST_GAP, long = it.family === 'long', n = it.pellets * it.burst * (long ? 1 + LOOT.longThrough : 1), hit = it.dmg * it.crit * cut;
+    top = it.dmg * it.crit; every = pull; range = it.reach[1] + 2;
+    out.push(M('found ' + it.family, range, hit, n, pull, true, it.dmg * (LOOT.bldK[it.family] ?? .5) * cut, it.pellets * it.burst));
+  } else {
+    const base = ARMS[kind] || fromDef(kind) || [], k = it.dmgMul * Math.max(1, it.crit / DRIVE_WEAK) * cut;
+    for (const m of base) { out.push(M(m.name + ' tuned', m.range * Math.max(1, it.reachMul), m.hit * k, m.n, m.every / Math.max(1, it.rateMul), m.aim, m.bld !== undefined ? m.bld * k : undefined, m.one)); if (m.hit * k > top) { top = m.hit * k; every = m.every / Math.max(1, it.rateMul); range = m.range * Math.max(1, it.reachMul); } }
+  }
+  const s = (id: string) => tr(id) * top;
+  if (tr('pierce')) out.push(M('trick pierce', range + LOOT.pierceReach, s('pierce'), 1, every));
+  if (tr('blast')) out.push(M('trick blast', range + 3, s('blast'), 10, every));
+  if (tr('arc')) out.push(M('trick arc', range + 7, s('arc'), 1, every));
+  if (tr('skip')) out.push(M('trick skip', range + LOOT.skipReach, s('skip'), 1, every));
+  if (tr('burn')) out.push(M('trick burn', range + 30, s('burn') / LOOT.burnTicks * 1.05, 4, LOOT.burnT / LOOT.burnTicks));
+  GUN_MOVES.set(key, out); return out;
+}
+const GUN_MOVES = new Map<string, Move[]>();
+
+/** Checks one damage report. Returns how much of it stands (0 when it is dropped). `list` replaces the body's own attacks (a found gun's). */
+export function checkClaim(g: Game, by: Unit, t: Unit | Building, amt: number, list?: Move[]): number {
   if (!(amt > 0) || !isFinite(amt)) return drop('amount');
   const isB = !('kind' in t && t.kind in UNIT), reach = isB ? g.distToBox(t as Building, by.pos.x, by.pos.z) : Math.max(0, Math.hypot(t.pos.x - by.pos.x, t.pos.z - by.pos.z) - UNIT[(t as Unit).kind].rad);
-  let moves = ARMS[by.kind] || fromDef(by.kind); if (!moves) { moves = LOOSE; if (!warned.has(by.kind)) { warned.add(by.kind); console.warn(`no wire attacks listed for ${by.kind}: using the loose allowance (src/net-arms.ts)`); } }
+  let moves = list || ARMS[by.kind] || fromDef(by.kind); if (!moves) { moves = LOOSE; if (!warned.has(by.kind)) { warned.add(by.kind); console.warn(`no wire attacks listed for ${by.kind}: using the loose allowance (src/net-arms.ts)`); } }
   const mul = mulOf(g, by.team); let why = moves.length ? 'range' : 'no attack';
   let all = BUCKET.get(by); if (!all) BUCKET.set(by, all = new Map()); if (all.size > 400) all.clear();
   let sight: boolean | null = null;

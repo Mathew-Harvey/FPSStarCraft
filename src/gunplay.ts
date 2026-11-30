@@ -8,6 +8,8 @@ import { R } from './gfx';
 import type { Game } from './game';
 import type { VmPose } from './core/registry';
 import { moveK } from './moveplay';
+import { heldItem, FAMILY_KIND } from './loot/play';
+import { STOCK, type GunItem } from './loot/items';
 
 /** How one driven gun aims. Angles are radians: a spread is the half-angle of the cone the shot can land in. */
 export interface Aim {
@@ -42,6 +44,18 @@ export const AIM: Record<string, Aim> = {
   gantry: { hip: .012, ads: .006, add: .002, max: .012, rec: .05, move: .008, air: .02, crouch: 1, adsT: .2, adsPat: .8, back: 8, cam: .008,
     pat: pattern(12, [[12, .012, 0]]).map(([p], i) => [p, i % 2 ? -.002 : .002] as [number, number]), vm: [.04, .03, .02] },
 };
+/** The aim of the gun in the driven body's hands: the body's own row above, or for a found gun (src/loot/play.ts) its family's stock row with
+ *  the spread scaled by the gun's hip and aimed spread against its family's stock, the climb and kicks by its kick, and the time to aim by its
+ *  own. Kept per gun, so each costs one object. */
+export function aimOf(g: Game): Aim | undefined {
+  const me = g.me; if (!me) return undefined; const it = heldItem(g); if (!it || it.kind !== 'gun') return AIM[me.kind];
+  let a = FOUND_AIM.get(it.code); if (a) return a;
+  const base = AIM[FAMILY_KIND[it.family]], st = STOCK[it.family] as GunItem, sk = it.spread.hip / st.spread.hip, ak = st.spread.ads > 0 ? it.spread.ads / st.spread.ads : 1, kk = it.kick / st.kick;
+  const pat = base.pat.map(([p, y]) => [p * kk, y * kk] as [number, number]); while (pat.length < it.mag * it.burst) pat.push(pat[pat.length - 1]);
+  a = { ...base, hip: base.hip * sk, ads: base.ads * ak, add: base.add * sk, max: base.max * sk, adsT: base.adsT * it.adsTime / st.adsTime, pat, cam: base.cam * kk, vm: base.vm.map(x => x * Math.sqrt(kk)) as [number, number, number] };
+  FOUND_AIM.set(it.code, a); return a;
+}
+const FOUND_AIM = new Map<number, Aim>();
 /** How fast a gun with no row above (or a body with no gun) comes up to the eye. */
 export const ADS_T = .18;
 
@@ -65,7 +79,7 @@ export function resetGun(g: Game) { STATE.delete(g); }
 export const easeAds = (p: number) => p * p * (3 - 2 * p);
 /** Moves the gun toward the eye (aiming) or away, at the gun's own pace, and sets g.ads to the eased amount. */
 export function adsStep(g: Game, aiming: boolean, dt: number) {
-  const s = st(g), T = (g.me && AIM[g.me.kind]?.adsT) || ADS_T; s.adsP = Math.max(0, Math.min(1, s.adsP + (aiming ? 1 : -1) * dt / T)); g.ads = easeAds(s.adsP);
+  const s = st(g), T = aimOf(g)?.adsT || ADS_T; s.adsP = Math.max(0, Math.min(1, s.adsP + (aiming ? 1 : -1) * dt / T)); g.ads = easeAds(s.adsP);
 }
 /** The mouse moved the aim by dPitch, dYaw this frame. Pulling against the punch takes that much off what the gun will bring back. */
 export function aimInput(g: Game, dPitch: number, dYaw: number) {
@@ -76,7 +90,7 @@ export function aimInput(g: Game, dPitch: number, dYaw: number) {
 /** Once a frame for the driven body: the spread settles after the gun's fire-rate gap, and once the trigger has been let go (no shot for a
  *  little over the gap) the aim goes back to where the burst started, less what the player pulled back, and the pattern starts again. */
 export function aimTick(g: Game, dt: number) {
-  const me = g.me; if (!me) return; const s = st(g), A = AIM[me.kind], gun = g.weapon(), gap = gun ? gun.cd : .2, since = g.time - s.last;
+  const me = g.me; if (!me) return; const s = st(g), A = aimOf(g), gun = g.weapon(), gap = gun ? gun.cd : .2, since = g.time - s.last;
   if (A && since > gap) s.bloom = Math.max(0, s.bloom - A.rec * dt);
   if (since > gap + .06 || !g.lmb && since > .05) {
     s.shot = 0; if (!A) { s.oweP = s.oweY = 0; return; }
@@ -88,7 +102,7 @@ export function aimTick(g: Game, dt: number) {
 }
 /** The driven body's spread right now, in radians (the half-angle of the cone). -1 for a body with no gun to aim. */
 export function cone(g: Game) {
-  const me = g.me; if (!me) return -1; const s = st(g), A = AIM[me.kind];
+  const me = g.me; if (!me) return -1; const s = st(g), A = aimOf(g);
   if (!A) return s.extT > g.time - .5 ? s.ext : -1;
   const mv = moveK(g), base = A.hip + (A.ads - A.hip) * g.ads;
   return (base + s.bloom * (1 - .4 * g.ads) + A.move * Math.min(1.5, mv) + (g.footY > .05 ? A.air : 0)) * (g.crouchK > .5 ? A.crouch : 1);
@@ -109,7 +123,7 @@ export function spreadDir(dir: THREE.Vector3, c: number, out: THREE.Vector3) {
 /** A shot has gone: the aim takes the pattern's next push (and keeps a note of it, to bring back later), the spread blooms, and the camera
  *  and the view model are given their kick for the next drawn frame. */
 export function punch(g: Game) {
-  const me = g.me; if (!me) return; const s = st(g), A = AIM[me.kind]; if (!A) return;
+  const me = g.me; if (!me) return; const s = st(g), A = aimOf(g); if (!A) return;
   const [pp, py] = A.pat[Math.min(s.shot, A.pat.length - 1)], k = 1 + (A.adsPat - 1) * g.ads, was = g.pitch;
   g.pitch = Math.min(1.45, g.pitch + pp * k); s.oweP += g.pitch - was; g.yaw -= py * k; s.oweY -= py * k;
   s.shot++; s.last = g.time; s.bloom = Math.min(A.max, s.bloom + A.add); s.kickQ += 1; s.kickN++;
@@ -125,7 +139,7 @@ export const SPRING = { k: 230, damp: .55, camK: 300, camDamp: .7 };
 const step = (p: Spring, to: number, k: number, z: number, dt: number) => { const c = 2 * Math.sqrt(k) * z; p.v += (-(p.x - to) * k - p.v * c) * dt; p.x += p.v * dt; };
 /** Moves the springs on by one drawn frame. Shots and landings queued since the last frame go in as kicks. */
 export function vmTick(g: Game, dt: number) {
-  const me = g.me; if (!me) return; const s = st(g), A = AIM[me.kind], K = SPRING;
+  const me = g.me; if (!me) return; const s = st(g), A = aimOf(g), K = SPRING;
   if (s.kickQ > 0) {
     const n = Math.min(3, s.kickQ), w = 1 - .45 * g.ads, [b, r, l] = A ? A.vm : [.03, .05, .02], kk = Math.sqrt(K.k) * 1.6;
     s.bk.v += b * kk * w * n; s.rise.v += r * kk * w * n; s.roll.v += l * kk * w * (s.kickN % 2 ? 1 : -1); s.cam.v += (A ? A.cam : .005) * Math.sqrt(K.camK) * 1.6 * n; s.kickQ = 0;

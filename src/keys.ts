@@ -13,7 +13,7 @@ export interface Bind { id: string; label: string; def: string; grp: string }
 export const FP_BINDS: Bind[] = ([
   ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Jump up'], ['AltLeft', 'Dash'], ['ControlLeft', 'Crouch (sprinting: slide)'], ['Mouse3', 'Crouch, second key'],
   ['Tab', 'Swap wheel'], ['KeyF', 'Swap into target'],
-  ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill'], ['Digit2', 'Build'],
+  ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill, or own gun'], ['Digit2', 'Build, or found gun 1'], ['Digit3', 'Found gun 2'], ['KeyL', 'Rack at the barracks'],
   ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
   ['KeyN', 'Command view'], ['KeyM', 'Map'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
 ] as [string, string][]).map(([id, label]) => ({ id, label, def: id, grp: 'First person' }));

@@ -77,7 +77,7 @@ export class Match {
       // Building the models draws on the dice too, and a process that has built them before (a server on its second match) draws less.
       // From here on the match has dice of its own, so what happens next does not depend on what was built before.
       this.rnd = seeded(L.seed ^ 0x5eed); Math.random = this.rnd;
-      this.g = g; g.noRender = true; g.evq = []; g.me = null; g.phase = 'play';
+      this.g = g; g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; g.lootSeed = (L.seed >>> 0) || 1;   // the drops hash from it (src/loot/play.ts)
       if (L.rules) for (let t = 0; t < g.purse.length; t++) { g.purse[t] = L.rules.ore; g.fluxPurse[t] = L.rules.flux; } this.wire = new Wire(g); this.hp0 = g.props.map(q => q.hp);
       this.seats = seats; const names: Record<number, string> = {};
       for (const p of players) { names[p.id] = p.name; g.score[p.id] = [0, 0, 0]; g.teams[p.id] = p.team; } g.names = names; this.crew();

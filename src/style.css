@@ -652,3 +652,50 @@ body[data-side="2"]{--acc:var(--ore)}
 .badges{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:0 14px}
 .badges i{aspect-ratio:1;border:3px solid var(--ink);background:#2a2530;box-shadow:inset 0 0 0 2px #3a2f2a;transform:rotate(45deg) scale(.72)}
 .badges i.on{background:var(--yel);box-shadow:inset 0 0 0 2px #fff3}
+
+/* Guns from kills (src/loot/show.ts): the pick-up card, the three gun slots by the ammo, the rack panel. --gc is the grade's colour. */
+.lootcard{left:300px;top:214px;width:340px;background:rgba(14,13,20,.92);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink),0 0 0 2px var(--gc) inset;transform:skewX(-4deg);font-family:var(--cond);color:var(--paper)}
+.lootcard .lch,.lootrack .rd{position:relative}
+.lootcard .lch{background:linear-gradient(100deg,var(--gc) 0 62%,transparent 62%) top/100% 6px no-repeat,rgba(255,255,255,.04);padding:12px 14px 8px;border-bottom:3px solid var(--ink)}
+.lcg{font-size:14px;letter-spacing:.14em;color:var(--gc)}
+.lcn{font-size:30px;line-height:1.02;color:#fff;-webkit-text-stroke:.12em var(--ink);paint-order:stroke fill;text-shadow:3px 3px 0 var(--ink);margin:2px 0 6px}
+.lgb{display:flex;gap:4px;margin:2px 0 6px}.lgb i{flex:1;height:8px;background:#2e2a3a;border:2px solid var(--ink);transform:skewX(-20deg)}
+.lcm{font-size:14px;letter-spacing:.08em;color:var(--muted)}
+.lcd{display:flex;align-items:baseline;gap:8px;padding:7px 14px 4px}.lcd b{font-size:38px;color:#fff;-webkit-text-stroke:.1em var(--ink);paint-order:stroke fill}.lcd span{font-size:14px;color:var(--muted);letter-spacing:.1em}
+.lcd i,.lr i{font-style:normal;font-family:var(--display);font-size:17px;margin-left:auto;padding:0 6px;border:2px solid var(--ink);line-height:1.25}
+.up{background:var(--grn);color:var(--ink)}.dn{background:var(--red);color:var(--ink)}.lr i.eq{background:transparent;color:#5c5770;border-color:transparent}
+.lcs{padding:2px 14px 8px}
+.lr{display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:2px dashed #2c2838;font-size:17px;font-weight:700}.lr span{color:var(--muted);letter-spacing:.04em;min-width:128px}.lr b{color:var(--paper);font-weight:700}
+.lct{margin:0 10px 8px;padding:7px 10px;background:rgba(255,255,255,.05);border-left:5px solid var(--gc);font-size:16px;line-height:1.25}.lct b{color:var(--gc);letter-spacing:.1em;margin-right:4px}
+.lcv{padding:0 14px 6px;font-size:13px;letter-spacing:.1em;color:#6f6a82}
+.lcw{margin:0 10px 8px;padding:5px 9px;background:#3a1818;border:2px solid var(--red);color:#ffb0a6;font-size:14px;letter-spacing:.04em}
+.lcp{padding:8px 14px 10px;border-top:3px solid var(--ink);background:rgba(255,255,255,.04);font-size:20px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.lcp b{display:inline-block;font-family:var(--display);font-weight:400;background:var(--paper);color:var(--ink);border:3px solid var(--ink);padding:0 8px 1px;font-size:18px;margin-right:8px;box-shadow:2px 2px 0 var(--ink)}
+.lootcard.g4{box-shadow:6px 6px 0 var(--ink),0 0 0 2px var(--gc) inset,0 0 26px rgba(230,178,58,.45)}.lootcard.g3{box-shadow:6px 6px 0 var(--ink),0 0 0 2px var(--gc) inset,0 0 20px rgba(166,94,230,.35)}
+
+.lootslots{right:34px;bottom:146px;display:flex;gap:8px}
+.lootslots div{position:relative;width:150px;height:50px;background:rgba(14,13,20,.88);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);transform:skewX(-7deg);padding:3px 8px 3px 30px;display:flex;flex-direction:column;justify-content:center;border-left:7px solid var(--gc)}
+.lootslots div b{position:absolute;left:5px;top:4px;font-size:22px;color:var(--muted)}
+.lootslots div span{font-size:14px;line-height:1.05;letter-spacing:.04em;color:var(--paper);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lootslots div small{font-size:11px;letter-spacing:.12em;color:var(--gc)}
+.lootslots div.on{background:var(--paper);transform:skewX(-7deg) translateY(-6px);box-shadow:4px 5px 0 var(--ink),0 0 0 2px var(--gc)}.lootslots div.on span,.lootslots div.on b{color:var(--ink)}.lootslots div.on small{color:var(--ink)}
+.lootslots div.none{opacity:.55}.lootslots div.wrong{filter:grayscale(1);opacity:.6}.lootslots div.wrong small{color:#ff8a7a}
+body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%) scale(.8);transform-origin:50% 100%}
+
+.lootrack{left:50%;top:92px;transform:translateX(-50%);width:1060px;background:rgba(14,13,20,.94);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);pointer-events:auto;font-family:var(--cond);color:var(--paper)}
+.lootrack .rh{display:flex;align-items:baseline;gap:16px;padding:8px 16px;background:var(--yel);color:var(--ink);border-bottom:4px solid var(--ink)}.lootrack .rh b{font-size:34px}.lootrack .rh span{font-size:16px;letter-spacing:.12em}
+.lootrack .rbody{display:flex;gap:14px;padding:10px 14px}
+.lootrack .rl{flex:1}.lootrack .rs{font-size:13px;letter-spacing:.16em;color:var(--muted);margin:4px 0 5px}
+.lootrack .rhold{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-bottom:6px}.lootrack .rgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+.lootrack .rc{position:relative;height:58px;background:#221f2c;border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);padding:5px 8px 4px 14px;overflow:hidden;cursor:pointer}
+.lootrack .rc i{position:absolute;left:0;top:0;bottom:0;width:7px;background:var(--gc)}
+.lootrack .rc b{display:block;font-size:15px;line-height:1.05;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lootrack .rc small{display:block;font-size:11px;letter-spacing:.1em;color:var(--gc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.lootrack .rc.empty{background:repeating-linear-gradient(-45deg,#1a1822 0 6px,#1e1b27 6px 12px);box-shadow:none}.lootrack .rc.empty span{font-size:12px;letter-spacing:.12em;color:#4e4960}
+.lootrack .rc.sel{outline:4px solid var(--paper);outline-offset:-1px;transform:translateY(-3px);box-shadow:4px 6px 0 var(--ink)}
+.lootrack .rc.wrong b{color:#a8a2b8}
+.lootrack .rd{width:330px;background:#1b1824;border:3px solid var(--ink);padding:10px 12px 8px;box-shadow:inset 0 6px 0 var(--gc)}.lootrack .rd.none{display:flex;align-items:center;justify-content:center;color:#5c5770;letter-spacing:.14em}
+.lootrack .rd .lcs{padding:2px 0 6px}.lootrack .rd .lct{margin:4px 0 6px}.lootrack .rd .lcv{padding:0}
+.lootrack .rf{display:flex;gap:18px;align-items:center;padding:8px 16px 10px;border-top:3px solid var(--ink);font-size:18px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.lootrack .rf span{cursor:pointer}.lootrack .rf b{display:inline-block;font-family:var(--display);font-weight:400;background:var(--paper);color:var(--ink);border:3px solid var(--ink);padding:0 8px 1px;font-size:17px;margin-right:6px;box-shadow:2px 2px 0 var(--ink)}
+.lootrack .rf .hint2{margin-left:auto;font-size:14px;color:var(--muted);cursor:default}
+.lootrack .rn{padding:0 16px 10px;color:var(--yel);font-size:16px;letter-spacing:.06em}.lootrack .rw{padding:0 16px 10px;color:#ff8a7a;font-size:14px;letter-spacing:.06em}

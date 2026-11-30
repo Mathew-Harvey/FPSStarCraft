@@ -77,6 +77,8 @@ const synth = {
   dash: (vol = 1) => { noise(.3, 2600, .22 * vol, 'bandpass'); tone(400, 900, .25, .08 * vol, 'sine'); },
   charge: (vol = 1) => { tone(70, 240, .85, .35 * vol, 'sawtooth'); tone(140, 480, .85, .12 * vol, 'sine'); },
   ore: () => { tone(880, 1320, .09, .18, 'triangle'); },
+  /** A gun dropped from a kill lands (src/loot/show.ts): a short metal knock, and for a Prize (grade 3) or a One-off (4) a rising bright chime. */
+  drop: (vol = 1, grade = 0) => { noise(.08, 1600, .25 * vol, 'bandpass'); tone(520, 300, .12, .2 * vol, 'triangle'); if (grade >= 3) [0, 4, 7, grade >= 4 ? 12 : 7].forEach((st, i) => later(() => tone(880 * Math.pow(2, st / 12), 880 * Math.pow(2, st / 12), .2, .12 * vol, 'sine'), 60 + i * 75)); },
   bank: () => { tone(660, 990, .12, .18, 'triangle'); },
   blip: () => { tone(660, 660, .05, .12); },
   // the interface, one sound per kind of action, so the hand learns them
@@ -246,6 +248,7 @@ const sampled: typeof synth = {
   dash: (v = 1) => { S('whoosh', .45 * v, { lp: far(v), rate: .9 }); S('cloth', .16 * v); },
   charge: (v = 1) => { S('rise', .45 * v, { lp: far(v), rate: .9 }); S('field', .18 * v, { lp: Math.min(far(v), 3000), rate: .8 }); sub(50, 110, .85, .14 * v); },
   ore: () => { S('mine', .42, { jit: .07 }); S('pebble', .22, { at: .045, rate: .85, jit: .12 }); },
+  drop: (v = 1, grade = 0) => { S('metal', .34 * v, { rate: 1.3, lp: far(v) }); S('pebble', .2 * v, { at: .05, lp: far(v) }); if (grade >= 3) [0, 4, 7, grade >= 4 ? 12 : 7].forEach((st, i) => chime(880 * Math.pow(2, st / 12), .32, .1 * v, .06 + i * .075)); },
   bank: () => { S('pour', .42, { rate: .72 }); S('thunk', .4); sub(90, 50, .2, .15); },
   blip: () => { S('ui_tap', .80); S('rocker_soft', .30, { at: .008 }); },
   select: () => { S('ui_tap_firm', .76, { rate: .9 }); S('ui_clip', .27, { at: .015, rate: .8 }); sub(180, 140, .05, .10); },
@@ -360,7 +363,7 @@ export const soundsReady = () => ready;
 /** Both sets, for the sound board (tools/sfx/board.ts). */
 export const sets = { synth, sampled };
 /** World sounds placed by where game.vol last looked. A call at full volume is the player's own and stays centred. */
-const PLACED = new Set(['whine', 'trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place']);
+const PLACED = new Set(['whine', 'trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place', 'drop']);
 export const sfx: typeof synth = new Proxy(synth, { get: (t, k: string) => {
   const f = (ready ? sampled : t)[k as keyof typeof synth] as any, p = spot; spot = null;
   if (k === 'reload') return (...a: any[]) => { stopReload(); const r = grab = { src: [], timers: [] }; try { return f(...a); } finally { grab = null; reloading = r; } };

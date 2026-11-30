@@ -12,7 +12,8 @@ import { abilityWords } from './card';
 import { seenBy } from './core/sight';
 import { multi, MATCH } from './core/sides';
 import { SideView, LINGER } from './net-fog';
-import { checkClaim, dropped } from './net-arms';
+import { checkClaim, gunMoves, dropped } from './net-arms';
+import { lootSnap, lootApply, lootCmd, claimGun, lootLeech } from './loot/play';
 import type { Side } from './director';
 import { V3, M, R, tracerMat } from './gfx';
 import { sfx, babble } from './audio';
@@ -85,6 +86,7 @@ export class Wire {
     if (ok(H)) { out.ore = Math.floor(g.cash(H)); out.d = [r1(D.raidIn), D.raidDir === 'north' ? 1 : 0, D.raidLive ? 1 : 0, D.auto ? 1 : 0, D.plan ? [D.plan.phase, r1(D.plan.t), D.plan.label, D.plan.book] : 0, D.callout ? [D.callout.who, D.callout.text, r1(D.callout.t), D.callout.dur, D.callout.keys] : 0, [D.playbook.name, D.playbook.steps, D.playbook.idx]]; }
     if (ok(Ot)) { out.vo = Math.floor(g.cash(Ot)); out.v = g.eco ? sideSnap(D.vs) : 0; }
     if (ok(H) || foeSeen) out.up = ups(H); if (ok(Ot) || foeSeen) out.uo = ups(Ot);
+    if (g.loot) out.lt = lootSnap(g, V ? 'side' + V.team : 'all', t => !V || V.friend(t));   // the drops, and what this side's players carry
     return out;
   }
   /** Whether a side is told about an event: only what happens where it can see, to it, or for everyone. */
@@ -147,8 +149,12 @@ export function serverCmd(g: Game, pid: number, unit: Unit | null, c: any[]) {
       const amt = Math.min(450, num(2), bk.left); if (amt > 0) { bk.left -= amt; g.damage(t, amt, unit, !!c[3]); } return;
     }
     const V = WIRES.get(g)?.views.get(unit.team); if (V && !(V.sentU.has(id) || V.sentB.has(id))) { dropped.unseen = (dropped.unseen || 0) + 1; return; }
-    const amt = checkClaim(g, unit, t, Math.min(450, num(2))); if (amt > 0) g.damage(t, amt, unit, !!c[3]);
+    // A hit with a found gun names the gun (src/loot): it must be one this player carries and this body can hold, and the hit is bounded by it.
+    const code = num(4) >>> 0; if (code && !claimGun(g, unit, code)) { dropped['not their gun'] = (dropped['not their gun'] || 0) + 1; return; }
+    const amt = checkClaim(g, unit, t, Math.min(450, num(2)), code ? gunMoves(unit.kind, code) : undefined); if (amt > 0) { g.damage(t, amt, unit, !!c[3]); if (code) lootLeech(g, unit, amt, code); }
   }
+  // Guns from kills (src/loot/play.ts): take a drop, draw a slot, hand a gun to the rack. Each is checked there.
+  else if (k === 'lp' || k === 'lw' || k === 'lk') lootCmd(g, pid, unit, c);
   // Abilities (src/core/ability.ts). Every check reads the ability's own definition (energy, cooldown, range, what it may be aimed at),
   // so a new ability is covered the day it is defined. On top of those: the body is the player's own (or an undriven one of their side),
   // and a body-aimed ability needs a target this side can see. A refusal is counted (dropped['ab ...']) and the player is told why.
@@ -262,6 +268,7 @@ function playCasts(g: Game) {
 export function applySnap(g: Game, s: any) {
   const net = g.net!; g.applying = true; CASTS.length = 0;
   for (const e of s.e) event(g, e);
+  if (s.lt) lootApply(g, s.lt);
   g.time = s.time; if (s.ore !== undefined) g.purse[SIDE.home] = s.ore; if (s.vo !== undefined) g.purse[SIDE.out] = s.vo; if (s.fl) { if (typeof s.fl[0] === 'number') g.fluxPurse[SIDE.home] = s.fl[0]; if (typeof s.fl[1] === 'number') g.fluxPurse[SIDE.out] = s.fl[1]; }
   for (const [t, list] of [[SIDE.home, s.up], [SIDE.out, s.uo]] as [number, number[] | undefined][]) { if (!list) continue; const on = new Set<number>(list), U = g.upOf(t); UPS.forEach((k, i) => { const was = U[k]; U[k] = on.has(i); if (k === 'gbloom' && U[k] && !was) g.carpet.deepen(t); }); }
   g.ores.forEach((n, i) => { const a = s.o[i]; if (typeof a === 'number' && a !== n.amount) { n.amount = a; g.oreCheck(n); } });   // null: out of this side's sight, so the last count it saw stands

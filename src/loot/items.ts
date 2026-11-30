@@ -48,16 +48,21 @@ export const SIDE_FAMILIES: Family[][] = [['rifle', 'burst', 'scatter', 'long', 
 export const FAMILY_NAME: Record<Family, string> = { rifle: 'Rifle', burst: 'Burst Rifle', scatter: 'Scattergun', long: 'Long Rifle', pistol: 'Rivet Pistol', edge: 'Edge', reed: 'Reed', fang: 'Fang', quill: 'Quill' };
 /** What a drop is called on each side: an Ironhold gun, a Veyl Tuning, a Gloam Graft. */
 export const DROP_WORD = ['Gun', 'Tuning', 'Graft'];
-/** Which body kinds can hold which family. Ironhold: any of the five foot bodies holds any Ironhold gun. Veyl and Gloam: the blade/bite
- *  bodies take Edges/Fangs, the note/spit bodies take Reeds/Quills (first list; the lead should check it against the driven attacks). */
+/** Which body kinds can hold which family, checked against each side's driven attacks. Ironhold: the five foot soldiers with a hand gun
+ *  (Linesman, Breacher, Longshot, Patch and the Sapper) hold any Ironhold gun; workers, machines and fliers hold none. Veyl: the bodies that
+ *  cut or slam up close (Cantor, Mute, Warden) take Edges, the ones that fire a beam or bolt (src/factions/veyl/units.ts GUNS and the Lancer)
+ *  take Reeds. Gloam: the biters (Snapper, Mulcher, Husk, Pup, Gnatwing) take Fangs, the spitters (Quillback, Keeper, Shellback, Lobber,
+ *  Needler, Bloater) take Quills. Workers (Rigger, Tender, Grazer), casters and the Blister, which bursts once, hold nothing. */
 const IRON_HOLDERS = ['linesman', 'breacher', 'longshot', 'patch', 'sapper'];
 export const HOLDERS: Record<Family, string[]> = {
   rifle: IRON_HOLDERS, burst: IRON_HOLDERS, scatter: IRON_HOLDERS, long: IRON_HOLDERS, pistol: IRON_HOLDERS,
-  edge: ['cantor', 'mute'], reed: ['lancer', 'chord', 'reedwalker', 'prism', 'omen'],
-  fang: ['snapper', 'mulcher', 'grazer'], quill: ['quillback', 'blister', 'needler', 'lobber'],
+  edge: ['cantor', 'mute', 'warden'], reed: ['lancer', 'tuner', 'chord', 'bell', 'reedwalker', 'swift', 'prism', 'omen'],
+  fang: ['snapper', 'mulcher', 'husk', 'pup', 'gnatwing'], quill: ['quillback', 'keeper', 'shellback', 'lobber', 'needler', 'bloater'],
 };
-/** True when a body of this kind can use an item of this family. */
-export const canHold = (kind: string, family: Family) => HOLDERS[family].includes(kind);
+/** True when a body of this kind can use an item (or any item of this family). */
+export const canHold = (kind: string, it: Family | { family: Family }) => HOLDERS[typeof it === 'string' ? it : it.family].includes(kind);
+/** The families a body of this kind can hold (empty for a worker, a machine or a caster). */
+export const holdable = (kind: string) => FAMILIES.filter(f => HOLDERS[f].includes(kind));
 
 export type GradeId = 'issue' | 'tuned' | 'fitted' | 'prize' | 'oneoff';
 export type Grade = GradeId | 'stock';
@@ -113,8 +118,9 @@ export const STOCK: Record<Family, Item> = {
   scatter: gun('scatter', { name: 'Scattergun', dmg: 6, pellets: 9, cd: .78, burst: 1, mag: 6, reload: 2.1, crit: 1.5, reach: [10, 34], spread: { hip: .06, ads: .045, bloom: 0, recover: 3 }, kick: .03, adsTime: .25, zoom: 10 }),
   long: gun('long', { name: 'Long Rifle', dmg: 58, pellets: 1, cd: 1.15, burst: 1, mag: 5, reload: 2.4, crit: 2.6, reach: [50, 80], spread: { hip: .05, ads: .00025, bloom: 1, recover: 1.2 }, kick: .03, adsTime: .35, zoom: 50 }),
   pistol: gun('pistol', { name: 'Rivet Pistol', dmg: 6, pellets: 1, cd: .2, burst: 1, mag: 14, reload: 1.3, crit: 2, reach: [22, 40], spread: { hip: .014, ads: .0056, bloom: .2, recover: 3 }, kick: .006, adsTime: .15, zoom: 10 }),
-  edge: tune('edge', 'Common Edge', 1.5), reed: tune('reed', 'Common Reed', 1.5),
-  fang: tune('fang', 'Common Fang', 1.5), quill: tune('quill', 'Common Quill', 1.5),
+  // A Tuning or Graft's weak point multiplier replaces the x2 the plain driven attacks use (src/weak.ts DRIVE_WEAK).
+  edge: tune('edge', 'Common Edge', 2), reed: tune('reed', 'Common Reed', 2),
+  fang: tune('fang', 'Common Fang', 2), quill: tune('quill', 'Common Quill', 2),
 };
 /** What a rolled burst rifle starts from before its maker and grade change it: three rounds a pull, a short pause between pulls. */
 export const BURST_BASE = { burst: 3, cd: .3, mag: 24 };
@@ -162,7 +168,7 @@ export const TRICKS: Record<TrickId, { id: TrickId; name: string; tag: string; s
   pierce: { id: 'pierce', name: 'Pierce', tag: 'Piercing', s: [.5, .75], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Goes through a body: the next one in line takes ${pct(s)} of the damage.` },
   blast: { id: 'blast', name: 'Blast', tag: 'Blasting', s: [.25, .4], n: 2.5, grades: ['prize', 'oneoff'], notFor: [], line: (s, n) => `Each hit bursts: ${pct(s)} of its damage to everything within ${n} m.` },
   arc: { id: 'arc', name: 'Arc', tag: 'Arcing', s: [.3, .45], n: 6, grades: ['prize', 'oneoff'], notFor: [], line: (s, n) => `Each hit jumps to a second enemy within ${n} m for ${pct(s)} of the damage.` },
-  leech: { id: 'leech', name: 'Leech', tag: 'Leeching', s: [15, 30], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `A kill heals you ${s}.` },
+  leech: { id: 'leech', name: 'Leech', tag: 'Leeching', s: [.06, .1], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Each hit heals you ${pct(s)} of its damage.` },
   quick: { id: 'quick', name: 'Quick', tag: 'Quick', s: [.5, 1], grades: ['fitted', 'prize', 'oneoff'], notFor: ['edge', 'fang'], line: s => s >= 1 ? 'A kill reloads the gun.' : `A kill puts ${pct(s)} of a magazine back.` },
   skip: { id: 'skip', name: 'Skip', tag: 'Skipping', s: [.6, .85], grades: ['fitted', 'prize', 'oneoff'], notFor: ['edge', 'fang'], line: s => `A shot that hits ground or a wall bounces once and keeps ${pct(s)} of its damage.` },
   burn: { id: 'burn', name: 'Burn', tag: 'Burning', s: [.3, .5], grades: ['fitted', 'prize', 'oneoff'], notFor: [], line: s => `Hits burn for another ${pct(s)} of their damage over 3 s.` },
@@ -283,7 +289,9 @@ function makeTune(family: Family, gi: number, mk: number, target: number, d: Dic
 
 // ---------------------------------------------------------------- drops
 
-export interface DropCtx { matchSeed: number; victimId: number; killCount: number; victimCost: number; minute: number; weak: boolean; streak: number; side: 0 | 1 | 2; dropEvery: number; }
+/** The kill a drop is rolled for. `hold` (optional): the families the killer's body can use, and `holdOdds` the chance (0 to 1) that the drop is
+ *  one of them; left out, the family is drawn from all of the side's families. */
+export interface DropCtx { matchSeed: number; victimId: number; killCount: number; victimCost: number; minute: number; weak: boolean; streak: number; side: 0 | 1 | 2; dropEvery: number; hold?: Family[]; holdOdds?: number; }
 /** Drop odds. Every number here is a dial.
  *  base: the weight of each grade (Issue, Tuned, Fitted, Prize, One-off) for a cheap kill at minute 0.
  *  A kill earns "luck" L from the victim's cost, the minute, a weak point hit and the killer's streak; grade i's weight is then
@@ -322,7 +330,12 @@ export function rollDrop(c: DropCtx): number {
   gi = Math.min(GRADES.length - 1, gi + Math.min(DROPS.maxShift, Math.floor(every / DROPS.shiftEvery)));
   const side = c.side === 1 || c.side === 2 ? c.side : 0, fams = SIDE_FAMILIES[side], fw = DROPS.family[side];
   let f = d.u() * fw.reduce((a, b) => a + b, 0), fi = 0; while (fi < fams.length - 1 && f >= fw[fi]) { f -= fw[fi]; fi++; }
-  return itemCode({ family: fams[fi], grade: GRADES[gi].id, seed: d.next() });
+  const seed = d.next(); let fam = fams[fi];
+  // A body that can hold some of the side's families gets one of those most of the time: two more draws, after the ones above, so a kill
+  // with no `hold` list rolls exactly what it always did.
+  const can = (c.hold || []).filter(x => fams.includes(x));
+  if (can.length && !can.includes(fam) && d.u() < (c.holdOdds ?? 1)) { const cw = can.map(x => fw[fams.indexOf(x)]); let h = d.u() * cw.reduce((a, b) => a + b, 0), hi = 0; while (hi < can.length - 1 && h >= cw[hi]) { h -= cw[hi]; hi++; } fam = can[hi]; }
+  return itemCode({ family: fam, grade: GRADES[gi].id, seed });
 }
 
 // ---------------------------------------------------------------- cards
@@ -330,6 +343,8 @@ export function rollDrop(c: DropCtx): number {
 export interface StatLine { key: string; label: string; value: string; delta: number; deltaText: string; good: boolean; }
 export interface Card { title: string; grade: string; color: string; kind: string; maker: string; better: string; stats: StatLine[]; tricks: string[]; }
 const f1 = (x: number) => fix(x, 1).toString(), f2 = (x: number) => fix(x, 2).toString();
+/** Rounds a minute a gun fires with the trigger held (a burst's rounds come BURST_GAP apart, then the pause). */
+export const rpm = (g: GunItem) => 60 * g.burst / (g.cd + (g.burst - 1) * BURST_GAP);
 /** Lines for a pick-up card: each stat with its change against `other` (by default the family's stock gun). `good` says whether the change
  *  helps (lower is better for time between shots, reload, spread, kick and aim time). A stat that has not changed has delta 0 and good true. */
 export function describe(item: Item, other: Item = STOCK[item.family]): Card {
@@ -344,6 +359,7 @@ export function describe(item: Item, other: Item = STOCK[item.family]): Card {
     if (item.pellets > 1 || other.pellets > 1) add('pellets', 'Pellets', item.pellets, other.pellets, x => `${x}`, true);
     if (item.burst > 1 || other.burst > 1) add('burst', 'Rounds per pull', item.burst, other.burst, x => `${x}`, true);
     add('cd', 'Time between shots', item.cd, other.cd, x => `${fix(x, 3)} s`, false);
+    add('rate', 'Fire rate', rpm(item), rpm(other), x => `${Math.round(x)} rpm`, true, x => `${Math.round(x)}`);
     add('mag', 'Magazine', item.mag, other.mag, x => `${x}`, true);
     add('reload', 'Reload', item.reload, other.reload, x => `${f2(x)} s`, false);
     add('crit', 'Weak point', item.crit, other.crit, x => `x${f2(x)}`, true, x => f2(x));

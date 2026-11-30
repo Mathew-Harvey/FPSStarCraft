@@ -1,5 +1,6 @@
 // On-screen controls for phones and tablets. They drive the same keys, buttons and mouse movement
 // the game already reads from the keyboard and mouse, so the game code does not know the difference.
+import { wheelGuns } from './loot/play';
 import type { Game } from './game';
 import { isWorker, fac } from './data';
 import { ck, upKey } from './keys';
@@ -80,7 +81,7 @@ export class TouchPad {
       case 'cbox': this.cmdMode = this.cmdMode === 'box' ? '' : 'box'; return;
       case 'corder': this.cmdMode = this.cmdMode === 'order' ? '' : 'order'; return;
       case 'say': this.act.chat(); return;
-      case 'tool': g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); return;
+      case 'tool': if (g.me && !isWorker(g.me.kind)) { g.wheel = 1; return; } g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); return;   // a soldier carrying a found gun: the next gun (src/loot)
       // Dash, and a second tap within 0.3 s is the jump: there is no room on the pad for a button of its own.
       case 'dash': { const now = g.time; if (g.cmd.on) return; g.pressed.add(now - this.dashT < .3 ? 'Space' : 'AltLeft'); this.dashT = now; return; }
       case 'jump': if (g.tab) { g.keys.delete('Tab'); this.held.delete('Tab'); } else this.hold('Tab', true); return;
@@ -195,8 +196,9 @@ export class TouchPad {
     show('aim', building || worker || !!alt[k], building ? 'Cancel' : worker ? (f === 2 ? 'Snap' : f ? 'Sharp' : 'Kick') : alt[k]);
     show('abil', k === 'linesman' || k === 'patch' || k === 'gantry', k === 'patch' ? 'Patch' : k === 'gantry' ? 'Stomp' : 'Grenade');
     show('reload', building || gun, building ? 'Rotate' : 'Reload');
-    show('tool', worker, building ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : f === 2 ? 'Root' : f ? 'Grow' : 'Build');
-    show('prev', building || g.tab); show('next', building || g.tab);
+    const guns = !worker && wheelGuns(g), rack = !!g.loot?.rackOpen;
+    show('tool', worker || guns, guns ? 'Next gun' : building ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : f === 2 ? 'Root' : f ? 'Grow' : 'Build');
+    show('prev', building || g.tab || rack); show('next', building || g.tab || rack);
     show('back', !!g.lastBody?.alive && g.lastBody !== me);
     show('dash', !g.tab); show('jump', true, g.tab ? 'Go' : 'Swap');
     const army = g.army(me.team).some(u => u !== me); show('squad', army, g.dir.following(g.dir.side(me.team)) ? 'Home' : 'Squad'); show('send', army); show('scout', !g.story);

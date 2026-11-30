@@ -14,6 +14,8 @@ import { GLOAM_BUILDINGS, bloomPatch } from './factions/gloam/look/art';
 import { Game } from './game';
 import { Hud } from './hud';
 import { initAudio, setVolume, setMusic, audioSeat, hush, soundsReady, sfx } from './audio';
+import { wheelGuns, savedRack } from './loot/play';
+import { pickStore, RackSave } from './loot/save';
 import { LocalMatch, SplitMode } from './split';
 import { TURNS, VAST, MAPS, UNIT, BLD, UPGRADES, TRAINS, UNIT_NEEDS, DIFFS, Kind, BKind, mapCode, validMap, rollMap, baseOf, sizeOf, MAP, FACTION, SIDE, STORY, setSides, setSidesCode, setTeamGame, sidesCode, fac, foeOf, isWorker } from './data';
 import { MISSIONS, STORY_JOBS, ACTS, missionSides, charterTeam, fromOldSave, Mission } from './campaign';
@@ -372,9 +374,12 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     if (hit(0)) { const now = g.time; g.pressed.add(now - padA[slot] < .3 ? 'AltLeft' : 'Space'); padA[slot] = now; } tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); tap(11, 'Mouse1'); if (g.net && hit(11)) g.pressed.add('KeyB');
     hold('Tab', down(4));
     // the D-pad does whatever the screen is offering
-    const pr = g.prompt || '', train = /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)), call = !!g.dir.side(g.myTeam).callout;
-    if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); }
-    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); tap(13, 'KeyQ'); } }
+    // Guns from kills (src/loot): Y takes a drop (it is E), the D-pad's left and right swap guns, and at a barracks D-pad down opens the rack;
+    // with the rack open the D-pad moves along it, Y puts or takes, and X (twice) scraps.
+    const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /<b>L<\/b>/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
+    if (rackOpen) { tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); if (hit(13)) g.pressed.add('ArrowDown'); if (hit(2)) { g.pressed.delete('KeyR'); g.pressed.add('Backspace'); } if (hit(1)) { g.pressed.delete('KeyC'); g.pressed.add('KeyL'); } }
+    else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'KeyL'); }
+    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
     if (hit(9)) pause();
   } else if (game.phase === 'paused' && hit(9)) resume(true);
   for (let i = 0; i < p.buttons.length; i++) was[i] = down(i);
@@ -680,6 +685,12 @@ $('full').addEventListener('click', () => { try { const p: any = document.fullsc
 let last = performance.now(), freeShown = false;
 /** Tests that only care about the rules hold the picture still: no game on this page draws until they let go. */
 let still = false;
+/** The player's rack of guns (src/loot): loaded once from the best store this machine has (Steam, the browser's storage, else memory) and
+ *  handed to each match the first time that match has loot. Browser only: the match server never sees it. */
+let rackSave: RackSave | null = null, rackWhy = '';
+void (async () => { try { const store = await pickStore(), s = new RackSave({ store }); await s.load(); rackSave = s; rackWhy = store.name === 'memory' ? 'no storage on this browser: racked guns last until the page closes' : s.readOnly ? 'saved by a newer version of the game: read only' : ''; } catch (e) { rackWhy = 'the rack could not be loaded'; } })();
+addEventListener('pagehide', () => { void rackSave?.flush(); });
+function lootRack(g: Game) { if (g.loot && !g.loot.rack && rackSave) g.loot.rack = savedRack(rackSave, !rackWhy, rackWhy); }
 function frame(now: number) {
   // The first frame's time stamp can be earlier than the moment this script set `last` (a long boot), which made dt about -18 s:
   // the screen flash and shake then grew instead of fading (to about 46) and whitened the first frames of a match.
@@ -694,6 +705,7 @@ function frame(now: number) {
     padPoll(dt);
     audioSeat(.65, 0); game.update(dt); audioSeat(.65, 1); game2.update(dt); audioSeat(1, 0);
   } else { if (split && game.phase !== 'paused') split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
+  lootRack(game); if (game2) lootRack(game2);
   if (fpsOn) { fpsN++; fpsT += dt; fpsWorst = Math.max(fpsWorst, dt); if (fpsT >= .5) { const info = pipe.renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsT)} fps · worst ${Math.round(fpsWorst * 1000)} ms · ${pipe.w | 0}×${pipe.h | 0} · ${game.units.length} units`; fpsN = 0; fpsT = 0; fpsWorst = 0; void info; } }
   const GL = SIDE.out === 2, classic = fac(SIDE.home) === 0 && fac(SIDE.out) !== 0, hqN = (t: number) => BLD[FACTION[t].hq].name;
   if (game.story) { /* a story job writes its own end screen */ }

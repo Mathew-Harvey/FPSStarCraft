@@ -68,6 +68,10 @@ import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/l
 import { hitBody } from './weak';
 import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
 import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun } from './gunplay';
+import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
+import { driveFound } from './loot/fire';
+import { lootInput, rackHint } from './loot/input';
+import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */
 const bubbleMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -442,9 +446,11 @@ export class Game {
   damage(t: Unit | Building, amt: number, from: Unit | Building | null, crit = false) {
     // With more than two sides, a shot or a blast never hurts a friend's bodies or buildings (its own side's, as ever, it can).
     if (from && from.team !== t.team && multi() && !isEnemy(from.team, t.team)) return;
+    // The found gun in the player's hands shapes the hit and sets off its tricks (src/loot/play.ts). Nothing at all in a match without loot.
+    if (this.loot && from && from === this.me && t.alive && amt > 0) { amt = lootShape(this, t, amt, crit); lootHit(this, t, amt); }
     if (this.net) {   // multiplayer client: only the server changes health. Report what this player hit and show the number now.
       if (from !== this.me || !this.me || !t.alive || amt <= 0) return;
-      this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); }
+      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); }
       if (!this.quiet) this.hud.damage(V3(t.pos.x, isUnit(t) ? UNIT[t.kind].headY + .4 : t.h * .7, t.pos.z), (crit ? 'CRIT ' : '') + Math.max(1, Math.round(amt)), crit ? 'crit' : isUnit(t) && t.shield > 0 ? 'shield' : '');
       return;
     }
@@ -500,6 +506,10 @@ export class Game {
   ledCount() { const me = this.me; if (!me || !me.alive || this.cmd.on) return 0; let n = 0; for (const u of this.units) if (u.alive && u !== me && u.team === me.team && !u.pilot && isFighter(u) && Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) < LEAD.reach) n++; return n; }
   /** Counts down while a freshly taken body brings its weapon up into view. */
   drawT = 0;
+  /** Guns that drop from kills (src/loot/play.ts): made the first time a person's hands make a kill, so a match nobody plays in has none. */
+  loot: LootState | null = null;
+  /** The seed the drops are hashed from (the match's own seed online; set by whoever starts the match). */
+  lootSeed = 0;
   /** How far sustained fire has opened the crosshair, 0 to 1. The first shot after a pause is the accurate one. */
   bloom = 0;
   /** Damage a Breacher has soaked on the shield, 0 to 1. It comes back out with the next blast. */
@@ -508,6 +518,7 @@ export class Game {
   vCd = 0; combo = 0; comboT = 0;
   killUnit(u: Unit, from: Unit | Building | null) {
     if (this.evq) { const e = ['ku', u.id, from ? from.id : 0]; this.evq.push(e); DEATHS.set(e, u);   /* its looks are added when it is sent (K, src/net-look.ts) */ const kp = from && (from as Unit).pilot; if (kp && u.team !== from!.team && this.score[kp]) this.score[kp][0]++; }
+    if (u.alive) lootKill(this, u, from);
     if (u.alive) unitRule(u.kind).dying?.(this, u, from);
     if (u.cargo?.length) spill(this, u, from); if (u.inside) { const c = u.inside; c.cargo = (c.cargo || []).filter(x => x !== u); u.inside = null; }
     if (u.alive) this.loseV(u, from); u.alive = false; const away = u.team !== SIDE.home, v = this.vol(u.pos), st = UNIT[u.kind];
@@ -646,7 +657,7 @@ export class Game {
     if (this.net) { if (u.pilot && u.pilot !== this.net.id) { sfx.deny(); this.feed('Signal', `${this.names[u.pilot] || 'Someone'} is already in that body.`, 'al'); return; } this.net.cmd('bd', u.id); u.pilot = this.net.id; this.possT = this.time; if (this.me && this.me !== u) this.me.pilot = 0; }
     const old = this.me; if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
     this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this);
-    this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0;
+    this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0; if (this.loot) lootPossess(this);
     if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle';
     // Ore a worker is carrying stays in its pack until it is walked to a base. Banking it on the jump let a player drill a pack full, hop out and
     // back in, and bank 15 ore every few seconds from a far seam (the hand-drilling exploit again). Online the replica cannot see the amount.
@@ -692,6 +703,7 @@ export class Game {
       { const L = this.leads; L.length = 0; const me = this.me; if (LEAD.dmg !== 1 || LEAD.guard !== 1) { if (me && me.alive && !this.net && !this.cmd.on && this.staticT <= 0 && this.human[me.team]) L.push(me); for (const u of this.units) if (u.alive && u.pilot && !u.aloft && u !== me) L.push(u); } }
       // Each faction's own per-frame systems (the Gloam's Bloom and Buds), for every faction in the match at either end.
       for (const f of new Set([fac(SIDE.home), fac(SIDE.out), ...MATCH.teams.map(fac)])) factionRule(f).fx?.(this, dt);
+      if (this.loot) lootTick(this, dt);
       if (this.net) { netTick(this, dt); this.intel.update(dt); this.poseUnits(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.updateFx(dt); } else {
       if (this.mission && this.endT <= 0) { this.mission.tick?.(this, this.ms, dt); if (this.ms.lose) { this.endT = 2.4; this.endWon = false; this.pipe.flash = 1; } else if (this.mission.objectives.every(o => o.done(this))) { this.endT = 2.4; this.endWon = true; this.pipe.flash = 1; } }
       this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); tickContest(this, dt);
@@ -744,12 +756,12 @@ export class Game {
 
   // ------------------------------------------------------------ the player
   updatePlayer(dt: number, P: Set<string>) {
-    const me = this.me!, K = this.keys, gun = unitRule(me.kind).gun;
+    const me = this.me!, K = this.keys, gun = heldGun(this), found = this.loot ? heldItem(this) : null;
     // A job that locks weapons: the trigger, the grenade or ability key and the ability wheel do nothing. Walking and dashing still work.
     if (this.story?.noFire && !isWorker(me.kind)) { if (this.lmb && P.has('Mouse0')) this.feed(fac(this.myTeam) ? FACTION[this.myTeam].voice : 'Quartermaster', 'Weapons are locked for this job. Walk.', 'al'); this.lmb = false; P.delete('Mouse0'); P.delete('KeyC'); K.delete('KeyC'); }
-    const aiming = !!gun && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming;
+    const aiming = !!gun && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
     adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
-    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
+    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(found ? viewKind(this) : me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
     { const p0 = this.pitch, y0 = this.yaw; this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens)); aimInput(this, this.pitch - p0, this.yaw - y0); }
     this.swayX += (-this.mdx * .0006 - this.swayX) * Math.min(1, dt * 10); this.swayY += (this.mdy * .0006 - this.swayY) * Math.min(1, dt * 10);
     let fx = 0, fz = 0; if (K.has('KeyW')) fz += 1; if (K.has('KeyS')) fz -= 1; if (K.has('KeyD')) fx += 1; if (K.has('KeyA')) fx -= 1;
@@ -776,11 +788,15 @@ export class Game {
     this.dir.playerOrders(P, eye, dir, look ? look.dist : -1);
     // production buildings
     const side = me.team, voice = FACTION[side].voice, lb = look?.b && look.b.team === side && look.b.built && look.dist < 10 ? look.b : null;
-    if (lb && (TRAINS[lb.kind] || UPGRADES.some(u => u.at === lb.kind && (u.team || 0) === fac(side)))) {
+    const lootUi = lootInput(this, P, eye, dir);   // a gun on the ground, the found-gun slots and the rack at the barracks (src/loot/input.ts)
+    if (!lootUi && lb && (TRAINS[lb.kind] || UPGRADES.some(u => u.at === lb.kind && (u.team || 0) === fac(side)))) {
       this.prompt = this.shopAt(lb, P);
     }
+    { const rh = rackHint(this); if (rh) this.prompt = this.prompt ? this.prompt + '<br>' + rh : rh; }
     if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} · <b>${Math.ceil(q.hp / q.maxHp * 100)}%</b>`; }
-    if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look); else (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null);
+    if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look);
+    else if (found && found.kind === 'gun') driveFound(this, dt, P, eye, dir, look, found);
+    else { const before = this.fireCd; (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null); if (found) lootRate(this, before); }
   }
   /** Does this building train anything or sell research? */
   sells(b: Building) { return !!(TRAINS[b.kind] || UPGRADES.some(u => u.at === b.kind && (u.team || 0) === fac(b.team))); }
@@ -1225,7 +1241,7 @@ export class Game {
     }
     if (me) {
       if (me.alive) this.bodyLayer(me, true);
-      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH), fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
+      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH), fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
       const bobY = me.moving ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03;
       if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
       cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - eyeDip(this) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt);
@@ -1233,10 +1249,11 @@ export class Game {
       if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {
         const pose = vmPose(this);   // rest and aimed poses, bob, sway and the springs (src/gunplay.ts)
-        const gun = unitRule(me.kind).gun, rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0;
-        (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
+        const gun = heldGun(this), rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0, found = this.loot ? heldItem(this) : null;
+        if (found && found.kind === 'gun') foundView(this, pose, rl, found); else (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
       }
     }
+    if (this.loot) lootShow(this, dt);   // drops on the ground, the pick-up card, the slots and the rack panel (src/loot/show.ts)
     // The zoom: the camera is carried from the body's eyes up to the view from above, and what the crew cannot see is hidden on the way.
     const C = this.cmd, up = (!!me || C.caster) && (C.z > 0 || C.zt > 0), above = up && C.z >= ZOOM.lift * .5; let span = 110;
     if (up) { span = C.view(cam); SHARED.uFogD.value *= C.fogK; if (C.z > .015 && me && me.alive) this.bodyLayer(me, false); } else cam.near = .06;
@@ -1280,6 +1297,7 @@ export class Game {
   fitFov(fov: number) { const a = this.pipe.w / this.pipe.h; return a > 2.6 ? 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 2.6 / a) * 180 / Math.PI : a < 1.2 ? fov + 9 : fov; }
   /** Stops a reload part way (sprinting does, and a weapon swap will): the magazine keeps what it had. */
   cancelReload() { if (this.reloadT > 0 && !this.evq) stopReload(); this.reloadT = 0; }
-  weapon() { const me = this.me; return me && unitRule(me.kind).gun ? unitRule(me.kind).gun : null; }
+  /** The gun in the hands: the drawn found gun's numbers (src/loot/play.ts), else the body's own. */
+  weapon() { return heldGun(this); }
 }
 export { UNIT, BLD, BUILDABLE, OUTPOST };

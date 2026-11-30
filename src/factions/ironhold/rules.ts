@@ -37,11 +37,16 @@ export const SHOT: Record<string, Shot> = {
   patch: shot({ vm: 'pistol', body: 6, crit: 2, bld: 3, sp: .014, adsK: .6, zoom: 10, sens: .25, kick: .006 }),
 };
 
-export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
-  const me = g.me!, heavy = me.kind === 'breacher', S = SHOT[me.kind] || SHOT.linesman, vm = heavy ? g.vm.scatter : g.vm[S.vm], flash = vm.userData.flash; flash.visible = false;
-  // grenade (Linesman) and shield bash (Breacher)
+/** The C key of the gunners: the Linesman's grenade and the Patch's patch-up. A found gun in the hands (src/loot/fire.ts) keeps them. */
+export function gunKeys(g: Game, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3) {
+  const me = g.me!;
   if (me.kind === 'patch' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).stitch ? 7 : 12; patchUp(g, me); g.net?.cmd('pt'); } else sfx.deny(); }
   if (me.kind === 'linesman' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const v = V3().copy(dir).multiplyScalar(19); v.y += 4.5; g.shoot(V3().copy(eye).addScaledVector(dir, .7), v, me.team, 75, true, me); sfx.throw(); } else sfx.deny(); }
+}
+export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
+  const me = g.me!, heavy = me.kind === 'breacher', S = SHOT[me.kind] || SHOT.linesman, vm = heavy ? g.vm.scatter : g.vm[S.vm], flash = vm.userData.flash; flash.visible = false;
+  // grenade (Linesman), patch-up (Patch) and shield bash (Breacher)
+  gunKeys(g, P, eye, dir);
   if (heavy && g.brace && P.has('Mouse0') && g.bashCd <= 0) {
     g.bashCd = .9; g.bashT = .25; sfx.clang(); g.shake = Math.max(g.shake, .4); let any = false;
     for (const u of g.units) { if (!u.alive || !isFoe(u.team, me.team)) continue; const dx = u.pos.x - me.pos.x, dz = u.pos.z - me.pos.z, d = Math.hypot(dx, dz); if (d > 3.4 + UNIT[u.kind].rad || (dx * dir.x + dz * dir.z) / (d || 1) < .5) continue; g.damage(u, 24, me); const k = u.kind === 'warden' ? 2 : 12; u.kx += dx / (d || 1) * k; u.kz += dz / (d || 1) * k; any = true; }

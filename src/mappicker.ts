@@ -6,6 +6,7 @@
 // when there is one (the build puts it in the CSS as --map<base>), and otherwise a picture of the map taken from the game itself.
 import { MAPS, MAP, SIDE, FACTION, SIZES, baseOf, sizeOf, compass, homeXZ } from './data';
 import { fly, strokesOf, drawStrokes } from './flyover';
+import { THEMES } from './theme';
 import type { Game } from './game';
 
 export interface PickerHost {
@@ -16,23 +17,38 @@ export interface PickerHost {
 }
 /** The maps that get a card: every map that is not a story job's or a team map. */
 export const skirmishMaps = () => MAPS.map((m, i) => ({ m, i })).filter(x => !x.m.set && !x.m.ring);
-const SEEN = 'ore-intro-seen', PIC = 'ore-mappic-1-';
+const SEEN = 'ore-intro-seen', PIC = 'ore-mappic-2-';
 const seen = (): Record<string, 1> => { try { return JSON.parse(localStorage.getItem(SEEN) || '{}') || {}; } catch { return {}; } };
 const markSeen = (code: number) => { try { const s = seen(); s[code % 100] = 1; localStorage.setItem(SEEN, JSON.stringify(s)); } catch { /* no storage */ } };
+/** The hour a map's clock starts at, in words. */
+const hourWord = (h: number) => h < 6.5 ? 'Before dawn' : h < 10.5 ? 'Morning' : h < 13.5 ? 'Noon' : h < 16.8 ? 'Afternoon' : h < 18.8 ? 'Evening' : h < 20.5 ? 'Dusk' : 'Night';
 const css = (name: string) => { try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); } catch { return ''; } };
 
 const CSS = `
-#mpStrip{display:flex;gap:14px;margin:4px 0 14px;overflow-x:auto;padding:4px 10px 12px 4px;scroll-snap-type:x proximity}
-#mpStrip .mpc{position:relative;flex:0 0 auto;width:clamp(150px,14vw,200px);aspect-ratio:3/4.3;padding:0;border:4px solid var(--ink);background:#1b1822 center/cover no-repeat;box-shadow:6px 6px 0 var(--ink);transform:skewX(-3deg);cursor:pointer;scroll-snap-align:start;overflow:hidden;color:var(--paper);text-align:left;font:inherit;transition:transform .15s,box-shadow .15s}
-#mpStrip .mpc:hover{transform:skewX(-3deg) translate(-2px,-3px);box-shadow:9px 9px 0 var(--ink)}
+#mpStrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin:6px 0 16px;padding:4px 12px 10px 4px}
+#mpStrip .mpc{position:relative;width:100%;aspect-ratio:16/10;padding:0;border:4px solid var(--ink);background:#1b1822 center/cover no-repeat;box-shadow:6px 6px 0 var(--ink);transform:skewX(-2deg);cursor:pointer;overflow:hidden;color:var(--paper);text-align:left;font:inherit;transition:transform .15s,box-shadow .15s}
+#mpStrip .mpc:hover{transform:skewX(-2deg) translate(-2px,-3px);box-shadow:9px 9px 0 var(--ink)}
 #mpStrip .mpc:focus-visible{outline:4px solid var(--teal);outline-offset:3px}
 #mpStrip .mpc.on{box-shadow:6px 6px 0 var(--yel),0 0 0 3px var(--yel)}
-#mpStrip .mpc canvas.pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#mpStrip .mpc canvas.nm{position:absolute;left:0;right:0;bottom:28%;width:100%;height:30%}
-#mpStrip .mpc::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,13,20,0) 40%,rgba(14,13,20,.92) 88%);pointer-events:none}
-#mpStrip .mpc small{position:absolute;z-index:1;left:10px;right:10px;bottom:10px;font-family:var(--cond);font-weight:700;font-size:13px;line-height:1.15;letter-spacing:.06em;text-transform:uppercase;color:var(--paper)}
-#mpStrip .mpc .seen{position:absolute;z-index:1;top:8px;right:8px;font-family:var(--cond);font-weight:700;font-size:11px;letter-spacing:.2em;text-transform:uppercase;padding:2px 6px;background:var(--ink);color:var(--muted)}
-#mpStrip .mpc .nm{z-index:1}
+#mpStrip .mpc canvas.nm{position:absolute;left:3%;bottom:30%;width:88%;height:34%;z-index:1}
+#mpStrip .mpc::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,13,20,0) 35%,rgba(14,13,20,.55) 62%,rgba(14,13,20,.94) 100%);pointer-events:none}
+#mpStrip .mpc .pl{position:absolute;z-index:1;left:14px;right:14px;bottom:36px;font-family:var(--cond);font-weight:700;font-size:clamp(12px,1vw,15px);line-height:1.15;letter-spacing:.1em;text-transform:uppercase;color:var(--paper);text-shadow:1px 1px 0 var(--ink)}
+#mpStrip .mpc .fx{position:absolute;z-index:1;left:12px;right:12px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap}
+#mpStrip .mpc .fx span{font-family:var(--cond);font-weight:700;font-size:11px;line-height:1;letter-spacing:.14em;text-transform:uppercase;padding:4px 7px 3px;background:rgba(14,13,20,.8);border:2px solid var(--ink);color:var(--muted)}
+#mpStrip .mpc .fx span b{color:var(--paper);font-weight:700}
+#mpStrip .mpc .seen{position:absolute;z-index:1;top:8px;right:10px;font-family:var(--cond);font-weight:700;font-size:11px;letter-spacing:.2em;text-transform:uppercase;padding:2px 6px;background:var(--ink);color:var(--muted)}
+/* The Skirmish screen with the cards as its main thing: who plays, compact, above them; sizes and variants under them; the team maps a
+   quieter row below that. */
+#pSkirm.mpL .fpan:first-of-type .diff button small{display:none}
+#pSkirm.mpL .fpan:first-of-type .diff button{padding:5px 10px;font-size:14px}
+#pSkirm.mpL .fpan:first-of-type{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:8px 12px;align-items:stretch}
+#pSkirm.mpL .fpan:first-of-type>h4,#pSkirm.mpL .fpan:first-of-type>#teams{grid-column:1/-1}
+#pSkirm.mpL .fpan:first-of-type .slot{margin:0;padding-top:6px;padding-bottom:6px}
+#pSkirm.mpL .fpan:first-of-type .slot-b{transform:scale(.72);transform-origin:center left}
+#pSkirm.mpL .fpan:first-of-type .slot-w{font-size:20px}
+#pSkirm.mpL .fpan:first-of-type .diff{display:flex!important;flex-wrap:wrap;gap:6px}
+#pSkirm.mpL .mpTeam{margin:14px 0 4px;font-family:var(--cond);font-weight:700;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
+#pSkirm.mpL #maps button{opacity:.82;font-size:13px;padding:5px 10px} #pSkirm.mpL #maps button small{font-size:10px}
 #maps.mpRest{margin-top:0}
 #mpCard{position:absolute;z-index:6;top:5vh;right:3vw;bottom:5vh;width:min(420px,34vw);display:flex;flex-direction:column;gap:12px;padding:20px 22px 18px;background:rgba(21,19,28,.94);border:5px solid var(--ink);box-shadow:9px 9px 0 var(--ink);color:var(--paper);transform:translateX(calc(100% + 6vw));transition:transform .7s cubic-bezier(.2,.8,.2,1);overflow-y:auto;font-family:var(--cond)}
 #mpCard.on{transform:none}
@@ -57,8 +73,8 @@ const CSS = `
 function snap(H: PickerHost, base: number): string {
   const g = H.game(), sideP = H.sideI() === 0 ? SIDE.home : SIDE.out, sideE = sideP === SIDE.home ? SIDE.out : SIDE.home;
   fly.start(g, { P: sideP, E: sideE, last: true, pic: true }); fly.step(2, true);
-  const src = H.canvas, w = src.width, h = src.height, cw = Math.round(Math.min(w, h * .7)), out = document.createElement('canvas'); out.width = 300; out.height = 430;
-  out.getContext('2d')!.drawImage(src, (w - cw) / 2, 0, cw, h, 0, 0, 300, 430); fly.stop();
+  const src = H.canvas, w = src.width, h = src.height, cw = Math.round(Math.min(w, h * 1.6)), ch = Math.round(cw / 1.6), out = document.createElement('canvas'); out.width = 480; out.height = 300;
+  out.getContext('2d')!.drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, 480, 300); fly.stop();
   let url = ''; try { url = out.toDataURL('image/jpeg', .78); localStorage.setItem(PIC + base, url); } catch { /* no storage: the picture lasts for this visit */ }
   return url;
 }
@@ -67,6 +83,9 @@ export function initPicker(H: PickerHost) {
   if (!document.getElementById('mpCss')) { const s = document.createElement('style'); s.id = 'mpCss'; s.textContent = CSS; document.head.appendChild(s); }
   const maps = document.getElementById('maps')!, strip = document.createElement('div'); strip.id = 'mpStrip'; strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'Map');
   maps.parentElement!.insertBefore(strip, maps); maps.classList.add('mpRest');
+  // Sizes and variants straight under the cards, then the team maps as a quieter row of their own (every element keeps its id).
+  { const sec = maps.parentElement!, row = document.getElementById('sizes')?.closest('.row'); if (row && row.parentElement === sec) sec.insertBefore(row, maps);
+    const h = document.createElement('h5'); h.className = 'mpTeam'; h.textContent = 'Team maps'; sec.insertBefore(h, maps); document.getElementById('pSkirm')?.classList.add('mpL'); }
   // The old buttons for the skirmish maps go out of sight; the team maps keep theirs in the second row.
   const old = Array.from(maps.querySelectorAll('button')) as HTMLButtonElement[], cards = new Map<number, HTMLButtonElement>(), pics = new Map<number, string>();
   old.forEach((b, i) => { const base = +(b.dataset.b ?? i); if (!MAPS[base]?.ring && !MAPS[base]?.set) b.hidden = true; });
@@ -81,7 +100,9 @@ export function initPicker(H: PickerHost) {
     strip.innerHTML = ''; cards.clear(); const s = seen();
     for (const { m, i } of skirmishMaps()) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'mpc'; b.dataset.b = String(i); b.setAttribute('aria-label', `${m.name}: ${m.blurb}`);
-      b.innerHTML = `<canvas class="nm"></canvas><small>${m.blurb}</small>${s[i] !== undefined || Object.keys(s).some(k => +k % 10 === i) ? '<span class="seen">Seen</span>' : ''}`;
+      const th = THEMES[(m as any).theme || ''] || null, hr = th?.light?.clock?.start, wx = th?.light?.weather?.pool?.[0]?.[0] as string | undefined;
+      const facts = [hr !== undefined ? `<span><b>${hourWord(hr)}</b></span>` : '', wx ? `<span><b>${wx}</b></span>` : '', `<span><b>${SIZES[0].sites}</b> fields</span>`].join('');
+      b.innerHTML = `<canvas class="nm"></canvas><span class="pl">${(m as any).place || m.blurb}</span><span class="fx">${facts}</span>${s[i] !== undefined || Object.keys(s).some(k => +k % 10 === i) ? '<span class="seen">Seen</span>' : ''}`;
       b.addEventListener('click', () => choose(i)); strip.appendChild(b); cards.set(i, b);
       try { const u = localStorage.getItem(PIC + i); if (u) pics.set(i, u); } catch { /* no storage */ }
       paint(i); requestAnimationFrame(() => nameOn(b.querySelector('canvas.nm') as HTMLCanvasElement, m.name));

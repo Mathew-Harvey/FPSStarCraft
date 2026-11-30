@@ -2,7 +2,7 @@
 // and the ink-outline post pass.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N } from './light';
+import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N, WEATHER, SKYX } from './light';
 
 THREE.ColorManagement.enabled = false;
 
@@ -151,6 +151,17 @@ vec2 crackle(vec2 p){
 #endif
 #ifdef GROUND
 uniform vec4 uRoads[10]; uniform int uRoadN; uniform float uRoadW;
+// The place's palette (theme.ts): sand, earth, deep, pale, ink, road, rut, and paint on the road. The plain map's own colours are the defaults.
+uniform vec3 uGP[8]; uniform vec3 uSkyT,uSkyM; uniform float uTime,uSheen;
+#ifdef G_CHAN
+// Channels cut across the floor: water that runs and shows the sky, or something that glows from below. Each is a run of segments.
+uniform vec4 uChans[8]; uniform int uChanN; uniform float uChanW,uChanE,uChanV; uniform vec3 uChanC,uChanB;
+#endif
+// What the ground adds on top of its lit colour (the sky seen in it), and how much of it glows of its own accord.
+vec3 gAdd=vec3(0.); float gGlow=0.;
+// The colour of the sky seen in a flat mirror from here: horizon, then the middle band, then overhead.
+vec3 skyIn(vec3 p){ vec3 v=normalize(p-cameraPosition); float e=-v.y; return e<.14?mix(uFog,uSkyM,clamp(e/.14,0.,1.)):mix(uSkyM,uSkyT,clamp((e-.14)/.55,0.,1.)); }
+float fresG(vec3 p){ vec3 v=normalize(p-cameraPosition); return pow(1.-abs(v.y),4.); }
 // The desert floor is painted here rather than in a tiled picture, so it never repeats and stays crisp underfoot:
 // big two-tone patches with a broken pen contour, wind-bleached drifts, cracked plates, pebbles, and the road with its ruts.
 vec3 groundAt(vec2 p){
@@ -158,7 +169,7 @@ vec3 groundAt(vec2 p){
   vec2 w=p+(vec2(vnoise(p*.13),vnoise(p*.13+17.))-.5)*9.;
   float n1=vnoise(w*.028)*.62+vnoise(w*.075+3.)*.38, a1=fwidth(n1)+.0004;
   float dr=vnoise(vec2(w.x*.02+w.y*.012,w.y*.11-w.x*.05)+60.), a2=fwidth(dr)+.0004;
-  vec3 sand=vec3(.75,.56,.4), earth=vec3(.63,.43,.305), deep=vec3(.47,.31,.235), pale=vec3(.79,.63,.455), inkc=vec3(.2,.1,.09);
+  vec3 sand=uGP[0], earth=uGP[1], deep=uGP[2], pale=uGP[3], inkc=uGP[4];
   float eM=smoothstep(.55-a1,.55+a1,n1), dM=smoothstep(.68-a1,.68+a1,n1), pM=smoothstep(.74-a2,.74+a2,dr)*(1.-eM);
   vec3 c=mix(mix(mix(sand,earth,eM),deep,dM),pale,pM); float ink=0.;
   // a pen line round each patch, lifted off the page here and there
@@ -179,7 +190,7 @@ vec3 groundAt(vec2 p){
     if(r0<rd){ rd=r0; ad=d0; along=al; side=dot(rp,vec2(-d0.y,d0.x)); } }
   float re=uRoadW+(vnoise(p*.33)-.5)*1.5+(vnoise(p*1.9)-.5)*.3, rm=(1.-smoothstep(re-fw,re+fw,rd))*step(.5,uRoadW);
   float rut=1.-smoothstep(.24,.3+fw,abs(abs(side)-1.2));
-  vec3 rc=mix(vec3(.62,.39,.27),vec3(.5,.29,.21),rut*.8); rc=mix(rc,rc*1.12,smoothstep(.5,.7,vnoise(p*vec2(.9,.9)+ad*along*.2)));
+  vec3 rc=mix(uGP[5],uGP[6],rut*.8); rc=mix(rc,rc*1.12,smoothstep(.5,.7,vnoise(p*vec2(.9,.9)+ad*along*.2)));
   c=mix(c,rc,rm);
   ink*=1.-rm;
   ink=max(ink,rm*rut*(1.-smoothstep(.03,.03+fw,abs(fract(along/.52+side*.35)-.5)*.52))*.5*smoothstep(.42,.58,vnoise(vec2(along*.5,side*2.)+70.))*clamp((.09-lod)/.05,0.,1.));
@@ -199,18 +210,54 @@ vec3 groundAt(vec2 p){
     float sr=length(dd-vec2(.5,-.5)*rad); c=mix(c,deep*.72,(1.-smoothstep(rad*.95-fw*.5,rad*.95+fw*.5,sr))*pf*on*.8);
     c=mix(c,hh.x>.5?pale*1.04:earth*.92,(1.-smoothstep(rad-fw*.5,rad+fw*.5,r))*pf*on);
     ink=max(ink,(1.-smoothstep(.014,.014+fw,abs(r-rad)))*pf*on*clamp(.03/fw,0.,1.)*(.35+.65*smoothstep(-.2,.6,dd.x-dd.y)/1.)); }
+#ifdef G_LINE
+  // old paint down the middle of the road, worn through to the dirt in most places
+  { float dl=(1.-smoothstep(.1,.1+fw,abs(side+(vnoise(vec2(along*.05,3.))-.5)*.3)))*step(.5,fract(along/6.))*smoothstep(.45,.62,vnoise(vec2(along*.35,side*4.)+9.))*rm;
+    c=mix(c,uGP[7],dl*.85); ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(abs(side)-.1)))*dl*.5*clamp(.04/fw,0.,1.)); }
+#endif
+#ifdef G_SALT
+  // Salt: the whole floor is broken into big plates, each pushed up at its edge into a white ridge with an inked crack along it,
+  // faint growth rings inside each plate, and some plates glazed to glass that shows the sky.
+  { vec2 q=p*.26+(vec2(vnoise(p*.07),vnoise(p*.07+5.))-.5)*.8; vec2 v=crackle(q); float d=v.x/.26, rw=.16+.22*hash(vec2(v.y,4.)), sm=1.-rm;
+    float ridge=(1.-smoothstep(rw,rw+fw*1.5,d))*sm, crack=(1.-smoothstep(.025,.025+fw,d))*sm;
+    c=mix(c,mix(uGP[3],uGP[0],v.y),sm*.75); c*=1.-.06*smoothstep(.2,1.,d)*sm;
+    float ring=abs(fract(d*.9+v.y*3.)-.5); ink=max(ink,(1.-smoothstep(.02,.02+fw*.9,ring*1.1))*smoothstep(.4,1.4,d)*sm*.22*clamp(.03/fw,0.,1.)*step(.45,v.y));
+    c=mix(c,vec3(1.,.99,.97),ridge*.9); c=mix(c,uGP[2],(1.-smoothstep(rw,rw+.18+fw,d))*(1.-ridge)*sm*.45);
+    ink=max(ink,crack*clamp(.05/fw,0.,1.)*.95);
+    float glz=step(.62,v.y)*smoothstep(rw+.1,rw+.6,d)*sm; c=mix(c,uGP[1],glz*.5); gAdd+=skyIn(vec3(p.x,0.,p.y))*(.12+.55*fresG(vec3(p.x,0.,p.y)))*glz*uSheen; }
+#endif
+#ifdef G_WET
+  // Wet: everything darker and a little shiny, and pools of water in the ruts and the low places that show the sky, ringed by the rain.
+  { vec3 wp=vec3(p.x,0.,p.y); float pn=vnoise(p*.21+3.)*.7+vnoise(p*.9)*.3, pm=smoothstep(.64,.68,pn+rm*rut*.2+rm*.06), fe=fwidth(pn)+.001;
+    c*=.78; gAdd+=skyIn(wp)*fresG(wp)*.08;
+    c=mix(c,deep*.4,pm); gAdd+=skyIn(wp)*(.14+.45*fresG(wp))*pm;
+    ink=max(ink,(1.-smoothstep(.0,fe*1.6,abs(pn+rm*rut*.2+rm*.06-.66)))*.55*clamp(.05/fw,0.,1.));
+    vec2 rq=p*3.2, ri=floor(rq); float rh=hash(ri), ph=fract(uTime*1.3+rh), rr=length(fract(rq)-.5-(h2(ri)-.5)*.4);
+    gAdd+=vec3(.5,.55,.6)*(1.-smoothstep(.0,.03+fw,abs(rr-ph*.42)))*(1.-ph)*pm*clamp(.03/fw,0.,1.)*.45; }
+#endif
+#ifdef G_CHAN
+  { float cd=1e5, ca=0.; vec2 cdir=vec2(1.,0.); for(int i=0;i<8;i++){ if(i>=uChanN) break; vec4 sg=uChans[i]; vec2 ab=sg.zw-sg.xy; float len=max(length(ab),.01); vec2 d0=ab/len, rp=p-sg.xy; float al=clamp(dot(rp,d0),0.,len), r0=length(rp-d0*al); if(r0<cd){ cd=r0; ca=al+float(i)*40.; cdir=d0; } }
+    float we=uChanW+(vnoise(p*.18)-.5)*2.4+(vnoise(p*.8)-.5)*.5, cm=1.-smoothstep(we-fw,we+fw,cd), bank=(1.-smoothstep(we,we+2.2,cd))*(1.-cm);
+    c=mix(c,uChanB,bank*.6); ink=max(ink*(1.-cm),(1.-smoothstep(.06,.06+fw,abs(cd-we)))*clamp(.12/fw,0.,1.)*.9);
+    float fl=vnoise(vec2(ca*.18-uTime*uChanV,dot(p,vec2(-cdir.y,cdir.x))*2.2)), st=smoothstep(.7,.76,fl)*cm;
+    vec3 wc=uChanC*(.8+.3*vnoise(p*.5+uTime*.2)); c=mix(c,wc,cm);
+    ink=max(ink,(1.-smoothstep(.02,.02+fw,abs(fl-.7)))*cm*.35*clamp(.04/fw,0.,1.));
+    vec3 wp=vec3(p.x,0.,p.y); gAdd+=(skyIn(wp)*(.12+.4*fresG(wp))*(1.-uChanE)+mix(vec3(.62,.7,.72),uChanC,uChanE)*st*.45)*cm; gGlow=max(gGlow,cm*uChanE*(.7+.3*fl)); }
+#endif
   c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
   return mix(c,inkc,ink*.78);
 }
 #endif
 #ifdef CLIFF
+// The place's rock (theme.ts): four bed colours, the dusty cap, the ink. The plain map's own colours are the defaults.
+uniform vec3 uCB[6]; uniform float uTime;
 // Cliffs are painted in place too: beds of rock in four tones, an inked line along each bed, a scribbled shadow under the ledges,
 // cracks running down through a bed, and a dusty cap. It is drawn in metres, so a mesa eighty metres wide is as crisp as a boulder.
 vec3 cliffAt(vec3 w, vec3 wn){
   float u=abs(wn.x)>abs(wn.z)?w.z:w.x, fy=max(fwidth(w.y),1e-4), fu=min(max(fwidth(u),1e-4),4.), fm=max(fy,fu);
   float yy=w.y+(vnoise(w.xz*.045)-.5)*5.+(vnoise(vec2(u*.3,w.y*.2))-.5)*.7, b=yy/4.2, id=floor(b), f=fract(b);
   float r1=hash(vec2(id,3.)), r2=hash(vec2(id,9.));
-  vec3 col=r1<.25?vec3(.66,.3,.2):r1<.5?vec3(.8,.42,.25):r1<.8?vec3(.87,.53,.32):vec3(.58,.26,.185), inkc=vec3(.2,.08,.07);
+  vec3 col=r1<.25?uCB[0]:r1<.5?uCB[1]:r1<.8?uCB[2]:uCB[3], inkc=uCB[5];
   float far=clamp(.5/fm,0.,1.), ink=0.;
   // the line along the top of each bed, lifted here and there, and a finer seam inside it
   float lw=.045+.05*r1, d=min(f,1.-f)*4.2;
@@ -229,7 +276,13 @@ vec3 cliffAt(vec3 w, vec3 wn){
     col*=1.-on*.14*(1.-smoothstep(0.,.5,mod(u+id*2.6,7.)-cx))*step(cx,mod(u+id*2.6,7.)); }
   // weather: grain, and long stains running down
   col*=(.93+.14*vnoise(vec2(u*.9,w.y*2.4)))*(.9+.2*vnoise(vec2(u*.45,w.y*.05)+3.));
-  col=mix(col,vec3(.86,.62,.42)*(.95+.1*vnoise(w.xz*1.3)),smoothstep(.55,.75,wn.y));
+  col=mix(col,uCB[4]*(.95+.1*vnoise(w.xz*1.3)),smoothstep(.55,.75,wn.y));
+#ifdef C_WET
+  // Wet rock: dark streaks where water runs down off every ledge, and bright threads of it running down them.
+  { float cu=floor(u/1.7), wet=smoothstep(.45,.7,vnoise(vec2(cu*.7,w.y*.04)+2.))*(1.-smoothstep(.55,.75,wn.y)); col*=1.-wet*.32;
+    float th=(1.-smoothstep(.04,.04+fu,abs(fract(u/1.7)-.5-(vnoise(vec2(cu,w.y*.3))-.5)*.3)))*wet, run=smoothstep(.7,.95,fract(w.y*.11+uTime*.55+hash(vec2(cu,1.))));
+    col=mix(col,vec3(.78,.86,.9),th*run*.55*clamp(.12/fu,0.,1.)); ink=max(ink,th*.25*clamp(.12/fu,0.,1.)); }
+#endif
   return mix(col,inkc,ink*.85*(.4+.6*far));
 }
 #endif
@@ -350,6 +403,8 @@ void main(){
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
 #ifdef BLOOM
   float em=min(1.,uEmis+vEm+bl.a*.8);
+#elif defined(GROUND)
+  col+=gAdd; float em=min(1.,uEmis+vEm+gGlow);
 #else
   float em=min(1.,uEmis+vEm);
 #endif
@@ -372,12 +427,16 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** The clock, for water that runs and rain that rings the puddles; and the sky overhead and part way down, for ground that shows it. */ uTime: { value: 0 }, uSkyT: { value: V3() }, uSkyM: { value: V3() } };
+/** The plain map's ground and rock colours (sand, earth, deep, pale, ink, road, rut, road paint; four rock beds, cap, ink). A theme hands its own to the same uniforms. */
+export const GROUND_PAL: [number, number, number][] = [[.75, .56, .4], [.63, .43, .305], [.47, .31, .235], [.79, .63, .455], [.2, .1, .09], [.62, .39, .27], [.5, .29, .21], [.85, .7, .25]];
+export const CLIFF_PAL: [number, number, number][] = [[.66, .3, .2], [.8, .42, .25], [.87, .53, .32], [.58, .26, .185], [.86, .62, .42], [.2, .08, .07]];
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 }, uGP: { value: GROUND_PAL.map(c => V3(...c)) }, uSheen: { value: 0 }, uChans: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uChanN: { value: 0 }, uChanW: { value: 4 }, uChanE: { value: 0 }, uChanV: { value: 1 }, uChanC: { value: V3(.3, .4, .45) }, uChanB: { value: V3(.3, .25, .22) } } : {}), ...(o.cliff ? { uCB: { value: CLIFF_PAL.map(c => V3(...c)) } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
   });
 }
@@ -460,7 +519,10 @@ export function setLayer(o: THREE.Object3D, layer: number) { o.traverse(x => x.l
 // ---------------------------------------------------------------- sky
 // Dust in the air: specks that drift on the wind in a box that follows the camera. Where the sun reaches them they catch it, and in the
 // shadow of a building they go dull, so a shaft of light between two sheds shows as a shaft. Count, speed and colour come from the hour.
-const MOTEU = { uCam: { value: V3() }, uDrift: { value: V3() }, uPxH: { value: 600 }, uCol: { value: V3(1, 1, 1) }, uAmt: { value: 0 }, uKey: { value: 1 } };
+const MOTEU = { uCam: { value: V3() }, uDrift: { value: V3() }, uPxH: { value: 600 }, uCol: { value: V3(1, 1, 1) }, uAmt: { value: 0 }, uKey: { value: 1 }, uSize: { value: 1 } };
+/** What a place puts in its air and over its picture (theme.ts): the kind of specks and how many, their colour if it is their own, how fast they
+ *  fall and how big they are; rain; and heat shimmer near the ground. The plain map has dust and nothing else. Low picture quality turns all of it off. */
+export const LOOK = { specks: 'dust', speckN: 1, speckCol: null as [number, number, number] | null, fall: 0, size: 1, rain: 0, rainCol: [.72, .8, .86] as [number, number, number], shimmer: 0 };
 const MOTE_N = 1400; let moteGeo: THREE.BufferGeometry | null = null, moteMat: THREE.ShaderMaterial | null = null;
 function makeMotes() {
   if (!moteGeo) { let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = new Float32Array(MOTE_N * 3), a = new Float32Array(MOTE_N); for (let i = 0; i < MOTE_N; i++) { p[i * 3] = r(); p[i * 3 + 1] = r(); p[i * 3 + 2] = r(); a[i] = r(); }
@@ -468,14 +530,42 @@ function makeMotes() {
   if (!moteMat) moteMat = new THREE.ShaderMaterial({ uniforms: { ...MOTEU, uShadow: SHARED.uShadow, uShadowMat: SHARED.uShadowMat }, transparent: true, depthWrite: false,
     // the picture's fourth channel says what glows: a speck takes a little off it, so it glows a little, as dust in a sunbeam and a firefly both do
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    vertexShader: `uniform vec3 uCam,uDrift; uniform float uPxH; uniform mat4 uShadowMat; uniform sampler2D uShadow; attribute float aR; varying float vA,vLit; const vec3 B=vec3(26.,10.,26.);
+    vertexShader: `uniform vec3 uCam,uDrift; uniform float uPxH,uSize; uniform mat4 uShadowMat; uniform sampler2D uShadow; attribute float aR; varying float vA,vLit; const vec3 B=vec3(26.,10.,26.);
     void main(){ vec3 q=position*B+uDrift*(.6+.8*aR); vec3 w=vec3(mod(q.x-uCam.x,B.x)-B.x*.5,mod(q.y,B.y),mod(q.z-uCam.z,B.z)-B.z*.5), wp=vec3(uCam.x+w.x,w.y+.15,uCam.z+w.z);
-      vec4 mv=viewMatrix*vec4(wp,1.); gl_Position=projectionMatrix*mv; float dist=-mv.z; gl_PointSize=clamp(.06*(.5+aR)*uPxH/max(dist,.3),2.,uPxH*.017);
+      vec4 mv=viewMatrix*vec4(wp,1.); gl_Position=projectionMatrix*mv; float dist=-mv.z; gl_PointSize=clamp(.06*(.5+aR)*uPxH/max(dist,.3)*uSize,2.,uPxH*.017*uSize);
       vA=smoothstep(.6,3.,dist)*(1.-smoothstep(9.,13.,length(w.xz)))*(.4+.6*aR);
       vec4 sc=uShadowMat*vec4(wp,1.); vec3 p=sc.xyz/sc.w*.5+.5; vLit=(p.x<0.||p.x>1.||p.y<0.||p.y>1.||p.z>1.)?1.:step(p.z-.002,texture2D(uShadow,p.xy).x); }`,
     fragmentShader: `precision highp float; uniform vec3 uCol; uniform float uAmt,uKey; varying float vA,vLit;
     void main(){ float a=(1.-smoothstep(.2,.5,length(gl_PointCoord-.5)))*vA*uAmt*mix(.28,1.,mix(1.,vLit,uKey)); if(a<.004) discard; gl_FragColor=vec4(uCol,a); }` });
   const pts = new THREE.Points(moteGeo, moteMat); pts.frustumCulled = false; pts.renderOrder = 5; setLayer(pts, L_FX); return pts;
+}
+/** Rain: streaks that fall through a box that follows the camera, slanted by the wind and stretched along their fall, brightest where a lamp or
+ *  a flash lights them. Each drop is one thin quad that faces the camera. How much falls is set each frame (LOOK.rain and the weather's rain). */
+const RAINU = { uCam: { value: V3() }, uT: { value: 0 }, uWind: { value: new THREE.Vector2() }, uAmt: { value: 0 }, uCol: { value: V3(.7, .78, .85) }, uPx: { value: 1 } };
+const RAIN_N = 2400; let rainMesh: THREE.Mesh | null = null;
+function makeRain() {
+  let sd = 77; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, P = new Float32Array(RAIN_N * 4 * 3), C = new Float32Array(RAIN_N * 4 * 2), I: number[] = [];
+  for (let i = 0; i < RAIN_N; i++) { const a = r(), b = r(), c = r(); for (let k = 0; k < 4; k++) { P.set([a, b, c], (i * 4 + k) * 3); C.set([k % 2 ? 1 : -1, k < 2 ? 0 : 1], (i * 4 + k) * 2); } const o = i * 4; I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('aC', new THREE.BufferAttribute(C, 2)); geo.setIndex(I);
+  const mat = new THREE.ShaderMaterial({ uniforms: RAINU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: `uniform vec3 uCam; uniform float uT,uPx; uniform vec2 uWind; attribute vec2 aC; varying float vA,vX; const vec3 B=vec3(34.,16.,34.);
+    void main(){ float sp=13.+position.y*5.; vec3 v=vec3(uWind.x,-sp,uWind.y); vec3 q=position*B+v*uT*(.9+.2*position.z);
+      vec3 w=vec3(mod(q.x-uCam.x,B.x)-B.x*.5,mod(q.y-uCam.y+2.,B.y)-2.,mod(q.z-uCam.z,B.z)-B.z*.5), wp=uCam+w; wp.y=max(w.y+uCam.y,-.2);
+      vec3 tail=wp-normalize(v)*(1.1+.9*position.x);
+      vec4 a=viewMatrix*vec4(wp,1.), b=viewMatrix*vec4(tail,1.); vec4 m=mix(a,b,aC.y); vec2 d0=b.xy/max(-b.z,.1)-a.xy/max(-a.z,.1); float dl=length(d0); vec2 dir=dl>1e-6?d0/dl:vec2(0.,1.);
+      m.xy+=vec2(-dir.y,dir.x)*aC.x*.009*max(-m.z,.3)/(.8+.4*uPx)*.6; gl_Position=projectionMatrix*m;
+      float dist=-a.z; vA=smoothstep(.4,1.6,dist)*(1.-smoothstep(12.,17.,length(w.xz)))*(.45+.55*position.z); vX=aC.x; }`,
+    fragmentShader: `precision highp float; uniform vec3 uCol; uniform float uAmt; varying float vA,vX; void main(){ float a=(1.-abs(vX))*vA*uAmt; if(a<.004) discard; gl_FragColor=vec4(uCol,a*.5); }` });
+  rainMesh = new THREE.Mesh(geo, mat); rainMesh.frustumCulled = false; rainMesh.renderOrder = 6; setLayer(rainMesh, L_FX); return rainMesh;
+}
+/** A bolt of lightning, drawn against the far sky while a flash lasts. One shape, swung round to a new bearing for each flash. */
+let boltMesh: THREE.Group | null = null;
+function makeBolt() {
+  let sd = 31; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, g = new THREE.Group(), mat = T(null, { color: '#f2f6ff', emis: 1, fog: 0, hatch: 0, flat: 1 }), core = T(null, { color: '#ffffff', emis: 1, fog: 0, hatch: 0, flat: 1 });
+  const fork = (x: number, y: number, z: number, len: number, w: number, depth: number) => { const pts: THREE.Vector3[] = [V3(x, y, z)]; let px = x, py = y; for (let i = 0; i < 9; i++) { px += (r() - .5) * len * .22; py -= len / 9; pts.push(V3(px, py, z + (r() - .5) * 20)); if (depth < 2 && r() < .28) fork(px, py, z, len * .45, w * .6, depth + 1); }
+    for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], m = new THREE.Mesh(G.cyl8, depth ? mat : core); m.position.copy(a).add(b).multiplyScalar(.5); m.scale.set(w, a.distanceTo(b), w); m.quaternion.setFromUnitVectors(V3(0, 1, 0), b.clone().sub(a).normalize()); g.add(m); } };
+  fork(0, 900, -1500, 950, 16, 0); g.visible = false; setLayer(g, L_FX); boltMesh = g; return g;
 }
 /** The cone of lit air under a floodlight. It is brightest near the lamp and along the middle, and fades out at its edges and toward the ground. */
 export const CONEU = { uK: { value: 0 }, uCol: { value: V3(1, .76, .42) } };
@@ -518,7 +608,7 @@ export function makeSky() {
       gl_FragColor=vec4(col,1.-(disc*.8+halo*.25)*step(0.,h)); }`,
   });
   const g = new THREE.Group();
-  setLayer(mk(new THREE.SphereGeometry(2600, 32, 20), mat, 0, 0, 0, g), L_FX); g.add(makeMotes());
+  setLayer(mk(new THREE.SphereGeometry(2600, 32, 20), mat, 0, 0, 0, g), L_FX); g.add(makeMotes()); offDice(() => { g.add(makeRain()); g.add(makeBolt()); });   // made on dice of their own: three.js draws an id from Math.random for each
   const pd = V3(.5, .3, -1).normalize().multiplyScalar(1500);
   mk(G.sph, M.planet, [pd.x, pd.y, pd.z], [470, 470, 470], [.3, 0, .35], g);
   mk(new THREE.RingGeometry(300, 430, 48), M.ring, [pd.x, pd.y, pd.z], 0, [Math.PI / 2 - .32, .35, 0], g);
@@ -528,7 +618,7 @@ export function makeSky() {
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight,uShim; uniform vec2 uSunUV; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
 float edgeAt(vec2 u, vec2 sp){
@@ -578,6 +668,8 @@ void main(){
   float eA=edgeAt(u+h,sp), eB=edgeAt(u-h,sp), edge=(eA+eB)*.5;
   if(eA+eB>0.) edge=(eA+eB+edgeAt(u+h*vec2(1.,-1.),sp)+edgeAt(u+h*vec2(-1.,1.),sp))*.25;
   vec3 col=texture2D(tC,vUv).rgb;
+  // Heat off a hot flat: the far ground wavers, the sky above it does not.
+  if(uShim>0.&&uOrtho<.5){ float dd=lin(vUv), hk=uShim*smoothstep(18.,110.,dd)*(1.-smoothstep(700.,1200.,dd)); if(hk>0.){ vec2 so=vec2(vnoise(vec2(vUv.x*34.,vUv.y*120.-uTime*3.1))-.5,vnoise(vec2(vUv.x*22.+7.,vUv.y*90.-uTime*2.3))-.5)*hk*vec2(.0045,.0028); col=texture2D(tC,vUv+so).rgb; } }
   if(uOrtho<.5&&uAO>0.){ float d0=lin(vUv); if(d0<140.){ float oc=hollow(vUv,d0)*uAO; col*=mix(vec3(1.),vec3(.42,.36,.56),oc); } }
   // Worn edges: a light line just inside the ink on the side that faces the sun, along an outside edge or a ridge.
   if(uOrtho<.5&&uGrit>0.){ float d0=lin(vUv); if(d0<60.){
@@ -635,7 +727,7 @@ void main(){ float z=texture2D(tD,vUv).x*2.-1., l=2.*uNear*uFar/(uFar+uNear-z*(u
 const SHAFT_BLUR = `precision highp float; varying vec2 vUv; uniform sampler2D tC; uniform vec2 uSunUV; uniform float uLen,uAsp,uOpen;
 void main(){ vec2 st=(uSunUV-vUv)*uLen/12., p=vUv+st*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float a=0., w=1., ws=0.;
   for(int i=0;i<12;i++){ float v; if(uOpen>.5&&(p.x<0.||p.x>1.||p.y<0.||p.y>1.)){ v=1.-smoothstep(0.,1.25,length((p-uSunUV)*vec2(uAsp,1.))); v=v*v*v; } else v=texture2D(tC,p).r; a+=v*w; ws+=w; w*=.92; p+=st; } gl_FragColor=vec4(vec3(a/ws),1.); }`;
-const SUNV = new THREE.Vector3();
+const SUNV = new THREE.Vector3(), lum3 = (c: number[]) => c[0] * .3 + c[1] * .59 + c[2] * .11;
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
 export const farInkOf = (cam: THREE.Camera) => (cam as any).isOrthographicCamera ? 0 : Math.min(1, Math.max(0, (cam.position.y - 14) / 40));
 /** Called before every draw with the scene, the camera and the picture height in pixels (levels of detail, src/meshes.ts). */
@@ -643,6 +735,7 @@ export const PRE_DRAW: ((scene: THREE.Scene, cam: THREE.Camera, h: number) => vo
 /** Called with true just before the shadow map is drawn and false just after (src/meshes.ts draws bodies' shadows from a coarser model). */
 export const SHADOW_SWAP: ((on: boolean) => void)[] = [];
 export class Pipeline {
+  /** The storm's state (light.ts SKYX), for pictures and tests. */ readonly skyx = SKYX;
   /** How much white the last second or two has already put on the screen, 0 to 1 (see flashShown). */
   private flashTired = 0; private flashAt = -1;
   /** The white frame as drawn. One blast gets its flash; a barrage does not hold the screen white. Each flash drawn tires the next ones
@@ -697,7 +790,7 @@ export class Pipeline {
     SHARED.uShadow.value = this.rtS.depthTexture; SHARED.uShadowTex.value = 1 / S;
     this.rtC = new THREE.WebGLRenderTarget(4, 4); this.rtN = new THREE.WebGLRenderTarget(4, 4);
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uShim: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -734,15 +827,17 @@ export class Pipeline {
   setSky(hour: number, wx = 'clear', w = 0) {
     setLight(hour, wx, w); this.flashK = 0;
     // Dry lightning inside a dust storm: every so often the whole sky jumps, twice in quick succession. Plain arithmetic on the clock, no dice.
-    if (wx === 'dust' && w > .35 && this.shafts > 0) { const n = Math.floor(this.time / 6.5), h = (a: number) => { const v = Math.sin(a * 127.1 + 31.7) * 43758.5453; return v - Math.floor(v); };
-      if (h(n) < .6) { const d = this.time - (n * 6.5 + h(n + .5) * 5), L = (d < 0 || d > .5 ? 0 : d < .08 ? 1 : d < .15 ? .15 : d < .22 ? .75 : .75 * (1 - (d - .22) / .28)) * (w - .35) / .65;
-        this.flashK = L; if (L > 0) for (let j = 0; j < 3; j++) { ENV.fog[j] *= 1 + L * .5; ENV.fogS[j] *= 1 + L * .5; ENV.amb[j] *= 1 + L * .6; ENV.top[j] *= 1 + L * 1.5; ENV.mid[j] *= 1 + L * 1.3; ENV.cloud[j] *= 1 + L * 1.2; } } }
+    // A storm does the same, more often and harder, and the bolt itself shows against the sky.
+    const bolt = WEATHER[wx]?.bolt || 0, gap = bolt ? 8 : 6.5;
+    if ((wx === 'dust' || bolt > 0) && w > .35 && this.shafts > 0) { const n = Math.floor(this.time / gap), h = (a: number) => { const v = Math.sin(a * 127.1 + 31.7) * 43758.5453; return v - Math.floor(v); };
+      if (h(n) < (bolt ? .7 : .6)) { const d = this.time - (n * gap + h(n + .5) * (gap - 1.5)), L = (d < 0 || d > .5 ? 0 : d < .08 ? 1 : d < .15 ? .15 : d < .22 ? .75 : .75 * (1 - (d - .22) / .28)) * (bolt ? Math.min(1, (w - .2) / .5) : (w - .35) / .65);
+        this.flashK = L; if (bolt && L > 0) { SKYX.flashN = n; SKYX.flashA = h(n + .7) * 6.2832; } if (L > 0) for (let j = 0; j < 3; j++) { ENV.fog[j] *= 1 + L * .5; ENV.fogS[j] *= 1 + L * .5; ENV.amb[j] *= 1 + L * .6; ENV.top[j] *= 1 + L * 1.5; ENV.mid[j] *= 1 + L * 1.3; ENV.cloud[j] *= 1 + L * 1.2; } } }
     this.light();
   }
   /** Hands the hour's light to everything that draws. */
   private light() {
     const e = ENV, S = SHARED, u = this.postMat.uniforms;
-    S.uSunT.value.fromArray(e.sun); S.uAmbT.value.fromArray(e.amb); S.uKey.value = e.key; S.uFogD.value = e.fogK; S.uMist.value = e.mist; FOG.fromArray(e.fog); FOGS.fromArray(e.fogS);
+    S.uSunT.value.fromArray(e.sun); S.uAmbT.value.fromArray(e.amb); S.uSkyT.value.fromArray(e.top); S.uSkyM.value.fromArray(e.mid); S.uKey.value = e.key; S.uFogD.value = e.fogK; S.uMist.value = e.mist; FOG.fromArray(e.fog); FOGS.fromArray(e.fogS);
     SKYU.uTop.value.fromArray(e.top); SKYU.uMid.value.fromArray(e.mid); SKYU.uCloud.value.fromArray(e.cloud); SKYU.uDisc.value.fromArray(e.disc); SKYU.uStars.value = e.stars; SKYU.uCover.value = e.cover;
     u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16; u.uNight.value = e.stars;
     S.uRimK.value = e.rim * e.key; S.uRimC.value.fromArray(e.disc); S.uCloudK.value = Math.min(.85, e.key * 1.2) * (e.cover > .82 ? Math.max(0, (.95 - e.cover) / .13) : 1) * .62; S.uCloudTh.value = 1.1 - e.cover * 1.04;
@@ -758,7 +853,13 @@ export class Pipeline {
     { const dt = Math.min(.1, Math.max(0, this.time - this.lastT)), wd = ENV.wind, m = MOTEU, ortho = !!(cam as any).isOrthographicCamera; this.lastT = this.time; this.gust.x += dt * wd * 1.5; this.gust.z += dt * wd * .5; this.gust.y -= dt * (.04 + wd * .02);
       m.uCam.value.copy(cam.position); m.uDrift.value.copy(this.gust); m.uPxH.value = this.h * cam.projectionMatrix.elements[5] * .5; m.uKey.value = ENV.key; m.uAmt.value = ortho || this.shafts <= 0 ? 0 : Math.min(.9, .42 + ENV.motes * .07);
       { const nk = ENV.stars, dk = 1 - nk; m.uCol.value.set(Math.min(1, ENV.fog[0] * .4 + .62) * dk + nk, Math.min(1, ENV.fog[1] * .4 + .6) * dk + .86 * nk, Math.min(1, ENV.fog[2] * .4 + .56) * dk + .36 * nk); }   // by night they are fireflies   // lighter than the air behind them, or they cannot be seen
-      if (moteGeo) moteGeo.setDrawRange(0, Math.min(MOTE_N, Math.round(220 * ENV.motes))); }
+      // a place's own specks: their colour, size, how many and how fast they fall
+      if (LOOK.speckCol) { const c = LOOK.speckCol, nk = ENV.stars; m.uCol.value.set(c[0], c[1], c[2]).multiplyScalar(1 - nk * .35); } this.gust.y -= dt * LOOK.fall; m.uSize.value = LOOK.size;
+      if (moteGeo) moteGeo.setDrawRange(0, Math.min(MOTE_N, Math.round(220 * ENV.motes * LOOK.speckN)));
+      // rain: the place's own and the weather's, off from above and at Low picture quality
+      { const ra = ortho || this.shafts <= 0 ? 0 : Math.min(1, LOOK.rain + SKYX.rain), R2 = RAINU; R2.uAmt.value = ra; if (rainMesh) rainMesh.visible = ra > .01; R2.uCam.value.copy(cam.position); R2.uT.value = this.time; R2.uWind.value.set(1.5 + wd * 2.2, .6 + wd * .7); R2.uPx.value = this.px;
+        const lit = .95 + ENV.key * .2 + this.flashK * 1.2 + lum3(ENV.fog) * .3; R2.uCol.value.set(LOOK.rainCol[0], LOOK.rainCol[1], LOOK.rainCol[2]).multiplyScalar(Math.min(1.6, lit)); }
+      if (boltMesh) { boltMesh.visible = this.flashK > .3 && !ortho; boltMesh.rotation.y = SKYX.flashA; } }
     if (this.frameN++ % this.shadowEvery === 0 || shadows) {
       sun.left = sun.bottom = -span / 2; sun.right = sun.top = span / 2; sun.updateProjectionMatrix();
       sun.position.copy(focus).addScaledVector(LIGHT, 220); sun.lookAt(focus); sun.updateMatrixWorld();
@@ -776,6 +877,7 @@ export class Pipeline {
 
     const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();
+    SHARED.uTime.value = this.time; u.uShim.value = this.shafts > 0 ? LOOK.shimmer * Math.min(1, ENV.key * 1.2) : 0;
     SHARED.uGrit.value = this.grit; u.uGlow.value = this.glow * .9 * ENV.glow; SKYU.uTime.value = this.time; SHARED.uCloudO.value.set(this.time * .011 * (1 + ENV.wind * .6), this.time * .004);
     if (this.glow > 0) { const [a, b] = this.rtG, g = this.glowMat, bl = this.blurMat;
       this.fsq.material = g; g.uniforms.tC.value = this.rtC.texture; g.uniforms.uT.value.set(1 / this.w, 1 / this.h); r.setRenderTarget(a); r.render(this.postScene, this.postCam);

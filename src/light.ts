@@ -45,7 +45,9 @@ const DAY: [number, Env][] = [
   [21, NIGHT], [24, NIGHT],
 ];
 /** What a weather does to the row it is laid over. */
-interface Wx { fogK: number; mist: number; key: number; shaft: number; /** Air and sky pulled this far toward `hue`, at `dim` times the brightness of the hour. */ pull: number; hue: C3; dim: number; /** Sky blotted out toward the colour of the air. */ blot: number; sun: C3; amb: C3; cover: number; motes: number; wind: number }
+interface Wx { fogK: number; mist: number; key: number; shaft: number; /** Air and sky pulled this far toward `hue`, at `dim` times the brightness of the hour. */ pull: number; hue: C3; dim: number; /** Sky blotted out toward the colour of the air. */ blot: number; sun: C3; amb: C3; cover: number; motes: number; wind: number;
+  /** How hard it rains (0 none, 1 a downpour) and how often lightning strikes (0 never, 1 a storm), at full strength of the weather. */ rain?: number; bolt?: number; /** Extra glow on bright things, for a glaring noon. */ hot?: number }
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 export const WEATHER: Record<string, Wx> = {
   clear: { fogK: 1, mist: 0, key: 1, shaft: 1, pull: 0, hue: [1, 1, 1], dim: 1, blot: 0, sun: [1, 1, 1], amb: [1, 1, 1], cover: 0, motes: 1, wind: 1 },
   // dust hanging in still air: everything far off goes soft and the sun throws long shafts through it
@@ -56,8 +58,29 @@ export const WEATHER: Record<string, Wx> = {
   overcast: { fogK: 1.45, mist: .003, key: .3, shaft: .15, pull: .5, hue: [.86, .9, 1], dim: .74, blot: .75, sun: [.94, .97, 1.04], amb: [1.45, 1.34, 1.1], cover: .9, motes: .8, wind: 1.4 },
   // mist off the ground: thick below the knee, thin above the rooftops
   mist: { fogK: 1.3, mist: .03, key: .72, shaft: 1.3, pull: .3, hue: [.9, .96, 1], dim: 1, blot: .3, sun: [1, 1, 1], amb: [1.06, 1.06, 1.06], cover: .1, motes: .4, wind: .3 },
+  // a storm down a canyon: a black lid of cloud, rain driven sideways, the sky jumping white with lightning
+  storm: { fogK: 2.5, mist: .012, key: .16, shaft: .05, pull: .7, hue: [.56, .68, .74], dim: .5, blot: .92, sun: [.7, .8, .92], amb: [.78, .88, .98], cover: 1, motes: .15, wind: 2.8, rain: 1, bolt: 1 },
+  // the white glare of a salt flat at noon: thin hot air, a hard sun, every pale thing burning a little
+  glare: { fogK: .78, mist: 0, key: 1, shaft: .7, pull: .18, hue: [.92, 1, 1.06], dim: 1, blot: 0, sun: [1.06, 1.05, 1.03], amb: [1.04, 1.04, 1.12], cover: -.35, motes: .3, wind: .7, hot: .3 },
 };
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+/** What the weather is doing this frame beyond the row: rain and lightning. Read by the renderer and the sound. */
+export const SKYX = { rain: 0, bolt: 0, /** The last lightning flash: its number and the bearing it struck at (gfx.ts sets them). */ flashN: -1, flashA: 0 };
+/** How a place changes the light, laid over every hour of the table: colours multiplied, numbers multiplied, a second set that takes over
+ *  as night falls, the hours its clock keeps, and the weather it gets. Set by the map's theme (theme.ts); null is the plain table. All for show. */
+type Tri = 'sun' | 'amb' | 'fog' | 'fogS' | 'top' | 'mid' | 'cloud' | 'disc' | 'tint' | 'lift';
+type One = 'key' | 'fogK' | 'mist' | 'cover' | 'stars' | 'shaft' | 'glow' | 'hot' | 'rim' | 'pool' | 'motes' | 'wind';
+export interface PlaceTint { tri?: Partial<Record<Tri, C3>>; one?: Partial<Record<One, number>> }
+export interface PlaceLight extends PlaceTint {
+  /** The same again, in proportion to how dark it is (the stars' strength). */ night?: PlaceTint;
+  /** The match clock: the hour a match starts at, and stretches of the day it hurries through (from, to, how many times faster). */ clock?: { start: number; fast: [number, number, number][] };
+  /** The weather: windows drawn from `pool` (name, weight, and the name to use after dark), and a weather that never quite leaves (`hold`, at that strength). */ weather?: { pool: [string, number, string?][]; hold?: [string, number] };
+}
+export const PLACE: { on: PlaceLight | null } = { on: null };
+function tint(t: PlaceTint, k: number) {
+  const e = ENV as any; if (k <= 0) return;
+  for (const f in t.tri || {}) { const m = (t.tri as any)[f] as C3, c = e[f] as C3; for (let j = 0; j < 3; j++) c[j] = f === 'lift' ? c[j] + m[j] * k : c[j] * lerp(1, m[j], k); }
+  for (const f in t.one || {}) e[f] *= lerp(1, (t.one as any)[f], k);
+}
 const DUSK_HUE: C3 = [.96, .6, .62], DUSK_AMB: C3 = [.95, 1, 1.4], T4: C3 = [0, 0, 0], T5: C3 = [0, 0, 0];
 const mix3 = (o: C3, a: C3, b: C3, k: number) => { o[0] = lerp(a[0], b[0], k); o[1] = lerp(a[1], b[1], k); o[2] = lerp(a[2], b[2], k); return o; };
 const lum = (c: C3) => c[0] * .3 + c[1] * .59 + c[2] * .11;
@@ -76,13 +99,30 @@ const NOON_AZ = Math.atan2(.56, -.55), NOON_EL = Math.asin(KEYDIR.y), PLANET = n
 /** The old dial (0 midday, 1 night) as an hour of the day. Maps, story jobs and cut scenes still speak in it. */
 export const hourOf = (dusk: number) => 12 + dusk * 10;
 /** The hour a match has reached: it starts at the map's own hour, the day runs at a little under a minute to the hour, and the night at twice that. */
-export function matchHour(dusk0: number, time: number) {
+export function matchHour(dusk0: number, time: number, clock?: PlaceLight['clock']) {
+  if (clock) return placeHour(clock, time);
   let h = hourOf(dusk0), t = Math.max(0, time - 40) / 52;
   for (let i = 0; i < 64 && t > 0; i++) { h %= 24; const night = h >= 20.5 || h < 4.7, rate = night ? 2 : 1, end = night ? (h >= 20.5 ? 28.7 : 4.7) : 20.5, room = (end - h) / rate; if (t < room) { h += t * rate; t = 0; } else { h = end; t -= room; } }
   return h % 24;
 }
-/** The weather a match has at a given time. It is the same for everyone playing the same map with the same `salt`, changes every few minutes, and always clears in between. */
-export function matchWeather(salt: number, time: number, hour: number): [string, number] {
+/** A place's clock: the same pace as the plain one (night twice as fast), and each of the place's fast stretches that many times faster again. */
+function placeHour(clock: NonNullable<PlaceLight['clock']>, time: number) {
+  let h = clock.start % 24, t = Math.max(0, time - 40) / 52;
+  const rateAt = (x: number) => { let r = x >= 20.5 || x < 4.7 ? 2 : 1; for (const [a, b, k] of clock.fast) if (a < b ? x >= a && x < b : x >= a || x < b) r *= k; return r; };
+  const ends = [4.7, 20.5, 24, ...clock.fast.flatMap(f => [f[0], f[1]])].map(x => x % 24).filter(x => x > 0).sort((a, b) => a - b);
+  for (let i = 0; i < 256 && t > 0; i++) { h %= 24; const rate = rateAt(h), end = ends.find(x => x > h + 1e-9) ?? 24, room = (end - h) / rate; if (t < room) { h += t * rate; t = 0; } else { h = end; t -= room; } }
+  return h % 24;
+}
+/** The weather a match has at a given time. It is the same for everyone playing the same map with the same `salt`, changes every few minutes, and always clears in between.
+ *  A place with weather of its own draws its windows from its own pool, and one that holds a weather keeps it between windows. */
+export function matchWeather(salt: number, time: number, hour: number, place?: PlaceLight['weather']): [string, number] {
+  if (place) {
+    const W = 150, n = Math.floor(time / W), t = time - n * W, hold = place.hold, dark = hour > 20 || hour < 7.5; if (n < 1) return hold ? [hold[0], hold[1]] : ['clear', 0];
+    let r = hash(salt + 3.7, n) * place.pool.reduce((a, p) => a + p[1], 0), pick = place.pool[0]; for (const p of place.pool) { if (r < p[1]) { pick = p; break; } r -= p[1]; }
+    const wx = dark && pick[2] ? pick[2] : pick[0], dur = wx === 'dust' ? 95 : W, w0 = Math.min(1, t / 22) * Math.min(1, Math.max(0, (dur - t) / 22)), w = w0 * w0 * (3 - 2 * w0);
+    if (hold && (wx === hold[0] || w < .5)) return wx === hold[0] ? [wx, Math.max(hold[1], w)] : [hold[0], hold[1] * (1 - w * 2)];
+    return [wx, w];
+  }
   const W = 150, n = Math.floor(time / W), t = time - n * W; if (n < 1) return ['clear', 0];
   const r = hash(salt + 3.7, n), dark = hour > 20 || hour < 7.5;
   const wx = r < .46 ? 'clear' : r < .64 ? 'haze' : r < .76 ? (dark ? 'mist' : 'overcast') : r < .88 ? (dark ? 'mist' : 'haze') : 'dust', dur = wx === 'dust' ? 95 : W;
@@ -98,11 +138,13 @@ export function setLight(hour: number, wx = 'clear', w = 0) {
   const day = hour >= 5.4 && hour <= 19.8, half = hour < 12 ? 6.6 : 7.8, ph = (hour - 12) / half, el = NOON_EL * Math.cos(Math.max(-1.25, Math.min(1.25, ph)) * Math.PI / 2), az = NOON_AZ - (hour - 12) * .16;
   SUNDIR.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize();
   if (day) { const le = Math.max(.26, el); KEYDIR.set(Math.cos(az) * Math.cos(le), Math.sin(le), Math.sin(az) * Math.cos(le)).normalize(); } else KEYDIR.copy(PLANET);
-  const x = WEATHER[wx]; if (!x || w <= 0) return;
-  ENV.fogK *= lerp(1, x.fogK, w); ENV.mist += x.mist * w; ENV.key *= lerp(1, x.key, w); ENV.shaft *= lerp(1, x.shaft, w); ENV.cover = Math.min(1, ENV.cover + x.cover * w); ENV.motes *= lerp(1, x.motes, w); ENV.wind *= lerp(1, x.wind, w);
+  // the place's own light, laid over the hour, and its night over that as the stars come out
+  const pl = PLACE.on; if (pl) { tint(pl, 1); if (pl.night) tint(pl.night, ENV.stars); }
+  const x = WEATHER[wx]; SKYX.rain = (x?.rain || 0) * Math.max(0, w); SKYX.bolt = (x?.bolt || 0) * Math.max(0, w); if (!x || w <= 0) return; if (x.hot) ENV.hot += x.hot * w;
+  ENV.fogK *= lerp(1, x.fogK, w); ENV.mist += x.mist * w; ENV.key *= lerp(1, x.key, w); ENV.shaft *= lerp(1, x.shaft, w); ENV.cover = Math.max(0, Math.min(x.rain ? 1.55 : 1, ENV.cover + x.cover * w)); ENV.motes *= lerp(1, x.motes, w); ENV.wind *= lerp(1, x.wind, w);
   // Weather with a hue of its own (a dust storm) turns with the hour: in the low sun of dawn and dusk the air goes rose and violet and the
   // shade goes cool, so a storm at dusk is not one flat orange from the boots to the sky.
-  const low = x.pull > .5 ? Math.max(0, 1 - Math.abs(hour - 19.2) / 1.8, 1 - Math.abs(hour - 5.8) / 1.5) : 0, hue = T4, amb = T5;
+  const low = x.pull > .5 && !x.rain ? Math.max(0, 1 - Math.abs(hour - 19.2) / 1.8, 1 - Math.abs(hour - 5.8) / 1.5) : 0, hue = T4, amb = T5;
   for (let j = 0; j < 3; j++) { hue[j] = lerp(x.hue[j], DUSK_HUE[j], low); amb[j] = lerp(x.amb[j], DUSK_AMB[j], low); }
   for (let j = 0; j < 3; j++) { ENV.sun[j] *= lerp(1, x.sun[j], w); ENV.amb[j] *= lerp(1, amb[j], w); }
   for (const f of ['fog', 'fogS'] as const) { const c = ENV[f], l = lum(c) * 1.06 * x.dim; T3[0] = hue[0] * l; T3[1] = hue[1] * l; T3[2] = hue[2] * l; mix3(c, c, T3, x.pull * w * (f === 'fog' ? 1 - low * .35 : 1)); }

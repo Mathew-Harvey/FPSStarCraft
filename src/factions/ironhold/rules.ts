@@ -216,6 +216,7 @@ defineFaction(0, {
 // per-building `each` hook runs them too, once a frame whichever building comes first; the time check keeps it to once if both run.
 /** Per game: a server runs many matches, and two at the same tick must each get their turn (K). */
 const TICKED = new WeakMap<Game, number>();
+/** Forgets when the faction's systems last ran, for a game whose clock starts over (src/flyover.ts). */ export function resetIronClock(g: Game) { TICKED.delete(g); }
 function ironTick(g: Game, dt: number) { if (g.net || g.time === TICKED.get(g)) return; TICKED.set(g, g.time); tickCharges(g, dt); tickDrones(g); tickCasts(g); tickAir(g, dt); }
 { const was = factionRule(0).each; defineFaction(0, { each(g, b, dt) { ironTick(g, dt); was?.(g, b, dt); } }); }
 

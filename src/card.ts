@@ -24,6 +24,9 @@ export interface Btn {
   icon?: string;
   /** The button is lit: the order it starts is waiting for a click on the map. */
   on?: boolean;
+  /** An ability's wait: seconds left on the picked body that comes ready soonest (0 when one is ready), out of `cdMax`; and how many of
+   *  the `of` picked bodies of that kind could cast it now. */
+  cd?: number; cdMax?: number; ready?: number; of?: number;
   /** What pressing it does, given which of the picked bodies or which building it is for. */
   act: { t: 'train'; k: Kind } | { t: 'hold' } | { t: 'research'; k: UpKey } | { t: 'aim'; aim: Aim } | { t: 'stop' } | { t: 'release' } | { t: 'jump' } | { t: 'buildMenu' } | { t: 'back' } | { t: 'cancel' }
     | { t: 'ability'; kind: Kind; key: string } | { t: 'bact'; key: string } | { t: 'unload' };
@@ -136,10 +139,10 @@ function card(g: Game, sel: Set<Unit>, selB: Building | null, menu: '' | 'build'
   // With more than one kind picked, the abilities shown are the ones of the kind Tab has brought up (all of them until Tab is pressed).
   { let j = 0; const all = [...new Set(us.map(u => u.kind))], kinds = sub && all.includes(sub) ? [sub] : all;
     for (const kind of kinds) for (const a of abilitiesOf(kind)) { if (j >= 8) break; j++;
-      const { why } = casters(g, us, kind, a), many = all.length > 1 ? ' (' + UNIT[kind].name + ')' : '';
+      const { why, ready } = casters(g, us, kind, a), mine = us.filter(u => u.kind === kind), wait = Math.min(...mine.map(u => u.abCd?.[a.key] ?? 0)), many = all.length > 1 ? ' (' + UNIT[kind].name + ')' : '';
       const auto = a.autocast && hasAutocast() ? (us.some(u => u.kind === kind && !(u as any).autoOff?.[a.key]) ? 'Casts by itself · right click: off' : 'Right click: cast by itself') : '';
       out.push({ id: `ab:${kind}:${a.key}`, key: '', label: a.name + many, sub: [auto, a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : '', auto ? '' : a.blurb || ''].filter(Boolean).join(' · '), off: why, icon: kind,
-        on: !!aim && aim.k === 'ab' && aim.kind === kind && aim.key === a.key, act: { t: 'ability', kind, key: a.key } }); } }
+        on: !!aim && aim.k === 'ab' && aim.kind === kind && aim.key === a.key, act: { t: 'ability', kind, key: a.key }, cd: wait > 0 ? wait : 0, cdMax: a.cd, ready: ready.length, of: mine.length }); } }
   if (workers.length) {
     out.push({ id: 'gather', key: ck('gather'), label: 'Gather', sub: 'Then click a seam', off: '', on: lit('gather'), act: { t: 'aim', aim: { k: 'gather' } } });
     out.push({ id: 'build', key: ck('build'), label: fac(team) === 2 ? 'Root' : fac(team) ? 'Grow' : 'Build', sub: 'Pick a building, then a spot', off: '', act: { t: 'buildMenu' } });

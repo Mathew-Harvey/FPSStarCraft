@@ -160,8 +160,9 @@ export class Command {
     const shift = K.has('ShiftLeft') || K.has('ShiftRight'), ctrl = K.has('ControlLeft') || K.has('ControlRight');
     // the command card first: in the grid layout its keys can be any letter, and a button pressed is not also read as a view key
     if (this.aim?.k === 'stake' && P.has('KeyR')) { P.delete('KeyR'); this.rot = !this.rot; sfx.tick(); }
+    // The card is worked out once a frame, and again only when a press or a key of the view has changed what it is for.
     if (!ctrl) {
-      this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
+      this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); this.cardK = this.cardSig();
       for (const b of this.card) if (b.key && P.has(b.key)) { P.delete(b.key); this.press(b); if (!this.on) return; this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); break; }
     }
     // keys of the view
@@ -173,7 +174,7 @@ export class Command {
     if (P.has(ck('idle'))) { if (ctrl) this.allIdle(); else this.idleWorker(); }
     if (P.has(ck('army')) || (ctrl && P.has('KeyA'))) { P.delete('KeyA'); this.allArmy(); }
     if (P.has(ck('sub'))) this.nextSub();
-    this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
+    if (ctrl || this.cardSig() !== this.cardK) this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
     if (P.has('Mouse0')) { const id = g.hud.cardAt(this.cx, this.cy); if (id) { P.delete('Mouse0'); g.lmb = false; this.clickCard(id); if (!this.on) return; this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); } }
     // the Quartermaster, scouting and the squad's question still answer from up here, on keys of their own (H, Z and G are orders up here)
     P.delete('Mouse1'); { const Q = new Set<string>(); if (P.has(ck('qm'))) Q.add('KeyG'); if (P.has(ck('scout'))) Q.add('KeyH'); if (P.has(ck('yes'))) Q.add('KeyZ'); if (Q.size) g.dir.playerOrders(Q, A, B, -1); }
@@ -329,9 +330,15 @@ export class Command {
   padStep(d: number) { const n = this.card.length; if (!n) { this.padFocus = -1; return; } this.padFocus = this.padFocus < 0 ? (d > 0 ? 0 : n - 1) : (this.padFocus + d + n) % n; sfx.tick(); }
   /** A controller presses the focused card button. */
   padPress() { const b = this.card[this.padFocus]; if (b) this.press(b); else sfx.deny(); }
-  /** A click on the card: a button, or one of the slots of the picked building's queue. */
+  /** What the card is for (the pick, its page, the order waiting), to tell when it needs working out again within a frame. */
+  private cardK = '';
+  private cardSig() { let k = this.selB ? 'b' + this.selB.id : ''; for (const u of this.sel) k += ',' + u.id; const a = this.aim as any; return k + '|' + this.menu + '|' + (a ? a.k + (a.key || a.b || '') : '') + '|' + (this.sub || ''); }
+  /** A click on the card: a button, or one of the slots of the picked building's queue. The slim bar's own parts start with "td:". */
   private clickCard(id: string) {
     if (id.startsWith('q:')) { if (this.selB) this.cancel(this.selB, +id.slice(2)); return; }
+    if (id === 'td:fp') { this.land(this.g.me); return; }
+    if (id.startsWith('td:p:')) { this.pickOne(+id.slice(5)); return; }
+    if (id.startsWith('td:')) return;
     const b = this.card.find(x => x.id === id); if (b) this.press(b);
   }
   /** Takes one body off a building's queue and pays it back in full (online the server does it). */
@@ -443,6 +450,12 @@ export class Command {
       if (twice) { let x = 0, z = 0; if (G.us.length) { for (const u of G.us) { x += u.pos.x; z += u.pos.z; } x /= G.us.length; z /= G.us.length; } else { x = G.b!.pos.x; z = G.b!.pos.z; } this.focus.set(x, 0, z); if (this.map) this.zt = this.back >= ZOOM.near && this.back <= ZOOM.far ? this.back : .5; }
       sfx.select();
     }
+  }
+  /** A face in the picked block was clicked: just that body, or with Ctrl every picked body of its kind. */
+  private pickOne(id: number) {
+    const g = this.g, u = [...this.sel].find(x => x.id === id); if (!u) return; const K = g.keys, ctrl = K.has('ControlLeft') || K.has('ControlRight');
+    if (ctrl) { for (const o of [...this.sel]) if (o.kind !== u.kind) this.sel.delete(o); } else { this.sel.clear(); this.sel.add(u); }
+    this.aim = null; this.menu = ''; this.sub = null; sfx.blip();
   }
   /** Picks every fighter on the player's side. */
   allArmy() { const g = this.g; this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; for (const u of g.units) if (this.mine(u) && !isWorker(u.kind)) this.sel.add(u); if (this.sel.size) sfx.select(); else { sfx.deny(); g.hud.feed(FACTION[g.myTeam].voice, 'No fighters to pick.', 'al'); } }

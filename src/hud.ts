@@ -9,6 +9,7 @@ import { keyName, abilityWords } from './card';
 import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
+import { TOP } from './topdown';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -252,6 +253,7 @@ export class Hud {
     this.vis('bigmap', map); this.vis('cpan', !map); if (map !== this.wasMap) { this.wasMap = map; this.miniT = 0; }
     if (map) { const w = Math.min(this.W - 140, (this.H - 190) / .6923), h = w * .6923, l = (this.W - w) / 2, t = (this.H - h) / 2 - 6, k = `${w.toFixed(0)}|${l.toFixed(0)}|${t.toFixed(0)}`; this.bm.l = l; this.bm.t = t; this.bm.w = w; this.bm.h = h; if (this.cache.get('bmR') !== k) { this.cache.set('bmR', k); const s = this.$('bigmap').style; s.left = l + 'px'; s.top = t + 'px'; s.width = w + 'px'; s.height = h + 'px'; } }
     if (!C.mapPt) C.mapPt = (x, y) => { const m = this.bm, lx = (x - m.l) / m.w * 260, lz = (y - m.t) / m.h * 180; return lx < 0 || lz < 0 || lx > 260 || lz > 180 ? null : [m.x0 + lx / m.k, m.z0 + lz / m.k]; };
+    if (TOP.belt?.(this, g)) return;
     // what is picked
     let html = '';
     if (C.selB) {

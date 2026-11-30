@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { M, mk, beam } from './gfx';
 import { MAP, ROAD, roadPt } from './data';
-import { lathe, hard, rbox, slab, crag, boulder, plate, rrect, blob, tube, ring } from './sculpt';
+import { lathe, hard, rbox, slab, crag, boulder, plate, rrect, blob, nub, tube, ring } from './sculpt';
 import { defineArt, paintLater, paper, board, scrawl, pen, tone, nicks, INK, R, paint, type Kit, type Dice } from './theme-kit';
 import { h as groundH } from './terrain';
 import { skin } from './skins';
@@ -70,13 +70,13 @@ function lampPole(g: THREE.Object3D, k: Kit, D: Dice, h = 5.2) {
 /** A wall of sandbags `n` long and `rows` high along local x, the top row stepped down at the ends. */
 function sandbags(g: THREE.Object3D, D: Dice, n: number, rows = 3, bend = 0) {
   for (let r = 0; r < rows; r++) for (let i = 0; i < n - (r ? 1 : 0); i++) { if (r === rows - 1 && (i === 0 || i >= n - 2) && n > 4) continue; const x = (i - (n - 1) / 2 + (r % 2) * .5) * .74, z = bend * x * x * .04;
-    mk(blob(.78, .3, .44), M.stSack, [x, .15 + r * .27, z + D(-.04, .04)], 0, [D(-.05, .05), D(-.15, .15) + bend * x * .08, D(-.06, .06)], g); }
+    mk(nub(.78, .3, .44), M.stSack, [x, .15 + r * .27, z + D(-.04, .04)], 0, [D(-.05, .05), D(-.15, .15) + bend * x * .08, D(-.06, .06)], g); }
 }
 /** A flood marker: a post with red bands and the metres, set in a heap of stones. */
 function marker(g: THREE.Object3D, D: Dice, h = 2.4) {
-  mk(slab(.3, h, .14, 1, .02), M.stFlood, [0, h / 2, 0], 0, [D(-.04, .04), 0, D(-.04, .04)], g);
+  mk(rbox(.3, h, .14, .02), M.stFlood, [0, h / 2, 0], 0, [D(-.04, .04), 0, D(-.04, .04)], g);
   mk(lathe(hard([[.2, 0], [.18, .1], [0, .14]]), 6), M.stIron, [0, h + .05, 0], 0, 0, g);
-  for (let i = 0; i < 5; i++) mk(rock(D), M.rockB, [D(-.5, .5), .08, D(-.4, .4)], [D(.25, .4), D(.15, .28), D(.25, .4)], [0, D(0, 3), 0], g);
+  for (let i = 0; i < 2; i++) mk(rock(D), M.rockB, [D(-.5, .5), .08, D(-.4, .4)], [D(.25, .4), D(.15, .28), D(.25, .4)], [0, D(0, 3), 0], g);
 }
 /** Stores under a tarp: a stack of crates and drums with a soaked tarp over the top, roped down to stakes. */
 function tarpStore(g: THREE.Object3D, D: Dice) {
@@ -116,21 +116,21 @@ function bridge(g: THREE.Group, k: Kit, D: Dice) {
   pier(-17, top, 4.6); pier(-6, top, 2.8); pier(6, 4.2, 2.8, true); pier(17, top, 4.6);
   // the standing span: two iron girders, a plank deck wide enough for a hauler, rails, lamp posts at both ends
   for (const sz of [-2.7, 2.7]) mk(rbox(12.6, .9, .4, .06), M.stIron, [-11.5, top + .1, sz], 0, 0, g);
-  for (let i = 0; i < 22; i++) mk(slab(.55, .14, 6.2, 1, .02), M.wood, [-17.3 + i * .56, top + .62, D(-.05, .05)], 0, [0, D(-.03, .03), 0], g);
+  for (let i = 0; i < 22; i++) mk(rbox(.55, .14, 6.2, .02), M.wood, [-17.3 + i * .56, top + .62, D(-.05, .05)], 0, [0, D(-.03, .03), 0], g);
   for (let i = 0; i < 7; i++) { const x = -17 + i * 1.9; for (const sz of [-3, 3]) beam([x, top + .6, sz], [x, top + 1.8, sz], .07, M.stIron, g); }
   for (const sz of [-3, 3]) beam([-17, top + 1.75, sz], [-5.8, top + 1.75, sz], .06, M.stIron, g);
   for (const x of [-17.6, -6.4]) { const l = new THREE.Group(); l.position.set(x, top + .6, 3.1); l.rotation.y = -H2; g.add(l); lampPole(l, k, D, 3.6); }
   { const s = new THREE.Group(); s.position.set(-6.2, top + .6, 0); s.rotation.y = -H2; g.add(s); for (const sx of [-1.6, 1.6]) beam([sx, 0, 0], [sx, 2.1, 0], .07, M.wood, s); mk(plate(rrect(3.6, 1.5, .05), .08, .02), M.stOut, [0, 1.7, .06], 0, [0, 0, .05], s); }
   // chains hanging off the break, a girder torn and bent down
-  for (const sz of [-2.4, 0, 2.4]) { const n = 6 + Math.floor(D(0, 5)); for (let i = 0; i < n; i++) mk(ring(.16, .045, 1, 8), M.stIron, [-5.3 + D(-.05, .05), top - .2 - i * .34, sz], 0, [0, i % 2 ? H2 : 0, 0], g); }
+  for (const sz of [-2.4, 0, 2.4]) { const n = 6 + Math.floor(D(0, 5)); for (let i = 0; i < n; i++) mk(ring(.16, .045, 1, 6), M.stIron, [-5.3 + D(-.05, .05), top - .2 - i * .34, sz], 0, [0, i % 2 ? H2 : 0, 0], g); }
   mk(tube([[-5.2, top + .1, 2.7], [-4.2, top - 1.5, 3], [-3.6, top - 4, 3.3]], .2, 8), M.stIron, 0, 0, 0, g);
   // the fallen span: its near end down in the water, its far end still up on the far abutment
   { const sp = new THREE.Group(); sp.position.set(15, top + .3, -.4); sp.rotation.set(.06, .05, -Math.atan2(top - .8, 13.6)); g.add(sp);
     for (const sz of [-2.7, 2.7]) mk(rbox(16, .9, .4, .06), M.stIron, [-8, -.4, sz], 0, 0, sp);
-    for (let i = 0; i < 26; i++) if (i % 7 !== 3) mk(slab(.55, .14, 6.2, 1, .02), M.wood, [-.4 - i * .6, .1, D(-.3, .3)], 0, [D(-.08, .08), D(-.2, .2), D(-.04, .04)], sp);
+    for (let i = 0; i < 26; i++) if (i % 7 !== 3) mk(rbox(.55, .14, 6.2, .02), M.wood, [-.4 - i * .6, .1, D(-.3, .3)], 0, [D(-.08, .08), D(-.2, .2), D(-.04, .04)], sp);
     for (let i = 0; i < 4; i++) beam([-2 - i * 3.6, 0, 3], [-2.3 - i * 3.6, 1.2, 3 + D(-.4, .4)], .07, M.stIron, sp); }
   // the water breaking round the fallen end and the broken pier
-  for (let i = 0; i < 16; i++) { const a = D(0, 6.28), r = D(1, 4.2), cx = i % 2 ? 1.2 : 6; mk(blob(D(.8, 1.8), D(.12, .3), D(.5, 1.1)), M.stFoam, [cx + Math.cos(a) * r, .1, Math.sin(a) * r * 1.3], 0, [0, D(0, 3), 0], g); }
+  for (let i = 0; i < 16; i++) { const a = D(0, 6.28), r = D(1, 4.2), cx = i % 2 ? 1.2 : 6; mk(nub(D(.8, 1.8), D(.12, .3), D(.5, 1.1)), M.stFoam, [cx + Math.cos(a) * r, .1, Math.sin(a) * r * 1.3], 0, [0, D(0, 3), 0], g); }
   // a cart that went over with the span, and planks caught on the banks
   { const c = new THREE.Group(); c.position.set(2.6, .5, -2.8); c.rotation.set(.5, .8, 1.2); g.add(c); mk(rbox(3.2, 1.4, 2, .08), M.stIron, [0, .7, 0], 0, 0, c); mk(rbox(3, .2, 1.8, .04), M.wood, [0, 1.45, 0], 0, 0, c); for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) mk(can(.45, .25), M.nD, [x, 0, z], 0, [H2, 0, 0], c); }
   for (let i = 0; i < 9; i++) mk(slab(.55, .14, D(1.8, 4), 1, .02), M.wood, [D(-4, 9), .1, D(-7, 7)], 0, [D(-.2, .2), D(0, 3), D(-.1, .1)], g);
@@ -148,7 +148,7 @@ function fall(g: THREE.Group, h: number, D: Dice) {
       void main(){ float x=vU.x*6., c=floor(x), s=fract(vU.y*1.6+uT*(1.1+hh(c))+hh(c+3.)), st=smoothstep(.35,.9,s)*(1.-smoothstep(.05,.4,abs(fract(x)-.5)));
         float edge=smoothstep(0.,.18,vU.x)*smoothstep(1.,.82,vU.x)*smoothstep(0.,.05,1.-vU.y); gl_FragColor=vec4(mix(vec3(.42,.52,.56),vec3(.9,.95,1.),st),(.3+.55*st)*edge); }` });
   const w = D(1.4, 2.6), m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 1, 1), fallMat); m.position.set(0, h / 2, -.7); g.add(m);
-  const sp = new THREE.Group(); g.add(sp); for (let i = 0; i < 6; i++) mk(blob(D(.6, 1.2), D(.3, .7), D(.6, 1.2)), M.stFoam, [D(-w * .6, w * .6), .2, D(-.6, .6)], 0, 0, sp);
+  const sp = new THREE.Group(); g.add(sp); for (let i = 0; i < 6; i++) mk(nub(D(.6, 1.2), D(.3, .7), D(.6, 1.2)), M.stFoam, [D(-w * .6, w * .6), .2, D(-.6, .6)], 0, 0, sp);
   return (t: number) => { FALLU.uT.value = t; const q = 1 + Math.sin(t * 7 + w * 9) * .12; sp.scale.set(q, 1 + Math.sin(t * 5.3 + w) * .25, q); };
 }
 const chanPts = (s0: number, side: number): [number, number][] => [[s0 + 9 * side, -110], [s0 + 3 * side, -64], [s0, -34], [s0, 34], [s0 - 4 * side, 70], [s0 + 6 * side, 112]];
@@ -189,10 +189,10 @@ defineArt('storm', {
       for (let j = 0; j < 8; j++) { const a = j * .785 + D(-.2, .2), fx = x + Math.cos(a) * 4.5, fz = z + Math.sin(a) * 4.5; if (groundH(fx, fz) > .4 || groundH(x + Math.cos(a) * 1.6, z + Math.sin(a) * 1.6) < h - .8) continue;
         if (!k.open(fx, fz, 1.6, { high: true })) continue; n++; k.moving(fx, fz, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI, 1.8, g => fall(g, h + .3, D)); break; } } }
     // where players spend their time: sandbags along the road, flood markers and crates by the yards, sandbagged ore fields
-    k.around('road', Math.round(7 * K), 2.4, g => sandbags(g, D, 4 + Math.floor(D(0, 3)), 2, D(-.4, .4)));
+    k.around('road', Math.round(5 * K), 2.4, g => sandbags(g, D, 4 + Math.floor(D(0, 3)), 2, D(-.4, .4)));
     k.around('road', Math.round(8 * K), .7, g => marker(g, D, D(2, 3)));
     k.around('yard', Math.round(8 * K), 1.6, (g, i) => { for (let j = 0; j < 2 + (i % 2); j++) mk(rbox(1.2, .9, 1, .05), M.stCrate, [D(-.9, .9), .45 + (j === 2 ? .9 : 0), D(-.9, .9)], 0, [0, D(0, 3), 0], g); mk(can(.36, 1), M.stYel, [1.3, .5, .4], 0, 0, g); });
-    k.around('site', Math.round(8 * K), 2.4, g => sandbags(g, D, 5, 3, .5));
+    k.around('site', Math.round(8 * K), 2.4, g => sandbags(g, D, 5, 2, .5));
     // notice boards facing the road
     { let n = 0; for (let s = 24; s < L - 16 && n < 4; s += D(20, 34)) { const off = (n % 2 ? 1 : -1) * D(9.5, 11.5), [x, z] = roadPt(s, off), [tx, tz] = roadPt(s - 10, 0); if (!k.open(x, z, 1.8)) continue; n++;
       k.put(x, z, face(x, z, tx, tz) + D(-.2, .2), 1.8, g => notice(g, D, n % 2 ? M.stPost1 : M.stPost2, n % 3 ? M.stPost2 : undefined)); } }

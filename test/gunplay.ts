@@ -166,6 +166,23 @@ const eyeV = (g: Game) => new THREE.Vector3(g.me!.pos.x, eyeOf(g, g.me!) + (g.me
   } else check(false, 'a low solid thing to climb on map 0');
 }
 
+// ---------------------------------------------------------------- 4b. bodies that fire down on a body on the ground
+// The crosshair is drawn from the camera, and the camera is the eye the shot's ray starts from (eyeOf plus flight height): a crosshair put on a
+// Cantor standing within reach hits it, from a flier at cruise height as from a walker. (test/sweep.mjs once aimed from 1.6 m over the flight
+// height for every flier; the Claim Barge's eye is 4 m up, so that aim passed 3.4 m over the target and only a lucky spread ever hit.)
+{
+  for (const [k, far] of [['gadfly', 6], ['claimbarge', 8], ['gantry', 8], ['flakwalker', 7], ['piledriver', 5], ['dustbike', 6]] as [Kind, number][]) {
+    const { g, H, O } = match(); const [x, z] = open(g); (g as any).truce = true; g.dir.raidIn = 9999;
+    const me = g.spawn(k, H, x, z), f = g.spawn('cantor', O, x, z + far); statue(f); f.maxShield = f.shield = 0; g.possess(me, true);
+    if (UNIT[k].air) frames(g, 150);   // up to cruise height
+    let line = false, t = 0;
+    const aim = () => { me.pos.x = x; me.pos.z = z; f.pos.set(x, 0, z + far); aimAt(g, eyeV(g), new THREE.Vector3(x, 1.2, z + far)); };
+    aim(); { const e = eyeV(g), d = g.lookDir(new THREE.Vector3()), h = g.ray(e, d, 60, -1, me); line = h?.unit === f; }
+    for (; t < 6 && f.hp >= 1e6; t += 1 / 30) { aim(); g.lmb = true; frame(g); } g.lmb = false;
+    check(line && f.hp < 1e6, `a driven ${UNIT[k].name} ${(me.alt || 0) > 1 ? `${(me.alt || 0).toFixed(1)} m up ` : ''}with the crosshair on a Cantor ${far} m off along the ground: the sight line meets it (${line}) and a shot lands within ${t.toFixed(2)} s`);
+  }
+}
+
 // ---------------------------------------------------------------- 5. rule 1: a match nobody plays in is the same as before
 {
   // A seeded bot-only match (Ironhold against the Gloam on map 1, seed 2), its first four minutes, run in a process of its own by

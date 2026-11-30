@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { V3, M, G, L_FX, toonMaterial } from './gfx';
 import { UNIT, Unit, Building, fac } from './data';
 import { unitRule } from './core/registry';
-import { sfx, GUN } from './audio';
+import { sfx, GUN, placeNext } from './audio';
 import type { Game } from './game';
 import { ShotFx } from './shotfx';
 
@@ -27,6 +27,15 @@ export type Surface = 'dirt' | 'rock' | 'metal' | 'crystal' | 'flesh' | 'plant' 
 /** Low health dials: below `at` of full health, `grey` of the colour goes (half at once, the rest as it falls), the heartbeat every `slow` to `fast` seconds. */
 export const LOW = { at: .3, grey: .3, slow: .95, fast: .55 };
 export const SURF = { range: 1.4, column: .55 };
+/** Kill freeze (stage 8b): on a kill by the driven body, and on its landed blade, slam, bite or tusk hit, the view model and the victim's
+ *  pose hold still for this long (s; always 0.04 to 0.07) while the match runs on, and the camera pushes in by `push` (a share of the field
+ *  of view) and eases back. `kill` an ordinary kill, `weak` a weak-point kill, `big` a kind whose kill is meant to land hard (its koStop or
+ *  the killer's killStop rule), `melee` a landed melee hit. Show only: nothing in the match pauses or slows. */
+export const FREEZE = { kill: .055, weak: .065, big: .07, melee: .045, push: .015 };
+/** Comfort settings. `motion` 0 to 1: under 0.5 the kill freeze and its camera push are off (Options keeps it as `mo`; its slider comes later). */
+export const opt = { motion: 1 };
+/** How often the freeze has held (for the tests). */
+export const freezeStats = { held: 0, frames: 0 };
 const BIG: Record<string, number> = { warden: .3, gantry: .28, mulcher: .4, breacher: .75 };
 
 // ---------------------------------------------------------------- flinch
@@ -156,6 +165,30 @@ export class HitFx {
   nudge(roll: number, nod: number) { if (this.off()) return; this.vroll += clamp(roll, -2, 2); this.vnod += clamp(nod, -1.5, 1.5); }
   /** True when the last hit on this body, a moment ago, was on its weak point. Read when it dies, for the kill's mark and line. */
   lastCrit(u: Unit) { const st = this.fl.get(u); return !!st && this.g.time - st.t < .25 && st.crit; }
+
+  // ------------------------------------------------------------ the kill freeze (stage 8b)
+  private holdReq = 0; private holdU: Unit | null = null; private holdT0 = 0; private holdEnd = -1; private holdDur = 0; private holdSnap: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] | null = null;
+  /** Holds the view model and `u`'s pose for `secs` (FREEZE) from the next frame drawn. Show only; off with the motion setting turned down. */
+  freeze(u: Unit | null, secs: number) { if (this.off() || opt.motion < .5) return; if (secs > this.holdReq) { this.holdReq = clamp(secs, .04, .07); this.holdU = u; } }
+  /** True while a freeze holds (for the tests and the HUD). */
+  holding() { return this.g.pipe.time < this.holdEnd; }
+  /** Called just before the frame is drawn. While a freeze holds, lays the held pose of the view model and the victim over whatever this
+   *  frame posed, and pushes the camera in; returns the call that puts this frame's own pose back after the draw, so nothing the game
+   *  keeps is changed. Null when nothing is held. */
+  holdApply(cam: THREE.PerspectiveCamera): (() => void) | null {
+    const g = this.g, t = g.pipe.time;
+    if (this.holdReq > 0) {
+      const snap: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [], take = (o: THREE.Object3D) => o.traverse(c => { snap.push([c, c.position.clone(), c.quaternion.clone(), c.scale.clone()]); });
+      for (const k in g.vm) if (g.vm[k].visible) take(g.vm[k]); if (this.holdU && this.holdU.obj.parent) take(this.holdU.obj);
+      this.holdSnap = snap; this.holdT0 = t; this.holdDur = this.holdReq; this.holdEnd = t + this.holdReq; this.holdReq = 0; freezeStats.held++;
+    }
+    const snap = this.holdSnap; if (!snap || t >= this.holdEnd) { this.holdSnap = null; this.holdU = null; return null; }
+    freezeStats.frames++;
+    const now = snap.map(([o]) => [o.position.clone(), o.quaternion.clone(), o.scale.clone()] as const);
+    for (const [o, p, q, sc] of snap) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(sc); }
+    const f0 = cam.fov, k = 1 - (t - this.holdT0) / Math.max(.001, this.holdDur); cam.fov = f0 * (1 - FREEZE.push * smooth(k)); cam.updateProjectionMatrix();
+    return () => { snap.forEach(([o], i) => { o.position.copy(now[i][0]); o.quaternion.copy(now[i][1]); o.scale.copy(now[i][2]); }); cam.fov = f0; };
+  }
 
   // ------------------------------------------------------------ a hit on a body
   /** Called for every hit that lands on a unit. `amt` is the damage as it was dealt. */
@@ -328,7 +361,7 @@ export class HitFx {
       this.puff(P, .24 * rs * power, M.dust, n.x, .8, n.z, .35); this.spray(P, n, Math.ceil(5 * far), 10, 5 * rv, .7, .028);
       for (let i = 0; i < 3 * far; i++) { const b = this.bit(P, .07 * Math.min(2, rv), M.door, n.x * 3.5 + rr(-2, 2), rr(1.5, 4), n.z * 3.5 + rr(-2, 2), .9); if (b) b.m.scale.set(b.m.scale.x * .35, b.m.scale.y * .35, b.m.scale.z * 2.6); }
     } else { this.puff(P, .3 * rs * power, M.dust, n.x, .9, n.z, .4); this.spray(P, n, Math.ceil(4 * far), 3, 4 * rv, .8, .026); for (let i = 0; i < 2 * far; i++) this.bit(P, .06, i ? M.violet : M.gS, n.x * 2 + rr(-2, 2), rr(2, 4), n.z * 2 + rr(-2, 2), .8); }
-    const v = Math.max(0, 1 - cd / 70) ** 1.5 * .9; if (v > .03 && g.pipe.time - this.sndT > .05) { this.sndT = g.pipe.time; sfx.ricochet(v, kind === 'dirt' ? 0 : kind === 'rock' ? 1 : kind === 'metal' ? 2 : kind === 'crystal' ? 3 : kind === 'wood' ? 5 : kind === 'ooze' ? 6 : 4); }
+    const v = Math.max(0, 1 - cd / 70) ** 1.5 * .9; if (v > .03 && g.pipe.time - this.sndT > .05) { this.sndT = g.pipe.time; placeNext(p.x, p.y, p.z, v / .9); sfx.ricochet(v, kind === 'dirt' ? 0 : kind === 'rock' ? 1 : kind === 'metal' ? 2 : kind === 'crystal' ? 3 : kind === 'wood' ? 5 : kind === 'ooze' ? 6 : 4); }
   }
   /** The way out of the surface at a hit point: up for the ground and the tops of things, the face of a building's box, out from a prop's
    *  middle, or back along the shot when none of those is near. */
@@ -433,7 +466,7 @@ export class HitFx {
       }
       if (p.t > p.life) { const k = 1 - (p.t - p.life) / .45; if (k <= 0) { g.scene.remove(o); this.pieces.splice(i, 1); } else o.scale.setScalar(Math.max(.001, k)); }
     }
-    for (let i = this.bodies.length - 1; i >= 0; i--) { const b = this.bodies[i]; this.step(b, dt, quiet); if (b.gone) this.bodies.splice(i, 1); }
+    for (let i = this.bodies.length - 1; i >= 0; i--) { const b = this.bodies[i]; if (b.u === this.holdU && (this.holdReq > 0 || this.holding())) continue; /* held by the kill freeze */ this.step(b, dt, quiet); if (b.gone) this.bodies.splice(i, 1); }
   }
 
   /** The thump of a body or a wreck meeting the ground. */
@@ -446,13 +479,13 @@ export class HitFx {
       if (b.cls === 'man' && b.lands === 1) for (let j = 0; j < 2; j++) this.bit(P, .06, M.steelD, rr(-2.5, 2.5), rr(2, 4), rr(-2.5, 2.5), .9);
     }
     if (heavy && b.lands === 1) { this.ring(x, z, 5 * k ** .5, 0xf0d9b0, .5); g.shake = Math.max(g.shake, b.vol * .9); for (let j = 0; j < 7; j++) this.bit(P, .16, j % 2 ? M.steelD : M.rust, rr(-6, 6), rr(3, 8), rr(-6, 6), 1.4); if (b.cls === 'walker') for (let j = 0; j < 4; j++) g.chunk(V3(x + rr(-1, 1), rr(.8, 2), z + rr(-1, 1)), rr(.3, .55), j % 2 ? M.steelD : M.yellow, 7, V3(x, 0, z), true); }
-    if (b.vol > .03 && (heavy || g.pipe.time - this.fallT > .05)) { this.fallT = g.pipe.time; sfx.bodyfall(b.vol * (b.lands > 1 ? .5 : 1) * hard, heavy ? 2 : b.cls === 'bug' ? 1 : 0); }
+    if (b.vol > .03 && (heavy || g.pipe.time - this.fallT > .05)) { this.fallT = g.pipe.time; placeNext(x, .3, z, b.vol); sfx.bodyfall(b.vol * (b.lands > 1 ? .5 : 1) * hard, heavy ? 2 : b.cls === 'bug' ? 1 : 0); }
   }
 
   private step(b: Body, dt: number, quiet: boolean) {
     const g = this.g, o = b.obj, r = b.u.rig; b.t += dt; const t = b.t, ease = Math.min(1, dt * 16), ez = (q: THREE.Object3D | undefined, a: 'x' | 'y' | 'z', to: number, kk = ease) => { if (q) q.rotation[a] += (to - q.rotation[a]) * kk; };
     // -------- breaking apart instead of falling
-    if (b.style === 'splat') { if (!quiet) { const c = b.com, k = b.k; for (let j = 0; j < 6; j++) { const a = j / 6 * 6.28; this.puff(c, .55 * k, j % 2 ? M.gS : M.gGlow, Math.cos(a) * 2.2, rr(.6, 2), Math.sin(a) * 2.2, .5); } this.spray(c, UPV, 12, 3, 8, 1.4, .034); for (let j = 0; j < 7; j++) this.bit(c, .1 * k, j % 3 ? M.gS : M.gH, rr(-5, 5) + b.dx * 2, rr(2, 7), rr(-5, 5) + b.dz * 2, 1.2); this.star(c, .8 * k, 3, .14); this.splat(c.x, c.z, rr(.7, 1) * k); for (let j = 0; j < 3; j++) { const d = rr(1, 3.2); this.splat(c.x + b.dx * d + rr(-.8, .8), c.z + b.dz * d + rr(-.8, .8), rr(.2, .45) * k); } sfx.splat(b.vol, true); } this.burst(b, 5.5, 5.5, 2.4, 2); return; }
+    if (b.style === 'splat') { if (!quiet) { const c = b.com, k = b.k; for (let j = 0; j < 6; j++) { const a = j / 6 * 6.28; this.puff(c, .55 * k, j % 2 ? M.gS : M.gGlow, Math.cos(a) * 2.2, rr(.6, 2), Math.sin(a) * 2.2, .5); } this.spray(c, UPV, 12, 3, 8, 1.4, .034); for (let j = 0; j < 7; j++) this.bit(c, .1 * k, j % 3 ? M.gS : M.gH, rr(-5, 5) + b.dx * 2, rr(2, 7), rr(-5, 5) + b.dz * 2, 1.2); this.star(c, .8 * k, 3, .14); this.splat(c.x, c.z, rr(.7, 1) * k); for (let j = 0; j < 3; j++) { const d = rr(1, 3.2); this.splat(c.x + b.dx * d + rr(-.8, .8), c.z + b.dz * d + rr(-.8, .8), rr(.2, .45) * k); } placeNext(c.x, c.y, c.z, b.vol); sfx.splat(b.vol, true); } this.burst(b, 5.5, 5.5, 2.4, 2); return; }
     if (b.style === 'shatter' || b.style === 'boss') {
       const boss = b.style === 'boss', k = b.k, c = b.com;
       if (t < b.delay) {
@@ -460,7 +493,7 @@ export class HitFx {
         const u = t / b.delay, j = (boss ? .06 : .035) * (.4 + u); o.position.set(c.x + rr(-j, j), c.y - b.h + (boss ? -u * u * 1.1 : u * .12) + rr(-j, j), c.z + rr(-j, j));
         if (boss) { ez(r.body, 'x', .38 * u); ez(r.armL, 'x', .7); ez(r.armR, 'x', .7); ez(r.head, 'x', .5); if (r.halo) r.halo.rotation.z += dt * (4 + u * 30); }
         else if (r.halo) r.halo.rotation.z += dt * 30;
-        if (t > b.next) { b.next = t + (boss ? Math.max(.07, .26 * (1 - u)) : .07); if (!quiet) { this.flash(o, .05); T1.set(c.x + rr(-.5, .5) * k, c.y + rr(-.6, 1) * k, c.z + rr(-.5, .5) * k); this.spray(T1, UPV, boss ? 5 : 3, 2, 6, 1.4); if (boss) { this.bit(T1, .16, M.crys, rr(-4, 4), rr(2, 6), rr(-4, 4)); this.star(T1, .5, 2, .08); sfx.shatter(b.vol * .35, false, true); } } }
+        if (t > b.next) { b.next = t + (boss ? Math.max(.07, .26 * (1 - u)) : .07); if (!quiet) { this.flash(o, .05); T1.set(c.x + rr(-.5, .5) * k, c.y + rr(-.6, 1) * k, c.z + rr(-.5, .5) * k); this.spray(T1, UPV, boss ? 5 : 3, 2, 6, 1.4); if (boss) { this.bit(T1, .16, M.crys, rr(-4, 4), rr(2, 6), rr(-4, 4)); this.star(T1, .5, 2, .08); placeNext(c.x, c.y, c.z, b.vol); sfx.shatter(b.vol * .35, false, true); } } }
         return;
       }
       if (!quiet) {
@@ -470,7 +503,7 @@ export class HitFx {
         for (let j = 0; j < (boss ? 5 : 3); j++) { const a = j / 3 * 6.28 + rr(0, 2); this.puff(T1, (boss ? 1.4 : .42), j % 2 ? M.teal : M.cyan, Math.cos(a) * 2.5, rr(.4, 1.6), Math.sin(a) * 2.5, .5); }
         this.ring(c.x, c.z, (boss ? 9 : 3.2), 0x8ff2ff, boss ? .6 : .38); this.dust(c.x, c.z, boss ? 3 : 1.1, boss ? 12 : 6);
         if (boss) { g.shake = Math.max(g.shake, b.vol * 1.2); g.pipe.flash = Math.max(g.pipe.flash, b.vol * .55); for (let j = 0; j < 9; j++) g.chunk(V3(c.x + rr(-1.5, 1.5), rr(.8, 3.4), c.z + rr(-1.5, 1.5)), rr(.3, .7), j % 3 ? M.crys : M.indigo, 9, V3(c.x, 0, c.z)); }
-        sfx.shatter(b.vol, boss, false);
+        placeNext(c.x, c.y, c.z, b.vol); sfx.shatter(b.vol, boss, false);
       }
       this.burst(b, boss ? 8 : 5.5, boss ? 8 : 5.5, boss ? 3.4 : 2.6, 1); return;
     }
@@ -538,7 +571,7 @@ export class HitFx {
     if (!quiet) {
       T1.set(c.x, .3, c.z); this.spray(T1, UPV, 10, 2, 8, 1.4); for (let j = 0; j < 6; j++) this.bit(T1, .11, j % 3 ? M.crys : M.indigo, rr(-4, 4), rr(2, 6), rr(-4, 4), 1.4);
       for (let j = 0; j < 4; j++) { const a = j / 4 * 6.28; this.puff(T1, .5, j % 2 ? M.teal : M.dust, Math.cos(a) * 1.8, .8, Math.sin(a) * 1.8, .45); }
-      this.ring(c.x, c.z, 2.4, 0x8ff2ff, .34); this.dust(c.x, c.z, .9, 5); this.star(T1, .7, 2, .12); sfx.shatter(b.vol, false, false);
+      this.ring(c.x, c.z, 2.4, 0x8ff2ff, .34); this.dust(c.x, c.z, .9, 5); this.star(T1, .7, 2, .12); placeNext(c.x, .3, c.z, b.vol); sfx.shatter(b.vol, false, false);
       for (let j = 0; j < 3; j++) g.chunk(V3(c.x + rr(-.4, .4), rr(.2, .6), c.z + rr(-.4, .4)), rr(.14, .26), j % 2 ? M.crys : M.indigo, 4, V3(c.x - b.dx, 0, c.z - b.dz));
     }
     this.burst(b, 3.2, 3.6, 2.2, 1);

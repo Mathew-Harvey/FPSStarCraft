@@ -807,3 +807,25 @@ body.touch .hud.slim .prompt{top:300px;bottom:auto}
 body.touch .hud.slim .objs{transform:none}body.touch .hud.slim:not(.slimo) .objs{transform:translateX(-50%)}
 body.touch .hud.slim .lootslots{bottom:96px}
 /* ---- end slim HUD */
+/* ---------------------------------------------------------------- stage 8b: low health, a guard breaking, the death card
+   (src/hud.ts feel(), src/feel.ts). In first person the hurt layer stays on and draws two edges from CSS variables: the red of a hit
+   (--hurt) and the dark of low health (--low, under 30% health). Both are clear in the middle of the screen. */
+.hurt i{position:absolute;inset:0;opacity:0;--c:var(--yel);background:radial-gradient(ellipse at center,transparent 48%,var(--c) 100%)}
+.hurt i.s1{--c:var(--cyan)} .hurt i.s2{--c:#b8f04a}
+.hud.slim .hurt{opacity:1!important;background:none}
+.hud.slim .hurt::before,.hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
+.hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 44%,rgba(8,5,12,.62) 72%,rgba(6,4,10,.94) 100%);opacity:var(--low,0);transition:opacity .35s}
+.hud.slim .hurt::after{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,30,.6) 100%);opacity:var(--hurt,0)}
+/* the shooter's mark when its hit broke a guard: a broken ring round the crosshair in the target's side's colour, for 0.4 s */
+.brkm{left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;--c:var(--yel)}
+.brkm.s1{--c:var(--cyan)} .brkm.s2{--c:#b8f04a}
+.brkm::before{content:"";position:absolute;inset:0;border-radius:50%;border:4px dashed var(--c);filter:drop-shadow(0 0 0 var(--ink)) drop-shadow(1px 1px 0 var(--ink)) drop-shadow(-1px -1px 0 var(--ink))}
+/* dead in first person: only the minimap stays up, with its line to the killer */
+.hud.slim.dead #hudMain>:not(.mini){display:none!important}
+/* the death card: small, lower centre-left, never over the crosshair; shown only while dead */
+.deathcard{left:21%;top:64%;width:410px;padding:7px 12px 8px 11px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--yel);box-shadow:3px 3px 0 var(--ink);font-size:16px;line-height:1.3;color:var(--paper)}
+.deathcard.s1{border-left-color:var(--cyan)} .deathcard.s2{border-left-color:#b8f04a}
+.deathcard b{display:block;font-size:19px;letter-spacing:.02em;margin-bottom:2px}
+.deathcard div{color:#d9cfb8}
+.hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
+/* ---- end stage 8b */

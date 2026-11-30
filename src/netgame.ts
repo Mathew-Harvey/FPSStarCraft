@@ -17,6 +17,7 @@ import { lootSnap, lootApply, lootCmd, claimGun, lootLeech, lootDropped, LOOT } 
 import type { Side } from './director';
 import { V3, M, R, tracerMat } from './gfx';
 import { sfx, babble } from './audio';
+import { logHit } from './feel';
 
 const KINDS = Object.keys(UNIT) as Kind[], BKINDS = Object.keys(BLD) as BKind[], UPS: UpKey[] = UPGRADES.map(u => u.key), ORD = ['guard', 'amove', 'follow', 'raid'] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -250,7 +251,7 @@ function event(g: Game, e: any[]) {
   else if (k === 'wn') g.warn(e[1], e[2], e[3], e[4]);
   else if (k === 'lk') playFxLook(g, e[1], e.slice(2));
   else if (k === 'ab') CASTS.push(e);   // played once the snapshot is in, so the caster's state after the cast (cloaked, say) is there
-  else if (k === 'ht') { const me = g.me; if (me && e[1] === me.id) { g.shake = Math.min(1, g.shake + .45); const a = Math.atan2(e[2] - me.pos.x, e[3] - me.pos.z) - g.yaw; g.hud.hurt(Math.atan2(Math.sin(a), Math.cos(a))); sfx.hurt(); me.lastHit = g.time; if (g.brace) { g.payback = Math.min(1, g.payback + .2); sfx.clang(); } } }
+  else if (k === 'ht') { const me = g.me; if (me && e[1] === me.id) { if (e.length > 4) { const by = g.uById.get(e[5]) || g.bById.get(e[5]) || null, kd = String(e[7] || ''); logHit(g, false, by, +e[4] || 0, !!e[6], (UNIT as any)[kd]?.name || (BLD as any)[kd]?.name || kd); }   /* the death card's record: what the hit took and who did it (src/feel.ts) */ g.shake = Math.min(1, g.shake + .45); const a = Math.atan2(e[2] - me.pos.x, e[3] - me.pos.z) - g.yaw; g.hud.hurt(Math.atan2(Math.sin(a), Math.cos(a))); sfx.hurt(); me.lastHit = g.time; if (g.brace) { g.payback = Math.min(1, g.payback + .2); sfx.clang(); } } }
 }
 /** A body the host turned into another kind: the same change here. The body this screen looks through gets its new seat and view, without
  *  asking the server for it again (a watcher's ask would be refused, and a player already drives it). */

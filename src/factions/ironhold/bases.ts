@@ -146,7 +146,7 @@ defineBuildings({
   surveyrig: { hq: true, mends: true, hatch: hatchTwin, actions: () => [...rigActions(), crawlAction], note: b => `Energy ${Math.floor(energyOf(b))} of ${TUNE.rig.max}${b.queue.length ? ` · ${b.queue.length} queued` : ''}` },
   bastion: { hq: true, mends: true, hatch: hatchTwin, actions: () => [crawlAction], tick(g, b, dt) {
     b.cd -= dt; if (b.cd > 0) return; const t = nearest(g, { pos: b.pos, team: b.team }, TUNE.bastion.range + b.hx, o => !o.air && seenBy(g, b.team, o)); if (!t) { b.cd = .3; return; }
-    b.cd = TUNE.bastion.cd; const a = V3(b.pos.x, b.h + 1, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY, t.pos.z); g.tracer(a, e, tracerMat, .16); if (g.vol(b.pos) > .05) sfx.cannon(g.vol(b.pos)); g.damage(t, TUNE.bastion.dmg * g.gunMul(b.team), b); g.burst(e, TUNE.bastion.dmg * .3, 2, null, t);
+    b.cd = TUNE.bastion.cd; const a = V3(b.pos.x, b.h + 1, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY, t.pos.z); g.tracer(a, e, tracerMat, .16); if (g.vol(b.pos, 120) > .05) sfx.cannon(g.vol(b.pos, 120)); g.damage(t, TUNE.bastion.dmg * g.gunMul(b.team), b); g.burst(e, TUNE.bastion.dmg * .3, 2, null, t);
   } },
   twinbay: { added(g, b) { if (!hostOf(b)) { const h = freeHost(g, b.team, b.kind, b.pos.x, b.pos.z, 2); if (h) link(h, b); } }, spot(g, team, x, z) { const h = freeHost(g, team, 'twinbay', x, z); return h ? nearSpot(h, 'twinbay', x, z) : null; } },
   labbay: { added(g, b) { if (!hostOf(b)) { const h = freeHost(g, b.team, b.kind, b.pos.x, b.pos.z, 2); if (h) link(h, b); } }, spot(g, team, x, z) { const h = freeHost(g, team, 'labbay', x, z); return h ? nearSpot(h, 'labbay', x, z) : null; }, note: b => hostOf(b) ? `Bolted to the ${BLD[hostOf(b)!.kind].name}` : 'Not bolted to anything' },
@@ -159,7 +159,7 @@ defineBuildings({
   dugout: { actions: () => dugActions(), note: b => `${usedOf(b)} of 4 inside` },
   flaktower: { tick(g, b, dt) {
     b.cd -= dt; if (b.cd > 0) return; const t = nearest(g, { pos: b.pos, team: b.team }, 13, o => !!o.air && seenBy(g, b.team, o)); if (!t) { b.cd = .25; return; }
-    b.cd = .6; mem(b).aim = t; mem(b).aimT = g.time; const a = V3(b.pos.x, b.h, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY + (t.alt || 0), t.pos.z); g.tracer(a, e, tracerMat, .1); if (g.vol(b.pos) > .05) sfx.turret(g.vol(b.pos) * .6); g.damage(t, 12 * g.gunMul(b.team), b);
+    b.cd = .6; mem(b).aim = t; mem(b).aimT = g.time; const a = V3(b.pos.x, b.h, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY + (t.alt || 0), t.pos.z); g.tracer(a, e, tracerMat, .1); if (g.vol(b.pos, 120) > .05) sfx.turret(g.vol(b.pos, 120) * .6); g.damage(t, 12 * g.gunMul(b.team), b);
   } },
   watchpost: { detect: (g, b) => g.upOf(b.team).spotlight ? 11 : 0 },
   mast: { actions: () => mastActions(), note: b => (mem(b).charges || 0) > 0 ? 'A Deep Charge is ready' : mem(b).chargeT > 0 ? `Deep Charge ready in ${Math.ceil(mem(b).chargeT)} s` : '' },

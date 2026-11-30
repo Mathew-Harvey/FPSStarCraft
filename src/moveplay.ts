@@ -11,6 +11,7 @@ import type { Game } from './game';
 import { sfx } from './audio';
 import { land } from './gunplay';
 import { moveOf } from './sides/table';
+import { ownStep } from './feel';
 
 /** Every dial for moving on foot. */
 export const MOVE = {
@@ -97,13 +98,13 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
   const down = g.crouchK > .5;
   // the slide starts when crouch is pressed at a sprint on the ground
   if (crouchHit(P, me.kind) && sprint && !s.air && s.slideCd <= 0 && s.slideT <= 0) {
-    const l = Math.hypot(s.vx, s.vz); s.sdx = l > .5 ? s.vx / l : sn; s.sdz = l > .5 ? s.vz / l : cs; s.sv = walk * M.sprint * M.slideK; s.slideT = M.slideT; sfx.dash(.5);
+    const l = Math.hypot(s.vx, s.vz); s.sdx = l > .5 ? s.vx / l : sn; s.sdz = l > .5 ? s.vz / l : cs; s.sv = walk * M.sprint * M.slideK; s.slideT = M.slideT; sfx.dash(.5); ownStep(g, me, 4);   // the slide's scrape (src/feel.ts)
   }
   // jump, or climb over a low rock straight ahead when walking into it
   if (P.has('Space') && !s.air && !g.brace) {
     const c = K.has('KeyW') ? climbable(g, me, sn, cs) : null;
-    if (c) { s.climbT = 0; s.x0 = me.pos.x; s.z0 = me.pos.z; s.x1 = c.x1; s.z1 = c.z1; s.ch = c.h; s.slideT = 0; sfx.step(true, false); me.moving = true; return; }
-    s.vy = Math.sqrt(2 * M.grav * mv.jump); s.air = true; sfx.step(true, false);
+    if (c) { s.climbT = 0; s.x0 = me.pos.x; s.z0 = me.pos.z; s.x1 = c.x1; s.z1 = c.z1; s.ch = c.h; s.slideT = 0; ownStep(g, me, 5); me.moving = true; return; }
+    s.vy = Math.sqrt(2 * M.grav * mv.jump); s.air = true; ownStep(g, me, 5);   // pushing off, in the side's own step (src/feel.ts)
     if (s.slideT > 0) { s.slideT = 0; s.slideCd = M.slideCd; }   // jumping out of a slide keeps its speed but ends it
   }
   // the velocity the keys ask for
@@ -126,7 +127,7 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
     // on the way down: a Veyl body holding Space floats down slowly; a heavy Gloam body drops faster (the side's MOVE row)
     const gr = M.grav * (s.vy < 0 && (mv.fall > 1 || K.has('Space')) ? mv.fall : 1);
     g.footY += s.vy * dt - .5 * gr * dt * dt; s.vy -= gr * dt;
-    if (g.footY <= 0) { g.footY = 0; s.air = false; land(g, -s.vy); s.vy = 0; if (s.leap) { s.leap = false; s.vx *= .3; s.vz *= .3; } }
+    if (g.footY <= 0) { g.footY = 0; s.air = false; land(g, -s.vy); if (-s.vy > 2.5) ownStep(g, me, 3, Math.min(1.4, -s.vy / 7)); /* the landing's thud */ s.vy = 0; if (s.leap) { s.leap = false; s.vx *= .3; s.vz *= .3; } }
   }
   const sp = Math.hypot(s.vx, s.vz);
   if (sp > 1e-4) {

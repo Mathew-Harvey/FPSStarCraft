@@ -147,15 +147,15 @@ export function aiSoldier(g: Game, u: Unit, dt: number) {
     if (d > range) g.moveTo(u, t.pos.x, t.pos.z, dt, 1, heavy ? 1.15 : 1);
     else if (u.cd <= 0) {
       const mul = mulOf(g, u), a = V3(u.pos.x + Math.sin(u.yaw) * 1.1, 1.0, u.pos.z + Math.cos(u.yaw) * 1.1); u.swing = 1; u.flashT = .07;
-      if (big) { u.cd = .8 + R(0, .15); a.y = 2.3; const b = V3(t.pos.x + R(-.8, .8), isB ? ty : .3, t.pos.z + R(-.8, .8)); g.tracer(a, b, tracerMat, .16); sfx.blast(g.vol(u.pos) * .6); g.damage(t, (isB ? 16 : 12) * mul, u); g.burst(b, 12 * mul, 3.2, u, t); if (g.time > u.dashCd && !isB && d < 6) { u.dashCd = g.time + (up.servo ? 7 : 12); stomp(g, u); } }
-      else if (heavy) { u.cd = 1.05 + R(0, .2); let dm = 0; for (let i = 0; i < 5; i++) { const hit = isB || Math.random() < .7; if (hit) dm += isB ? 4 : 6; if (i % 2 === 0) g.tracer(a, V3(t.pos.x + R(-1, 1), ty + R(-.6, .6), t.pos.z + R(-1, 1))); } sfx.blast(g.vol(u.pos) * .5); g.damage(t, (dm + tagBonus(t, 'plated', 6)) * mul, u); hobble(g, u, t); }
-      else if (long) { u.cd = 1.7 + R(0, .3); const hit = isB || Math.random() < (d < 12 ? .4 : .85), b = V3(t.pos.x, ty + .3, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(0, 1.5), R(-1.5, 1.5))); g.tracer(a, b, tracerMat, .13); sfx.blast(g.vol(u.pos) * .5); if (hit) g.damage(t, (isB ? 18 : 52) * mul * (glass ? 1.15 : 1), u); }
-      else if (doc) { u.cd = .55 + R(0, .1); const hit = isB || Math.random() < .6, b = V3(t.pos.x, ty, t.pos.z); g.tracer(a, b); sfx.shot(g.vol(u.pos) * .35); if (hit) g.damage(t, 5 * mul, u); }
+      if (big) { u.cd = .8 + R(0, .15); a.y = 2.3; const b = V3(t.pos.x + R(-.8, .8), isB ? ty : .3, t.pos.z + R(-.8, .8)); g.tracer(a, b, tracerMat, .16); sfx.blast(g.vol(u.pos, 120) * .6); g.damage(t, (isB ? 16 : 12) * mul, u); g.burst(b, 12 * mul, 3.2, u, t); if (g.time > u.dashCd && !isB && d < 6) { u.dashCd = g.time + (up.servo ? 7 : 12); stomp(g, u); } }
+      else if (heavy) { u.cd = 1.05 + R(0, .2); let dm = 0; for (let i = 0; i < 5; i++) { const hit = isB || Math.random() < .7; if (hit) dm += isB ? 4 : 6; if (i % 2 === 0) g.tracer(a, V3(t.pos.x + R(-1, 1), ty + R(-.6, .6), t.pos.z + R(-1, 1))); } sfx.blast(g.vol(u.pos, 120) * .5); g.damage(t, (dm + tagBonus(t, 'plated', 6)) * mul, u); hobble(g, u, t); }
+      else if (long) { u.cd = 1.7 + R(0, .3); const hit = isB || Math.random() < (d < 12 ? .4 : .85), b = V3(t.pos.x, ty + .3, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(0, 1.5), R(-1.5, 1.5))); g.tracer(a, b, tracerMat, .13); sfx.blast(g.vol(u.pos, 120) * .5); if (hit) g.damage(t, (isB ? 18 : 52) * mul * (glass ? 1.15 : 1), u); }
+      else if (doc) { u.cd = .55 + R(0, .1); const hit = isB || Math.random() < .6, b = V3(t.pos.x, ty, t.pos.z); g.tracer(a, b); sfx.shot(g.vol(u.pos, 120) * .35); if (hit) g.damage(t, 5 * mul, u); }
       else if (!isB && d > 9 && d < 24 && g.time > u.dashCd && g.units.filter(o => o.alive && isEnemy(o.team, u.team) && Math.abs(o.pos.x - t.pos.x) < 4.5 && Math.abs(o.pos.z - t.pos.z) < 4.5).length >= 3) {
         // three or more bunched up: a Linesman lobs a grenade into the middle of them
         u.dashCd = g.time + (up.frag ? 9 : 15); u.cd = .7; const hs = Math.max(8, Math.min(19, d * 1.05)), v = V3((t.pos.x - u.pos.x) / d * hs, 4.5, (t.pos.z - u.pos.z) / d * hs); g.shoot(V3(u.pos.x, 1.5, u.pos.z).addScaledVector(v, .04), v, u.team, 60, true, u); if (g.vol(u.pos) > .3) sfx.throw();
       }
-      else { u.cd = .38 + R(0, .08); const hit = isB || Math.random() < .7, b = V3(t.pos.x, ty, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(-.5, 1.5), R(-1.5, 1.5))); g.tracer(a, b); sfx.shot(g.vol(u.pos) * .5); if (hit) g.damage(t, (isB ? 5 : 8) * mul, u); }
+      else { u.cd = .38 + R(0, .08); const hit = isB || Math.random() < .7, b = V3(t.pos.x, ty, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(-.5, 1.5), R(-1.5, 1.5))); g.tracer(a, b); sfx.shot(g.vol(u.pos, 120) * .5); if (hit) g.damage(t, (isB ? 5 : 8) * mul, u); }
       if (boosted(g, u, 'ot')) u.cd /= fireRate(g, u);
     }
     return;
@@ -191,12 +191,12 @@ defineBuildings({
   bunkhouse: { sideDoor: true },
   watchpost: { tick(g, b, dt) {
     b.cd -= dt; let tgt: Unit | null = null, bd = g.upOf(b.team).post ? 42 : 34; for (const o of g.units) { if (!o.alive || !isEnemy(o.team, b.team) || !sees(b.team, b.pos.y, o.pos.x, o.pos.z, o.pos.y) /* terrain (J): not up a cliff out of sight */) continue; const d = o.pos.distanceTo(b.pos); if (d < bd) { bd = d; tgt = o; } }
-    if (tgt) { const gun = b.obj.userData.gun; gun.rotation.y = Math.atan2(tgt.pos.x - b.pos.x, tgt.pos.z - b.pos.z) - b.obj.rotation.y; if (b.cd <= 0) { b.cd = g.upOf(b.team).post ? .3 : .45; const a = V3(b.pos.x, 6, b.pos.z), e = V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z); g.tracer(a, e, tracerMat, .1); sfx.turret(g.vol(b.pos) * .6); g.damage(tgt, 10 * g.gunMul(b.team), b); } }
+    if (tgt) { const gun = b.obj.userData.gun; gun.rotation.y = Math.atan2(tgt.pos.x - b.pos.x, tgt.pos.z - b.pos.z) - b.obj.rotation.y; if (b.cd <= 0) { b.cd = g.upOf(b.team).post ? .3 : .45; const a = V3(b.pos.x, 6, b.pos.z), e = V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z); g.tracer(a, e, tracerMat, .1); sfx.turret(g.vol(b.pos, 120) * .6); g.damage(tgt, 10 * g.gunMul(b.team), b); } }
   } },
   headframe: { tick(g, b, dt) {
     // The night watchman on the Headframe: a slow rivet gun, so two raiders cannot empty the pit while the squad is away.
     b.cd -= dt; if (b.cd <= 0) { b.cd = .8; let tgt: Unit | null = null, bd = 20; for (const o of g.units) { if (!o.alive || !isEnemy(o.team, b.team) || !sees(b.team, b.pos.y, o.pos.x, o.pos.z, o.pos.y) /* terrain (J): not up a cliff out of sight */) continue; const d = o.pos.distanceTo(b.pos); if (d < bd) { bd = d; tgt = o; } }
-      if (tgt) { g.tracer(V3(b.pos.x, b.h + .6, b.pos.z), V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z), tracerMat, .08); sfx.turret(g.vol(b.pos) * .4); g.damage(tgt, 9 * g.gunMul(b.team), b); } else b.cd = .3; }
+      if (tgt) { g.tracer(V3(b.pos.x, b.h + .6, b.pos.z), V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z), tracerMat, .08); sfx.turret(g.vol(b.pos, 120) * .4); g.damage(tgt, 9 * g.gunMul(b.team), b); } else b.cd = .3; }
   } },
 });
 

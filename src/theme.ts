@@ -93,7 +93,7 @@ export const THEMES: Record<string, Theme> = {
     ground: { pal: [[.24, .23, .24], [.3, .25, .23], [.13, .12, .14], [.44, .43, .43], [.04, .03, .03], [.38, .35, .34], [.2, .18, .18], [.86, .64, .22]], feats: ['line', 'dry', 'chan'],
       chan: { col: [.92, .36, .07], bank: [.1, .08, .08], w: 4.2, v: .22, glow: .55 } },
     cliff: { pal: [[.26, .24, .26], [.36, .3, .28], [.42, .38, .36], [.19, .17, .19], [.44, .4, .37], [.04, .03, .03]], feats: [], rock: [.62, .57, .57] },
-    light: { tri: { top: [1.15, .52, .36], mid: [.98, .64, .52], cloud: [.42, .32, .32], fog: [.62, .54, .55], fogS: [.76, .64, .58], sun: [.72, .8, .98], amb: [.78, .84, 1] }, one: { cover: 2.2, shaft: .7, pool: 1.5, glow: 1.3, motes: 1.4, stars: .2 },
+    light: { tri: { top: [1.15, .52, .36], mid: [.98, .64, .52], cloud: [.42, .32, .32], fog: [.62, .54, .55], fogS: [.76, .64, .58], sun: [.72, .8, .98], amb: [.78, .84, 1] }, one: { cover: 2.2, shaft: .7, pool: 1.5, glow: 1.3, motes: 1.1, stars: .2 },
       clock: { start: 19.1, fast: [], fix: true }, weather: { pool: [['haze', 1]], hold: ['haze', .55] } },
     air: { specks: 'ash', n: 2.6, col: [.44, .41, .41], size: 1.1, sat: .95 }, bed: 'slag',
     mark: m => m.keep && m.keep.length ? [m.keep[0][0], m.keep[0][1]] : m.mid || null,

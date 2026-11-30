@@ -11,9 +11,13 @@ import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
 import { cone, conePx } from './gunplay';
-import { viewKind } from './loot/play';
+import { KINDS, shownKey } from './sides/table';
+import { sideLine } from './sides/drive';
+import { sideCross } from './sides/show';
+import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
+import { deathCard, deathLine, feelHud } from './feel';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -21,6 +25,17 @@ interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number
 /** Hit feedback dials: how long rapid hits on one body keep adding to one number, how near (m) two hits must land to count as one body,
  *  how long weak-point hits keep climbing the bell and how many steps it climbs, and how long the kill mark holds. */
 export const HITS = { merge: .6, near: 1.6, chain: 3, steps: 6, killHold: .35 };
+// ---- slim HUD (stage 7): settings and dials
+/** HUD settings from Options (src/main.ts): the HUD's size (1 is the size it was laid out at), the margin kept clear inside each screen edge
+ *  (a share of the screen height, 0 to .08), when the key hints show ('always', 'first' = the first minutes of the first matches and when a
+ *  new key becomes useful, 'never'), how many matches this player has played past `SLIM.counts` seconds, and what to call when that grows. */
+export const HUDSET = { scale: 1, safe: 0, hints: 'first' as 'always' | 'first' | 'never', matches: 0, onCount: null as null | (() => void) };
+/** Slim first person HUD dials, in seconds of match time: how long the banner and objectives stay open after they change (and at the start),
+ *  how long the body's name shows after a swap, the minutes and number of matches the key hints show for, how long they come back when a new
+ *  key becomes useful, how long a match must run to count, and how long the screen-edge note shows when the cursor is freed and when it turns
+ *  the view (and how many times a match). */
+export const SLIM = { open: 6, name: 3, hintMins: 3, hintMatches: 3, newHint: 8, counts: 120, edge: 5, edgeAgain: 2.5, edgeTimes: 3 };
+// ---- end slim HUD
 
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -54,8 +69,8 @@ export class Hud {
   /** The smallest screen, in HUD pixels, the HUD is laid out for. Touch screens use a smaller one so the text is big enough to read. */
   fit: [number, number] = [1280, 900];
   setSize(w: number, h: number, x = 0, y = 0) {
-    this.scale = Math.min(h / this.fit[1], w / this.fit[0]); this.W = w / this.scale; this.H = h / this.scale;
-    const s = this.root.style; s.width = this.W + 'px'; s.height = this.H + 'px'; s.transform = `scale(${this.scale})`; s.left = x + 'px'; s.top = y + 'px';
+    this.scale = Math.min(h / this.fit[1], w / this.fit[0]) * HUDSET.scale; this.W = w / this.scale; this.H = h / this.scale;   // slim HUD (stage 7): times the Options HUD size
+    const s = this.root.style; s.setProperty('--sa', (HUDSET.safe * this.H).toFixed(1) + 'px'); s.width = this.W + 'px'; s.height = this.H + 'px'; s.transform = `scale(${this.scale})`; s.left = x + 'px'; s.top = y + 'px';
   }
   show(on: boolean) { this.root.hidden = !on; }
   /** Changes the names of the keys printed in prompts, and redraws every prompt with them. */
@@ -163,7 +178,7 @@ export class Hud {
     const me = g.me; if (!me) return;
     const C = g.cmd, cv = C.on, tab = g.tab, lost = g.staticT > 0 && !cv, ref = cv ? C.focus : me.pos;
     if (this.cache.get('cv') !== (cv ? '1' : '0')) { this.cache.set('cv', cv ? '1' : '0'); this.root.classList.toggle('cmdv', cv); } this.command(g, cv);
-    this.vis('hudMain', !tab && !lost); this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);
+    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost); this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b)
     // top row
     const side = g.myTeam, F = FACTION[side], cash = g.cash(side); this.set('ore', String(Math.floor(cash)));
     // Supply is out of 200 at most, however many supply buildings stand. Flux is the second resource; it reads 0 until the side has any.
@@ -172,7 +187,7 @@ export class Hud {
     // The driven body's abilities: key, name, and what stops it now (energy or the wait).
     { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0);
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
-        return `<div class="${why ? 'off' : ''}"><span class="k">${keyName(a.hotkey)}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
+        return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
     try { this.endCard(g); } catch (e) { console.warn('end card', e); }
     const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); { const ot = g.overtime(); this.set('clock', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` + (ot > 0 ? `<small>Overtime · buildings take +${Math.round(ot * 100)}%</small>` : ''), true); this.cls('clock', 'clock d out' + (ot > 0 ? ' ot' : '')); }
@@ -192,6 +207,7 @@ export class Hud {
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);
     if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${gt ? 'Chew' : vt ? 'Hum' : 'Drill'}${g.tool === 1 ? (gt ? ' · RMB snap' : vt ? ' · RMB sharp note' : ' · RMB kick') : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
+    else if (KINDS[me.kind] && !(heldItem(g)?.kind === 'gun')) { const L = sideLine(g); this.set('ammoN', L.n, true); this.cls('ammoN', 'n d out'); this.set('ammoL', L.l, true); }
     else if (gt) { this.set('ammoN', g.chargeT > 0 ? '<small>Charging</small>' : g.vWind > 0 ? '<small>...</small>' : g.fireCd > 0 && me.kind !== 'blister' ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'snapper' ? 'Bite · <span class="k">RMB</span> Pounce ' : me.kind === 'quillback' ? 'Quill · <span class="k">RMB</span> Quill fan ' : me.kind === 'mulcher' ? 'Tusk sweep · <span class="k">RMB</span> Charge ' : 'Click to burst. You will need a new body after') + (me.kind === 'blister' ? '' : g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else if (vt) { this.set('ammoN', g.vWind > 0 ? '<small>Winding</small>' : g.fireCd > 0 ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'cantor' ? `Chorus Blades${g.combo ? ' · <b style="color:var(--yel)">Crescendo ' + g.combo + '</b>' : ''} · <span class="k">RMB</span> Whirl ` : me.kind === 'lancer' ? 'Long Note · <span class="k">RMB</span> Held Note ' : 'Ground slam · <span class="k">RMB</span> Low Note ') + (g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
     else { const w = g.weapon()!; this.set('ammoN', g.reloadT > 0 ? '<small>Reloading</small>' : `${g.ammo}<small> / ${w.mag}</small>`, true); this.cls('ammoN', 'n d out' + (g.ammo <= w.mag / 4 && g.reloadT <= 0 ? ' low' : '')); this.set('ammoL', foundLabel(g) || (me.kind === 'longshot' ? `Long Rifle · <span class="k">RMB</span> Scope` : me.kind === 'patch' ? `Rivet Pistol · shoot friends to mend · <span class="k">C</span> Patch-up ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'gantry' ? `Autocannon · <span class="k">RMB</span> Salvo ${g.salvoCd > 0 ? Math.ceil(g.salvoCd) + 's' : 'ready'} · <span class="k">C</span> Stomp ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'breacher' ? `Scattergun · <span class="k">RMB</span> Shield${g.brace ? ' up · click to bash' : ''}${g.payback > .3 ? ' · <b style="color:var(--yel)">Payback ' + Math.round(g.payback * 80) + '%</b>' : ''}` : `Rifle · <span class="k">C</span> Grenade ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}`), true); }
@@ -199,8 +215,11 @@ export class Hud {
     // (src/gunplay.ts). Aimed through iron sights the sight is the mark: the lines only show once the spread opens wider than the sight's ring.
     { const c = cone(g), fov = (cam as THREE.PerspectiveCamera).fov || 68, want = c >= 0 ? conePx(c, fov, this.H) : 5.4 * (1 + g.bloom * .9 + (me.moving ? .12 : 0));
       this.crossG += (want - this.crossG) * .6; const px = this.crossG.toFixed(1), vk = viewKind(g), iron = (vk === 'linesman' || vk === 'patch') && g.ads > .6;
-      this.cls('cross', 'cross' + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : vk === 'longshot' && g.ads > .6 ? ' scope' : ''));
-      if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); } }
+      const sideOn = !!KINDS[me.kind] && !(heldItem(g)?.kind === 'gun') && !g.cmd.on;
+      this.cls('cross', 'cross' + (sideOn ? ' off' : '') + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : vk === 'longshot' && g.ads > .6 ? ' scope' : ''));
+      if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); }
+      // A driven Veyl or Gloam fighter has its own crosshair (src/sides/show.ts): its charge, heat or gland, chain and lock, drawn over the middle.
+      const sv = sideOn ? sideCross(g, fov, this.H) : ''; this.vis('scross', !!sv); if (sv && this.cache.get('scross') !== sv) { this.cache.set('scross', sv); this.$('scross').innerHTML = `<svg viewBox="-80 -80 160 160" width="160" height="160">${sv}</svg>`; } }
     const building = rig && g.tool === 2, blist = FACTION[me.team].builds; this.vis('build', building);
     if (building) this.set('buildRows', blist.map((k, i) => { const lock = !g.unlocked(k, me.team), miss = g.missing(k, me.team); return `<div class="${i === g.buildSel ? 'on' : ''}${lock ? ' lock' : cash < BLD[k].cost ? ' no' : ''}"><span>${BLD[k].name}<small>${lock ? (miss.length ? 'Needs ' + miss.map(n => BLD[n].name).join(' and ') : 'Not on this job') : BLD[k].blurb}</small></span><span>${lock ? 'locked' : BLD[k].cost + ' ore'}</span></div>`; }).join(''), true);
     this.vis('prompt', !!g.prompt && !building); if (g.prompt) this.set('prompt', g.prompt, true);
@@ -210,13 +229,14 @@ export class Hud {
     if (co) { this.set('callKeys', co.keys.map(k => `<span><b>${k[0]}</b>${k[1]}</span>`).join(''), true); this.set('callWho', co.who); this.set('callText', co.text, true); this.img('callImg', F.lead); this.$('callTm').style.width = Math.max(0, co.t / co.dur * 100) + '%'; }
     const cnt = S.plan?.phase === 'count'; this.vis('count', !!cnt); if (cnt) { this.set('countN', (fac(side) === 2 ? 'SWARM IN ' : fac(side) ? 'SING IN ' : 'GO IN ') + Math.ceil(S.plan!.t)); this.set('countL', S.plan!.label); }
     const raid = !side && !g.eco && D.raidIn < 15 && g.stones().length > 0 && !co && !cnt; this.vis('raid', raid); if (raid) this.set('raid', `Raid in ${Math.max(0, Math.ceil(D.raidIn))} · ${D.raidDir === 'north' ? capW(MAP.flankName) : capW(MAP.road)}`);
-    const objs = D.objectives(), teach = g.story ? true : !(objs[0].done && objs[1].done && objs[2].done) && g.time < 600; this.vis('objs', teach && !building && !C.map); if (teach) this.set('objs', `<h6>${g.story ? g.story.tag + ' · ' + g.story.name : fac(side) ? 'First verse' : 'First shift'}</h6>` + objs.map(o => `<div class="${o.done ? 'dn' : ''}">${o.text}</div>`).join(''), true);
+    const objs = D.objectives(), teach = g.story ? true : !(objs[0].done && objs[1].done && objs[2].done) && g.time < 600; this.vis('objs', teach && !building && !C.map); if (teach) this.set('objs', `<h6>${g.story ? g.story.tag + ' · ' + g.story.name : fac(side) ? 'First verse' : 'First shift'}</h6>` + objs.map((o, i) => `<div class="${o.done ? 'dn' : i === objs.findIndex(x => !x.done) ? 'nx' : ''}">${o.text}</div>`).join(''), true);
     let boss: Unit | null = null; for (const u of g.units) if (u.alive && (u.kind === 'warden' || u.kind === 'gantry') && u.team !== side && u.pos.distanceTo(me.pos) < 70) { boss = u; break; }
     this.vis('boss', !!boss && !co && !cnt && !raid); if (boss) { this.$('bossHp').style.width = (boss.hp / boss.maxHp * 100).toFixed(1) + '%'; this.$('bossSh').style.width = (boss.shield / boss.maxShield * 100).toFixed(1) + '%'; }
     // jump cards
     if (tab) this.set('cards', g.tabList.length ? g.tabList.map((e, i) => `<div class="card${i === g.tabSel ? ' on' : ''}${e.alert ? ' alert' : ''}"><div class="frame"><img src="${this.portraits[e.unit.kind] || ''}" alt=""></div><div class="n d">${e.label}</div><div class="t">${e.task}</div><div class="bar"><i style="width:${(e.hp * 100).toFixed(0)}%;background:${e.hp < .35 ? 'var(--red)' : 'var(--grn)'}"></i></div><span class="k">${i + 1}</span></div>`).join('') : '<div class="none">Nobody else to jump into yet. Train someone first.</div>', true);
     // effects
     this.dirA = Math.max(0, this.dirA - dt * 1.1); this.$('hurtDir').style.opacity = this.dirA.toFixed(2); this.hurtA = Math.max(0, this.hurtA - dt * 1.2); this.$('hurt').style.opacity = (this.hurtA + (me.hp / me.maxHp < .3 ? .25 + Math.sin(now * 6) * .1 : 0)).toFixed(2);
+    this.feel(g, cv);   // stage 8b: low health edge, break flash and mark, death card
     if (this.hitT > 0) { this.hitT -= dt; this.$('hitm').style.opacity = this.hitT > 0 ? '1' : '0'; }
 
     // world-anchored bars
@@ -271,9 +291,58 @@ export class Hud {
       const far = Math.max(.3, Math.min(1, 15 / Math.max(1, cam.position.distanceTo(q)))); f.bump = Math.max(0, f.bump - dt * 6);
       const pop = (k < .15 ? .6 + k / .15 * .6 : 1.2 - Math.min(1, (k - .15) * 2) * .2) * far * (1 + f.bump * .25 + Math.min(.4, (f.n - 1) * .06)); f.el.style.opacity = k > .7 ? ((1 - k) / .3).toFixed(2) : '1'; f.el.style.transform = `translate(${V.x.toFixed(1)}px,${V.y.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)}) rotate(-6deg)`;
     }
+    this.slim(g, cv);   // slim HUD (stage 7)
     // minimap
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
   }
+
+  // ---- stage 8b: the low health edge, a guard breaking, and the death card (src/feel.ts works them out; src/style.css "stage 8b")
+  private dcEl: HTMLElement | null = null;
+  private feel(g: Game, cv: boolean) {
+    const F = feelHud(g), h = this.$('hurt'), r = (n: number) => n.toFixed(2);
+    // In first person the red of a hit and the dark of low health are two layers on the screen edge (CSS variables on the hurt layer).
+    h.style.setProperty('--hurt', r(this.hurtA)); h.style.setProperty('--low', r(cv ? 0 : F.low));
+    const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
+    // the shooter's mark round the crosshair for CUE.mark seconds when its hit broke a guard (src/feel.ts)
+    this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
+    // the death card, lower centre-left: who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
+    const c = cv ? null : deathCard(g); let e = this.dcEl;
+    if (c && !e) { e = this.dcEl = document.createElement('div'); e.id = 'deathcard'; this.root.appendChild(e); }
+    if (e) { const key = c ? c.at + '|' + c.lines.join('|') : ''; if (this.cache.get('dc') !== key) { this.cache.set('dc', key); e.className = 'deathcard' + (c ? ' s' + Math.max(0, c.side) : ''); e.innerHTML = ''; if (c) { const [a, ...rest] = c.lines; const b = document.createElement('b'); b.textContent = a; e.appendChild(b); for (const l of rest) { const d = document.createElement('div'); d.textContent = l; e.appendChild(d); } } } e.hidden = !c; }
+  }
+  /** The death card's text as shown (for the tests): empty when none. */
+  deathText() { return this.dcEl && !this.dcEl.hidden ? this.dcEl.innerText || this.dcEl.textContent || '' : ''; }
+
+  // ---- slim HUD (stage 7): what the first person HUD shows, and when. Sizes and places are in src/style.css under "slim HUD".
+  /** Set by src/main.ts each frame: 0 while the mouse is captured, 1 while the cursor is free (holding it at a screen edge turns the view), 2 while it is turning the view. */
+  edge = 0;
+  private sl = { g: null as Game | null, t: 0, open: 0, name: 0, me: -1, key: '', hint: 0, seen: new Set<string>(), seeded: false, m0: 0, counted: false, edge: 0, edgeT: -1, edgeN: 0 };
+  private flag(name: string, on: boolean) { const k = 'f:' + name, v = on ? '1' : '0'; if (this.cache.get(k) === v) return; this.cache.set(k, v); this.root.classList.toggle(name, on); }
+  /** Whether the key hints row is showing (src/main.ts and the tests read it). */
+  hintsShown = false;
+  private slim(g: Game, cv: boolean) {
+    const S = this.sl, t = g.time, me = g.me!;
+    // a new match (or one started again): everything opens once, the name shows, the hints start over
+    if (S.g !== g || t < S.t - 1) { S.g = g; S.open = t + SLIM.open; S.name = t + SLIM.name; S.me = me.id; S.key = ''; S.hint = 0; S.seen.clear(); S.seeded = false; S.m0 = HUDSET.matches; S.counted = false; S.edge = 0; S.edgeT = -1; S.edgeN = 0; }
+    S.t = t;
+    if (!S.counted && t > SLIM.counts && !this.root.classList.contains('p2')) { S.counted = true; HUDSET.matches++; HUDSET.onCount?.(); }
+    if (me.id !== S.me) { S.me = me.id; S.name = t + SLIM.name; }
+    // The banner and the objectives open for a few seconds when what they say changes, and while the Show HUD key is held.
+    const D = g.dir, pb = D.side(g.myTeam).playbook, key = pb.name + pb.idx + '|' + D.objectives().map(o => o.text + (o.done ? '+' : '')).join('|');
+    if (key !== S.key) { if (S.key) S.open = Math.max(S.open, t + SLIM.open); S.key = key; }
+    const hold = !cv && g.keys.has('KeyU'), open = hold || t < S.open;
+    // Key hints: always, never, or in the first minutes of the first matches and for a while after a key that was not in the row joins it.
+    const keys = (this.cache.get('hint') || '').match(/class="k">[^<]+/g) || []; let fresh = false;
+    for (const k of keys) if (!S.seen.has(k)) { S.seen.add(k); fresh = true; }
+    if (fresh && S.seeded) S.hint = t + SLIM.newHint; if (keys.length) S.seeded = true;
+    const mode = HUDSET.hints, hints = hold || mode === 'always' || (mode === 'first' && ((S.m0 < SLIM.hintMatches && t < SLIM.hintMins * 60) || t < S.hint));
+    this.hintsShown = hints && !cv;
+    // The screen-edge note: when the cursor is first freed, and again briefly when the edge starts turning the view (a few times a match).
+    if (this.edge && !S.edge) S.edgeT = t + SLIM.edge; if (this.edge === 2 && S.edge !== 2 && S.edgeN < SLIM.edgeTimes && t > S.edgeT) { S.edgeN++; S.edgeT = t + SLIM.edgeAgain; } S.edge = this.edge;
+    this.vis('edgeNote', !!this.edge && t < S.edgeT);
+    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
+  }
+  // ---- end slim HUD
 
   private crew(g: Game) {
     const el = this.$('crew'); if (!g.net) { if (!el.hidden) el.hidden = true; return; }
@@ -441,6 +510,11 @@ export class Hud {
     if (C.on) { c.strokeStyle = '#7ef0ff'; c.lineWidth = big ? .7 : 1; for (const u of C.sel) { c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), IC[u.kind] ? uSize(u.kind) * .42 : 4, 0, 7); c.stroke(); } }
     if (C.on && !C.map) { const p = new THREE.Vector3(), pts: number[][] = []; for (const [sx, sy] of [[0, 0], [this.W, 0], [this.W, this.H], [0, this.H]]) if (C.ground(sx, sy, p)) pts.push([X(p.x), Z(p.z)]); if (pts.length === 4) { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); pts.forEach((pt, i) => i ? c.lineTo(pt[0], pt[1]) : c.moveTo(pt[0], pt[1])); c.closePath(); c.stroke(); } }
     if (me && me.alive && !(C.on && g.net && me.pilot !== g.net.id)) { c.save(); c.translate(X(me.pos.x), Z(me.pos.z)); c.rotate(-g.yaw); c.fillStyle = '#fff'; c.strokeStyle = '#0e0d14'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, 8); c.lineTo(5, -5); c.lineTo(0, -2); c.lineTo(-5, -5); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+    // stage 8b: for a few seconds after a death, a line from where the body fell to its killer (only the way the hit came from if the
+    // killer could not be seen there), and a cross where it fell
+    { const dl = deathLine(g); if (dl) { const x = X(dl.x), z = Z(dl.z), len = Math.hypot(dl.kx - dl.x, dl.kz - dl.z), f = dl.line || len < 1 ? 1 : Math.min(1, 14 / len), kx = X(dl.x + (dl.kx - dl.x) * f), kz = Z(dl.z + (dl.kz - dl.z) * f), s = big ? 2.4 : 3.4;
+      c.save(); c.lineCap = 'round'; c.strokeStyle = '#0e0d14'; c.lineWidth = big ? 2.6 : 4; c.beginPath(); c.moveTo(x, z); c.lineTo(kx, kz); c.stroke(); c.strokeStyle = '#ff4b3a'; c.lineWidth = big ? 1.2 : 2; c.setLineDash(dl.line ? [] : [3, 3]); c.beginPath(); c.moveTo(x, z); c.lineTo(kx, kz); c.stroke(); c.setLineDash([]);
+      c.lineWidth = big ? 1.2 : 2; c.beginPath(); c.moveTo(x - s, z - s); c.lineTo(x + s, z + s); c.moveTo(x + s, z - s); c.lineTo(x - s, z + s); c.stroke(); if (dl.line) { c.beginPath(); c.arc(kx, kz, s * 1.2, 0, 7); c.stroke(); } c.restore(); } }
     if (!big) return;
     sheetFurniture(c, S, 180, k, MAP.name, sheetSub);
     // the full map names what is on it

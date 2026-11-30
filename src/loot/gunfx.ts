@@ -271,7 +271,7 @@ export const DRIVEN_TABLES = { proj: DRIVEN, impact: DRIVEN_IMPACT };
 
 // ---------------------------------------------------------------- the tricks
 /** Each trick's own look where it happens. Arc, Pierce and Skip draw their line through IRON_TRACE (their tracer width); these add the rest. */
-export const TRICK_FX: Record<TrickId, (g: Game, at: THREE.Vector3, to: THREE.Vector3 | null) => void> = {
+export const TRICK_FX: Partial<Record<TrickId, (g: Game, at: THREE.Vector3, to: THREE.Vector3 | null) => void>> = {
   arc: (g, at) => g.fx.spray(at, UP, 6, 2, 6, .9, .014),
   pierce: (g, at, to) => { if (to) g.fx.spray(at, dirOf(at, to), 5, 5, 8, .15, .014); },
   skip: (g, at) => g.fx.star(at, .1, 5, .06),
@@ -285,7 +285,7 @@ export const TRICK_FX: Record<TrickId, (g: Game, at: THREE.Vector3, to: THREE.Ve
 };
 /** A trick went off: its look (show only). For Burn, the body smoulders for the burn's three seconds. */
 export function trickFx(g: Game, id: TrickId, at: THREE.Vector3, to: THREE.Vector3 | null = null, u?: { pos: THREE.Vector3; alive: boolean }, y = 1) {
-  if (!live(g)) return; TRICK_FX[id](g, at, to); if (id === 'burn' && u) { const S = stOf(g), was = S.burns.find(b => b.u === u); if (was) was.t = 3; else S.burns.push({ u, t: 3, y }); }
+  if (!live(g)) return; TRICK_FX[id]?.(g, at, to); if (id === 'burn' && u) { const S = stOf(g), was = S.burns.find(b => b.u === u); if (was) was.t = 3; else S.burns.push({ u, t: 3, y }); }
 }
 
 // the rules (src/loot/play.ts) tell the screen when a trick goes off, and ask which line to send for it

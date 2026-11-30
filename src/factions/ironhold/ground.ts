@@ -112,7 +112,7 @@ function spout(g: Game, u: Unit, yaw = u.yaw, pitch = 0) {
     g.damage(o, (TUNE.flame.dmg + (hot && hasTag(o, 'soft') ? TUNE.flame.hotDmg : 0)) * mul * (isUnit(o) ? 1 : .6), u); n++;
   }
   for (let i = 1; i <= 4; i++) { const k = i / 4 * r; g.puff(TMP.set(u.pos.x + sx * k, .9 + pitch * k, u.pos.z + sz * k), 1, .35 + k * .08, i < 3 ? M.fire : M.fireD, 1.4, .6, .5); }
-  if (g.vol(u.pos) > .15) sfx.blast(g.vol(u.pos) * .3);
+  if (g.vol(u.pos, 120) > .15) sfx.blast(g.vol(u.pos, 120) * .3);
   return n;
 }
 defineAbilities('dustbike', [{

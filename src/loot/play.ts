@@ -14,8 +14,9 @@ import { hasTag } from '../core/combat';
 import { costOf } from '../core/econ';
 import { unitRule, type Weapon } from '../core/registry';
 import { DRIVE_WEAK } from '../weak';
+import { KINDS, STYLE } from '../sides/table';
 import { makeItem, rollDrop, canHold, holdable, isValidCode, codeParts, GRADES, DROP_WORD, FAMILY_NAME, STOCK, BURST_GAP, type Item, type GunItem, type Family, type TrickId } from './items';
-import { addItem, scrap as scrapItem, takeOff, gunId, emptyRack, RACK, type Rack, type RackItem, type Result } from './rack';
+import { addItem, scrap as scrapItem, takeOff, gunId, emptyRack, RACK, sideOfCode, type Rack, type RackItem, type Result } from './rack';
 import type { RackSave } from './save';
 
 // ---------------------------------------------------------------- dials
@@ -129,13 +130,13 @@ const teamOfPid = (g: Game, pid: number) => g.teams[pid] ?? g.myTeam;
 /** Guns a player brings into this match: they go into found slots 2 and 3 when the player's side first has a barracks standing (lootTick).
  *  Only called when a person plays and the match's rule is 'bring', so a match nobody plays in never makes loot state here. */
 export function lootBring(g: Game, pid: number, list: Brought[]) {
-  if (g.lootRule !== 'bring') return; const ok = list.filter(b => b && isValidCode(b.code) && typeof b.id === 'string' && b.id).slice(0, LOOT.bring); if (!ok.length) return;
+  if (g.lootRule !== 'bring') return; const ok = list.filter(b => b && isValidCode(b.code) && typeof b.id === 'string' && b.id).slice(0, LOOT.bring * RACK.sides);   // every side's marks: issue() hands over the side played if (!ok.length) return;
   lootOf(g).bring[pid] = ok.map(b => ({ id: b.id, code: b.code >>> 0 }));
 }
 /** A barracks of this side (one of LOOT.barracks) that is finished and standing. */
 const barracksUp = (g: Game, team: number) => g.buildings.find(b => b.alive && b.built && b.team === team && LOOT.barracks.includes(b.kind)) || null;
 function issue(g: Game, L: LootState, pid: number, b: Building) {
-  const list = L.bring[pid]; delete L.bring[pid]; const c = carryOf(L, pid); let n = 0;
+  const list = L.bring[pid].filter(x => sideOfCode(x.code) === fac(b.team)).slice(0, LOOT.bring); delete L.bring[pid]; const c = carryOf(L, pid); let n = 0;
   for (const x of list) { if (c.used.includes(x.id) || c.brought.includes(x.id)) continue; const s: number = !c.slots[0] ? 0 : !c.slots[1] ? 1 : -1; if (s !== 0 && s !== 1) break;
     c.slots[s] = x.code; c.brought[s] = x.id; const it = itemOf(x.code); c.ammo[s + 1] = it.kind === 'gun' ? it.mag : 0; n++; }
   if (!n) return; L.ver++; if (pid === myPid(g)) L.got = Math.max(L.got, n);
@@ -172,7 +173,7 @@ export function heldGun(g: Game): Weapon | null {
 /** The body kind whose aim, sights and recoil the drawn gun uses: a found gun borrows its family's stock body, else the body's own kind. */
 export function viewKind(g: Game): string { const me = g.me; if (!me) return ''; const it = heldItem(g); return it && it.kind === 'gun' ? FAMILY_KIND[it.family] : me.kind; }
 /** Degrees of view the drawn found gun takes off when aimed, or -1 for the body's own. */
-export function heldZoom(g: Game): number { const it = heldItem(g); return it && it.kind === 'gun' ? it.zoom : -1; }
+export function heldZoom(g: Game): number { const it = heldItem(g); if (it && it.kind === 'gun') return it.zoom; const r = g.me && KINDS[g.me.kind]; return r ? STYLE[r.style].zoom : -1; }
 
 // ---------------------------------------------------------------- drops
 
@@ -325,11 +326,12 @@ export function wheelGuns(g: Game) { const L = g.loot, me = g.me; if (!L || !me 
 
 // ---------------------------------------------------------------- what a hit does
 
-/** A hit by the player's own body, before it lands: a Tuning's or Graft's damage and weak point, then Plate Cut and Shield Cut. Runs where the
- *  hit starts (offline, or the player's own browser online), never on the server, and never on a trick's own damage. */
+/** A hit by the player's own body, before it lands: a found gun's Plate Cut and Shield Cut. A Tuning or Graft is a weapon of its own
+ *  (src/sides/drive.ts deals its hits and plays its tricks), so it is left alone here. Runs where the hit starts (offline, or the player's own
+ *  browser online), never on the server, and never on a trick's own damage. */
 export function lootShape(g: Game, t: Unit | Building, amt: number, crit: boolean): number {
   const L = g.loot; if (!L || L.inTrick) return amt; const it = heldItem(g); if (!it) return amt;
-  if (it.kind !== 'gun') { amt *= it.dmgMul; if (crit) amt *= it.crit / DRIVE_WEAK; }
+  if (it.kind !== 'gun') return amt; void crit;
   for (const tr of it.tricks) {
     if (tr.id === 'platecut' && (hasTag(t, 'plated') || ((isUnit(t) ? (UNIT[t.kind] as any).armour : (BLD[t.kind] as any).armour) || 0) > 0)) amt *= 1 + tr.strength;
     if (tr.id === 'shieldcut' && isUnit(t) && t.shield > 0 && fac(t.team) === 1) { const sh = Math.min(t.shield, amt * tr.strength); amt = sh + Math.max(0, amt - sh / tr.strength); }
@@ -374,18 +376,19 @@ export function lootMiss(g: Game, end: { x: number; y: number; z: number }, d: {
   g.tracer(o, e2, undefined, trickW(it!, 'skip', .04)); LOOT_SHOW.trick?.(g, 'skip', o, e2);
   if (h?.unit && isEnemy(me.team, h.unit.team)) { L.inTrick = true; try { g.damage(h.unit, dmg * tr.strength, me, false); } finally { L.inTrick = false; } }
 }
-/** After the server lets a claim stand: Leech heals the body that made it, by the gun the claim names. */
+/** After the server lets a claim stand: Leech heals the body that made it, by the gun the claim names, and a Tuning's Choir Mend gives its
+ *  shield back. Offline the driven attack does the mending itself (src/sides/drive.ts). */
 export function lootLeech(g: Game, u: Unit, amt: number, code: number) {
-  if (!code || !g.loot) return; const c = g.loot.carry[u.pilot]; if (!c || !c.slots.includes(code)) return; const tr = itemOf(code).tricks.find(t => t.id === 'leech');
+  if (!code || !g.loot) return; const c = g.loot.carry[u.pilot]; if (!c || !c.slots.includes(code)) return; const it = itemOf(code), tr = it.tricks.find(t => t.id === 'leech'), md = it.tricks.find(t => t.id === 'mend');
   if (tr && u.alive) u.hp = Math.min(u.maxHp, u.hp + amt * tr.strength);
+  if (md && u.alive) u.shield = Math.min(u.maxShield, u.shield + amt * md.strength);
 }
 
-/** A Tuning or Graft's speed: the body's own attack waited `before` seconds before this frame's swing or shot; the wait it set is cut by rateMul. */
+/** A Tuning or Graft on a body with no attack of its own in src/sides/table.ts (none are left: every holder has a row there): its speed
+ *  cuts the wait the body's own attack set this frame. */
 export function lootRate(g: Game, before: number) {
-  const it = heldItem(g); if (!it || it.kind === 'gun' || g.fireCd <= before) return; g.fireCd = before + (g.fireCd - before) / it.rateMul;
+  const it = heldItem(g); if (!it || it.kind === 'gun' || g.fireCd <= before) return; g.fireCd = before + (g.fireCd - before) / it.rate;
 }
-/** A Tuning or Graft's reach on the body's own attack. */
-export const reachMul = (g: Game) => { const it = heldItem(g); return it && it.kind !== 'gun' ? it.reachMul : 1; };
 
 // ---------------------------------------------------------------- the wire
 
@@ -440,6 +443,8 @@ export function claimGun(g: Game, unit: Unit, code: number): boolean {
 
 // ---------------------------------------------------------------- the rack
 
+/** The part of the rack this player's side uses in a match (Ironhold guns, Veyl Tunings or Gloam Grafts): the rack panel shows only these. */
+export const sideRack = (g: Game, items: RackItem[]) => { const sd = fac(g.me ? g.me.team : g.myTeam); return items.filter(i => sideOfCode(i.code) === sd); };
 /** A rack kept by the match server, seen from a browser in an online match: the list is the server's copy (src/net.ts keeps it); putting,
  *  taking and scrapping are asked of the server by the rack panel (src/loot/input.ts), so these only answer. */
 export function serverRack(items: () => RackItem[]): LootRack {

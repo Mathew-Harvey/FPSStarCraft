@@ -9,12 +9,10 @@ import type { VmPose } from '../core/registry';
 import { h as groundH } from '../terrain';
 import { offDice, toonMaterial, heldMaterial, M, L_VM } from '../gfx';
 import { sfx } from '../audio';
-import { UNIT, isWorker } from '../data';
-import { GRADES, STOCK, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
-import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, type Drop, type LootState } from './play';
+import { UNIT, isWorker, fac } from '../data';
+import { GRADES, STOCK, FAMILY_SIDE, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
+import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, sideRack, type Drop, type LootState } from './play';
 import { PANEL, rackKeyText, refuseWords } from './input';
-import { ARMS } from '../net-arms';
-import { DRIVE_WEAK } from '../weak';
 // ---- Ironhold gun art (stage 6): every found gun drawn from its own code, in the hands, on the ground, on the card and the Rack
 import { figure } from '../meshes';
 import { gunIcon, gunRecipe, IRON_FAMS, type IronFam } from './gunkit';
@@ -22,11 +20,14 @@ import { heldGun } from './gunmesh';
 import { gunView } from './gunview';
 import { gunFxTick } from './gunfx';
 const isIron = (f: string) => IRON_FAMS.includes(f as IronFam);
+import { KINDS, STYLE } from '../sides/table';
 
 /** Every look of the drops, in one place. */
 export const LOOT_LOOK = {
   /** How big the gun on the ground is against its view model, how high it floats, how far it bobs (m) and how fast it bobs and turns. */
   scale: 1.15, ironScale: 1, height: .55, bob: .08, bobHz: .35, spin: 1.1,
+  /** A Tuning or Graft: drawn this much larger than its model, floating higher, bobbing further and turning slower than a gun. */
+  sideScale: 3.4, sideHeight: 1.4, sideBob: .14, sideSpin: .6,
   /** The beam: how tall, how wide at the foot and at the top (m), and how bright, by grade (Issue to One-off). */
   beamH: [2.2, 2.8, 3.4, 4.4, 5.6], beamR: [.11, .26], beamA: [.5, .6, .7, .85, 1],
   /** The ring on the ground: radius (m) and how bright; the soft disc inside it. */
@@ -55,7 +56,7 @@ LOOT_SHOW.landed = (g: Game, d: Drop) => { if (!live(g)) return; const v = g.vol
 
 // ---------------------------------------------------------------- the meshes
 /** A small toy of each family, from plain shapes in the game's own materials. */
-function familyModel(f: Family): THREE.Group {
+export function familyModel(f: Family): THREE.Group {
   const g = new THREE.Group(), box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
   const can = (r: number, l: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 10), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
   if (f === 'rifle' || f === 'burst') {
@@ -67,16 +68,27 @@ function familyModel(f: Family): THREE.Group {
     box(.09, .14, .7, M.gunm, 0, 0, .02); can(.022, .9, M.gunB, 0, .02, -.75); can(.042, .42, M.gunB, 0, .13, -.08); box(.06, .14, .12, M.pS, 0, -.13, -.02); box(.08, .16, .3, M.lea, 0, -.02, .46); box(.07, .2, .1, M.lea, 0, -.13, .22);
   } else if (f === 'pistol') {
     box(.085, .12, .34, M.pW || M.gunm, 0, .02, -.08); can(.028, .14, M.gunB, 0, .03, -.3); box(.07, .2, .1, M.lea, 0, -.12, .04); box(.06, .025, .2, M.pR || M.pY, 0, .088, -.06);
-  } else if (f === 'edge' || f === 'reed') {
-    // a Tuning: a singing crystal on a shell collar
-    const c = new THREE.Mesh(new THREE.OctahedronGeometry(.16, 0), M.crys || M.teal); c.scale.set(f === 'edge' ? .6 : .45, f === 'edge' ? 2.2 : 1.5, .6); g.add(c);
-    const r = new THREE.Mesh(new THREE.TorusGeometry(.13, .03, 6, 16), M.vG || M.teal); r.rotation.x = Math.PI / 2; r.position.y = -.12; g.add(r);
+  } else if (FAMILY_SIDE[f] === 1) {
+    // A Tuning: singing crystal on a shell collar. Each family has its own outline, so that it reads at 15 m as it turns:
+    // Edge a sword (long blade and cross guard), Reed a tube under a round lens, Bow an arc with its string, Chime a bell under an arch, Pipe two tall pipes with lit tops.
+    const C = M.crys || M.teal, S = M.vG || M.teal, add = (o: THREE.Mesh, x = 0, y = 0, z = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.z = rz; g.add(o); return o; };
+    if (f === 'edge') { const bl = add(new THREE.Mesh(new THREE.OctahedronGeometry(.1, 0), C), 0, .08); bl.scale.set(.7, 3.2, .35); add(new THREE.Mesh(new THREE.BoxGeometry(.34, .05, .07), S), 0, -.2); add(new THREE.Mesh(new THREE.BoxGeometry(.05, .12, .05), S), 0, -.28); }
+    else if (f === 'reed') { add(new THREE.Mesh(new THREE.CylinderGeometry(.035, .05, .4, 8), S), 0, -.08); const l = add(new THREE.Mesh(new THREE.TorusGeometry(.13, .035, 8, 20), C), 0, .2); l.rotation.y = 0; add(new THREE.Mesh(new THREE.CircleGeometry(.1, 16), M.teal || C), 0, .2); }
+    else if (f === 'bow') { add(new THREE.Mesh(new THREE.TorusGeometry(.3, .035, 6, 24, Math.PI), C), -.08, 0, 0, -Math.PI / 2); add(new THREE.Mesh(new THREE.BoxGeometry(.015, .6, .015), S), -.08, 0); const n = add(new THREE.Mesh(new THREE.OctahedronGeometry(.06, 0), S), .05, 0); n.scale.set(3, .6, .6); }
+    else if (f === 'chime') { add(new THREE.Mesh(new THREE.CylinderGeometry(.07, .2, .26, 12, 1, true), C), 0, -.06); add(new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 6), S), 0, -.2); add(new THREE.Mesh(new THREE.TorusGeometry(.12, .025, 6, 16, Math.PI), S), 0, .1); }
+    else for (const s of [-1, 1]) { add(new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, s < 0 ? .56 : .44, 8), C), s * .08, s < 0 ? 0 : -.06); add(new THREE.Mesh(new THREE.SphereGeometry(.06, 8, 6), M.teal || C), s * .08, s < 0 ? .3 : .18); add(new THREE.Mesh(new THREE.BoxGeometry(.26, .05, .06), S), 0, -.18); }
   } else {
-    // a Graft: a curled horn or a bundle of quills on a fleshy knot
-    const k = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), M.gH || M.gS); g.add(k);
-    if (f === 'fang') { const t = new THREE.Mesh(new THREE.ConeGeometry(.07, .42, 6), M.gS || M.gH); t.position.y = .24; t.rotation.z = .35; g.add(t); }
-    else for (const a of [-.35, 0, .35]) { const q = new THREE.Mesh(new THREE.ConeGeometry(.025, .4, 5), M.gS || M.gH); q.position.set(Math.sin(a) * .12, .2, 0); q.rotation.z = -a; g.add(q); }
+    // A Graft: a fleshy knot grown into its family's part, each with its own outline: Fang one great curved tooth, Tusk two long horns curving up,
+    // Quill a fan of five spines, Gland a flask-shaped sac with a long spout, Sac a big lumpy ball ringed with pods.
+    const H = M.gH || M.gS, B = M.gS || M.gH, add = (o: THREE.Mesh, x = 0, y = 0, rz = 0) => { o.position.set(x, y, 0); o.rotation.z = rz; g.add(o); return o; };
+    if (f === 'fang') { add(new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), H), 0, -.22); const t = add(new THREE.Mesh(new THREE.ConeGeometry(.12, .5, 6), B), .04, .06, -.25); t.scale.z = .6; }
+    else if (f === 'tusk') { add(new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), H), 0, -.22); for (const s of [-1, 1]) { const t = add(new THREE.Mesh(new THREE.TorusGeometry(.26, .06, 6, 16, Math.PI * .62), B), s * .26, -.24, s < 0 ? Math.PI * .38 : 0); if (s < 0) t.rotation.y = Math.PI; } }
+    else if (f === 'quill') { add(new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), H), 0, -.24); for (const a of [-.9, -.45, 0, .45, .9]) add(new THREE.Mesh(new THREE.ConeGeometry(.022, .5, 5), B), Math.sin(a) * .25, -.24 + Math.cos(a) * .25, -a); }
+    else if (f === 'gland') { const b = add(new THREE.Mesh(new THREE.SphereGeometry(.16, 10, 8), B), 0, -.12); b.scale.set(1, 1.15, 1); add(new THREE.Mesh(new THREE.CylinderGeometry(.03, .05, .3, 6), H), 0, .18); add(new THREE.Mesh(new THREE.TorusGeometry(.045, .015, 5, 10), H), 0, .33); }
+    else { add(new THREE.Mesh(new THREE.DodecahedronGeometry(.2, 0), B), 0, 0); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; add(new THREE.Mesh(new THREE.SphereGeometry(.07, 7, 5), H), Math.cos(a) * .25, Math.sin(a) * .25); } }
   }
+  // A Tuning or Graft is smaller than a gun by nature: it is drawn much larger and stands upright, so its outline reads at 15 m.
+  if (FAMILY_SIDE[f] !== 0) g.scale.setScalar(LOOT_LOOK.sideScale);
   return g;
 }
 const MODELS = new Map<Family, THREE.Group>();
@@ -88,16 +100,17 @@ const glow = (fs: string, color: string, a: number, extra: Record<string, THREE.
 /** A drop's group: the turning gun, its beam and its ring. Made inside offDice. */
 function dropMesh(d: Drop): THREE.Group {
   const it = itemOf(d.code), gi = gradeOf(d.code), color = colorOf(d.code), L = LOOT_LOOK, root = new THREE.Group(), iron = isIron(it.family);
-  // an Ironhold gun is its own model, from its code (src/loot/gunmesh.ts); a Tuning or a Graft is its family's toy
+  // an Ironhold gun is its own model, from its code (src/loot/gunmesh.ts); a Tuning or a Graft is its family's model
   let tpl = iron ? null : MODELS.get(it.family); if (!iron && !tpl) MODELS.set(it.family, tpl = familyModel(it.family));
-  const gun = iron ? heldGun(d.code) : tpl!.clone(); gun.scale.setScalar(iron ? L.ironScale : L.scale); gun.rotation.z = .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = L.height; root.add(spin);
-  // a band of the grade's colour round the toy, so its grade reads on it too (an Ironhold gun shows its grade in its own parts)
-  if (!iron) { const band = new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 })); band.position.set(0, 0, -.1); gun.add(band); }
+  const side = FAMILY_SIDE[it.family] !== 0, gun = iron ? heldGun(d.code) : tpl!.clone(); if (iron) gun.scale.setScalar(L.ironScale); else gun.scale.multiplyScalar(L.scale); gun.rotation.z = side ? 0 : .5; const spin = new THREE.Group(); spin.add(gun); spin.position.y = side ? L.sideHeight : L.height; root.add(spin);
+  // a band of the grade's colour (on a Tuning or Graft, a ring round its foot), so its grade reads on the thing itself too; an Ironhold gun shows its grade in its own parts
+  if (!iron) { const band = side ? new THREE.Mesh(new THREE.TorusGeometry(.13, .03, 6, 18), toonMaterial(null, { color, emis: .85, hatch: 0 })) : new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .05), toonMaterial(null, { color, emis: .85, hatch: 0 }));
+    if (side) { band.rotation.x = Math.PI / 2; band.position.set(0, -.3, 0); } else band.position.set(0, 0, -.1); gun.add(band); }
   const h = L.beamH[gi] * (d.big ? 1.25 : 1), beam = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[1], L.beamR[0], h, 16, 1, true), glow(BEAM_FS, color, L.beamA[gi]));
   beam.position.y = h / 2; root.add(beam);
   const core = new THREE.Mesh(new THREE.CylinderGeometry(L.beamR[0] * .35, L.beamR[0] * .25, h * .8, 8, 1, true), glow(BEAM_FS, '#ffffff', L.beamA[gi] * .55)); core.position.y = h * .4; root.add(core);
   const ring = new THREE.Mesh(new THREE.PlaneGeometry(L.ringR * 2, L.ringR * 2), glow(RING_FS, color, L.ringA, { uDisc: { value: L.discA } })); ring.rotation.x = -Math.PI / 2; ring.position.y = .05; root.add(ring);
-  root.userData = { spin, beam, core, ring, base: [L.beamA[gi], L.beamA[gi] * .55, L.ringA] };
+  root.userData = { spin, beam, core, ring, side, base: [L.beamA[gi], L.beamA[gi] * .55, L.ringA] };
   root.position.set(d.x, 0, d.z); return root;
 }
 function tickMeshes(g: Game, L: LootState, S: Show, dt: number) {
@@ -106,7 +119,7 @@ function tickMeshes(g: Game, L: LootState, S: Show, dt: number) {
     seen.add(d.id); let m = S.meshes.get(d.id);
     if (!m) { m = offDice(() => dropMesh(d)); m.position.y = Math.max(0, groundH(d.x, d.z)); S.meshes.set(d.id, m); g.scene.add(m); }
     const u = m.userData, k = d.t < LOOT_LOOK.blinkT ? (Math.sin(t * (6 + (LOOT_LOOK.blinkT - d.t) * 2)) > -.2 ? 1 : .25) * Math.min(1, d.t / .6) : 1, near = L.look === d.id ? 1.35 : 1;
-    u.spin.rotation.y += dt * LOOT_LOOK.spin; u.spin.position.y = LOOT_LOOK.height + Math.sin(t * Math.PI * 2 * LOOT_LOOK.bobHz + d.id) * LOOT_LOOK.bob;
+    const LL = LOOT_LOOK; u.spin.rotation.y += dt * (u.side ? LL.sideSpin : LL.spin); u.spin.position.y = (u.side ? LL.sideHeight : LL.height) + Math.sin(t * Math.PI * 2 * LL.bobHz + d.id) * (u.side ? LL.sideBob : LL.bob);
     u.beam.material.uniforms.uA.value = u.base[0] * k * near; u.core.material.uniforms.uA.value = u.base[1] * k * near; u.ring.material.uniforms.uA.value = u.base[2] * k * near;
     u.spin.visible = k > .3 || d.t > .6;
   }
@@ -144,24 +157,21 @@ function compareWith(g: Game, it: Item): { other: Item; label: string } {
   if (it.kind === 'gun' && own) return { other: STOCK[own], label: `your ${STOCK[own].name}` };
   return { other: STOCK[it.family], label: `a stock ${familyWord(it.family)}` };
 }
-/** A Tuning or Graft's card for the body that would carry it: the body's own first attack (src/net-arms.ts ARMS) with the item's damage, speed,
- *  reach and weak point on it, against the same attack as it is now (bare, or with the Tuning or Graft drawn now). Null when the body has
- *  no attack of its own to put it on, or cannot hold it. */
+/** A Tuning or Graft's card for the body that would carry it: the body's own attack with the item's numbers on it (src/loot/items.ts sideRows:
+ *  hit, time between uses, resonance or gland, vent or refill, timing window, focus spread, weak point, reach), against the same attack as it is
+ *  now (bare, or with the Tuning or Graft drawn now). Null when the body cannot hold it. */
 export function ownAttackCard(kind: string, it: Item, now: Item | null): { dps: StatLine; stats: StatLine[]; label: string } | null {
-  const mv = ARMS[kind]?.[0]; if (!mv || it.kind === 'gun' || !canHold(kind, it) || !(mv.every > 0)) return null;
-  const k = (x: Item | null) => x && x.kind !== 'gun' ? { d: x.dmgMul, r: x.rateMul, a: x.reachMul, c: x.crit } : { d: 1, r: 1, a: 1, c: DRIVE_WEAK };
-  const A = k(it), B = k(now), f = (x: number, n = 1) => String(Math.round(x * 10 ** n) / 10 ** n);
-  const line = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean): StatLine => { let delta = Math.round((a - b) * 1e4) / 1e4; if (delta !== 0 && (show(a) === show(b) || !/[1-9]/.test(show(Math.abs(delta))))) delta = 0; return { key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }; };
-  const per = (m: typeof A) => mv.hit * m.d * mv.one / (mv.every / m.r);
-  const stats = [line('dmg', 'Hit', mv.hit * A.d, mv.hit * B.d, x => f(x), true), line('rate', 'Every', mv.every / A.r, mv.every / B.r, x => `${f(x, 2)} s`, false),
-    line('crit', 'Weak point', A.c, B.c, x => `x${f(x, 2)}`, true), line('reachMul', 'Reach', mv.range * A.a, mv.range * B.a, x => `${f(x)} m`, true)];
-  const name = `${UNIT[kind as keyof typeof UNIT]?.name || 'body'}'s ${mv.name}`;
-  return { dps: line('dps', 'Damage per second', per(A), per(B), x => f(x), true), stats, label: now && now.kind !== 'gun' ? `your ${name} with the ${now.name}` : `your ${name}, bare` };
+  if (it.kind === 'gun' || !canHold(kind, it) || !KINDS[kind]) return null;
+  const base = now && now.kind !== 'gun' && now.family === it.family ? now : STOCK[it.family], card = describe(it, base, kind);
+  const name = `${UNIT[kind as keyof typeof UNIT]?.name || 'body'}'s ${STYLE[KINDS[kind].style].name.toLowerCase()}`;
+  return { dps: card.stats.find(s => s.key === 'dps')!, stats: card.stats.filter(s => s.key !== 'dps'), label: base !== STOCK[it.family] ? `your ${name} with the ${base.name}` : `your ${name}, bare` };
 }
 /** The lines a card shows, in order: the ones a player weighs first. */
-const CARD_KEYS = ['dmg', 'pellets', 'burst', 'rate', 'mag', 'reload', 'crit', 'dmgMul', 'rateMul', 'reachMul'];
+const CARD_KEYS = ['dmg', 'pellets', 'burst', 'rate', 'mag', 'reload', 'crit'];
+/** A Tuning or Graft's lines (every one of them; its card has no fire rate or pellets). */
+const SIDE_KEYS = ['dmg', 'cd', 'mag', 'reload', 'win', 'spread', 'crit', 'reach'];
 function statRows(stats: StatLine[]): string {
-  return CARD_KEYS.map(k => stats.find(s => s.key === k)).filter(Boolean).map(s => {
+  return (stats.some(s => s.key === 'win') ? SIDE_KEYS : CARD_KEYS).map(k => stats.find(s => s.key === k)).filter(Boolean).map(s => {
     const arrow = s!.delta === 0 ? '<i class="eq">=</i>' : s!.good ? `<i class="up">&#9650; ${esc(s!.deltaText)}</i>` : `<i class="dn">&#9660; ${esc(s!.deltaText)}</i>`;
     return `<div class="lr"><span>${esc(s!.label)}</span><b>${esc(s!.value)}</b>${arrow}</div>`;
   }).join('');
@@ -190,7 +200,7 @@ function tickCard(g: Game, L: LootState, S: Show) {
 /** The comparison card for a gun on the rack (the in-match rack panel and the menu's Rack screen, src/loot/front.ts): its grade, maker, every
  *  stat against its family's stock gun and its tricks. 0 is the empty card. `extra` goes at the foot (the menu puts its buttons there). */
 export function rackDetail(code: number, extra = ''): string {
-  if (!code) return `<div class="rd none c">Pick a gun</div>`;
+  if (!code) return `<div class="rd none c">Pick one</div>`;
   const it = itemOf(code), d = describe(it, STOCK[it.family]), G = GRADES[gradeOf(code)];
   return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(code), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div>${gunPic(code, 300, 92)}<div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div>${extra}</div>`;
 }
@@ -228,7 +238,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
     if (t.dataset.i !== undefined) { const L2 = g.loot; if (L2) { if (L2.rackSel === +t.dataset.i) g.pressed.add('KeyE'); else { L2.rackSel = +t.dataset.i; L2.scrapArm = ''; sfx.tick(); } } } else if (t.dataset.k) g.pressed.add(t.dataset.k); }); }
   const e = S.rack, me = g.me; if (!e) return;
   if (!L.rackOpen || !me) { if (!e.hidden) e.hidden = true; S.rackKey = ''; return; }
-  const rack = L.rack, items = rack ? rack.list() : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
+  const rack = L.rack, items = rack ? sideRack(g, rack.list()) : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
   const key = [L.rackSel, L.scrapArm, L.note, c.slots.join(','), ((c as any).brought || []).join(','), items.map(i => i.id).join(','), me.kind, rack?.persistent, g.lootRule].join('|'); if (key === S.rackKey) return; S.rackKey = key;
   const card = (i: number, code: number, empty: string) => {
     if (!code) return `<div class="rc empty${L.rackSel === i ? ' sel' : ''}" data-i="${i}"><span class="c">${empty}</span></div>`;
@@ -245,7 +255,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
   const keys = `${act ? `<span data-k="KeyE"><b>E</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel && bringOk ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap (+${scrapPay(sel)} ore)`}</span>` : ''}<span data-k="Digit4"><b>${esc(rackKeyText())}</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
   const rule = bringOk ? '' : `<div class="rw c">${esc(refuseWords(g.lootRule))}</div>`;
   const store = rack && !rack.persistent ? `<div class="rw c">Not saved: ${esc(rack.note || 'this rack only lasts while the page is open')}</div>` : '';
-  e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · guns kept between matches</span></div>`
+  e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · ${['guns', 'Tunings', 'Grafts'][fac(me.team)]} kept between matches</span></div>`
     + `<div class="rbody"><div class="rl"><div class="rs c">In your hands</div><div class="rhold">${held}</div><div class="rs c">On the rack</div><div class="rgrid">${grid}</div></div>${detail}</div>`
     + `<div class="rf">${keys}</div>${L.note ? `<div class="rn c">${esc(L.note)}</div>` : ''}${rule}${store}`;
   e.hidden = false;

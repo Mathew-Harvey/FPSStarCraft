@@ -163,6 +163,9 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .cross.ring::before{left:calc(-1 * max(10px, var(--g)) - 4px);top:calc(-1 * max(10px, var(--g)) - 4px);width:calc(2 * max(10px, var(--g)) + 8px);height:calc(2 * max(10px, var(--g)) + 8px);border-radius:50%;background:none;border:4px solid #fff;outline:2px solid var(--ink);clip-path:none}
 .cross.ring::after{left:-3px;top:-3px;width:6px;height:6px;clip-path:none}
 /* aimed through iron sights: the sight is the mark; the lines come back, thinner, only when the spread is wider than the sight */
+.cross.off::before,.cross.off::after{display:none}
+/* A driven Veyl or Gloam fighter's own crosshair (src/sides/show.ts sideCross), centred where the plain one sits. */
+.scross{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;pointer-events:none}.scross svg{display:block;overflow:visible}
 .cross.sight::before,.cross.sight::after{display:none}.cross.sight.wide::before,.cross.sight.wide::after{display:block;opacity:.55}
 .build .rows small{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
 .build .rows div.on small{color:#5b430a}
@@ -710,6 +713,7 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 #pRack[hidden]{display:none}
 .lootrack.rackscr{position:relative;left:auto;top:auto;transform:none;width:auto;max-width:1180px}
 .lootrack.rackscr .rh{flex-wrap:wrap}.lootrack.rackscr .rh .rk-src{margin-left:auto}
+.lootrack.rackscr .rh .rk-side{margin-left:auto}.lootrack.rackscr .rh .rk-side+.rk-src{margin-left:8px}.lootrack.rackscr .rh .rk-side small{opacity:.7;margin-left:2px}
 .lootrack.rackscr .rd{width:360px;flex:none}
 .lootrack .rc small em{font-style:normal;background:var(--yel);color:var(--ink);padding:0 4px;letter-spacing:.06em}
 .lootrack .rc.tagged{box-shadow:3px 3px 0 var(--ink),inset 0 -4px 0 var(--yel)}
@@ -730,3 +734,98 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 .ach span{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--yel)}.ach b{font-family:var(--display);font-size:22px;color:#fff;-webkit-text-stroke:.08em var(--ink);paint-order:stroke fill}.ach small{font-size:14px;color:var(--muted)}
 @keyframes achIn{from{opacity:0;transform:skewX(-5deg) translateX(-30px)}to{opacity:1;transform:skewX(-5deg)}}
 @media (max-width:900px){.lootrack.rackscr .rbody{flex-direction:column}.lootrack.rackscr .rd{width:auto}.lootrack.rackscr .rgrid{grid-template-columns:repeat(3,1fr)}}
+/* ---------------------------------------------------------------- slim HUD (stage 7)
+   The first person HUD in slim form (src/hud.ts slim(): .slim is on the HUD in first person, .slimo while the banner and objectives are
+   open, .named for a few seconds after a swap, .hintson while the key hints show, .teach while the first-match objectives are being taught).
+   The command view (.cmdv) keeps the full HUD above. Sizes are in HUD pixels at 1600x900; the Options HUD size scales all of it. */
+#hudMain{inset:var(--sa,0px)}
+.hud.slim .mini{left:14px;top:12px;width:176px;height:122px;border-width:3px;box-shadow:3px 3px 0 var(--ink);transition:width .15s,height .15s}
+.hud.slim.slimo .mini{width:260px;height:180px}
+/* banner and objectives: one thin line, opened for a moment when they change or while the Show HUD key (I) is held */
+.hud.slim .play{top:8px;transform:translateX(-50%) skewX(-7deg) scale(.72);transform-origin:50% 0}
+.hud.slim:not(.slimo) .play,.hud.slim:not(.slimo) .qm{display:none}
+.hud.slim .goal{top:8px;font-size:17px;letter-spacing:.06em;background:rgba(14,13,20,.6);padding:2px 12px 3px;max-width:760px;overflow:hidden;text-overflow:ellipsis}
+.hud.slim.slimo .goal{top:46px}
+.hud.slim .objs{right:14px;top:96px;width:290px;font-size:15px;gap:3px}
+.hud.slim .objs h6{font-size:11px}
+.hud.slim:not(.slimo) .objs{right:auto;left:50%;top:8px;width:auto;max-width:760px;transform:translateX(-50%)}
+.hud.slim:not(.slimo) .objs h6,.hud.slim:not(.slimo) .objs div:not(.nx){display:none}
+.hud.slim:not(.slimo) .objs div.nx{padding:2px 12px 3px;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left-width:4px}
+.hud.slim.teach:not(.slimo) .goal{display:none}
+/* the purse and the clock, smaller, in one row */
+.hud.slim .res{right:14px;top:10px;gap:6px}
+.hud.slim .res span{font-size:22px;padding:1px 9px 2px 7px;gap:5px;border-width:3px;box-shadow:2px 2px 0 var(--ink)}
+.hud.slim .res i{width:12px;height:12px;border-width:2px}
+.hud.slim .clock{right:16px;top:46px;font-size:18px}
+.hud.slim .qm{right:16px;top:70px;font-size:13px}
+/* messages, events and the squad lead's call sit high and small, clear of the middle of the screen */
+.hud.slim .feed{left:14px;top:146px;width:300px;gap:4px}
+.hud.slim.slimo .feed{top:204px}
+.hud.slim .feed div{font-size:16px;padding:3px 10px 4px 8px;border-left-width:5px}
+.hud.slim .feed b{font-size:11px}
+.hud.slim .callout{top:74px;transform:scale(.74);transform-origin:50% 0}
+.hud.slim .count{top:66px}.hud.slim .count .n{font-size:42px}.hud.slim .count .l{font-size:14px}
+.hud.slim .raid{top:74px;font-size:18px}
+.hud.slim .boss{top:74px;width:400px;margin-left:-200px;height:44px}.hud.slim .boss .nm{font-size:18px}.hud.slim .boss .bar{top:22px;width:400px;height:12px}.hud.slim .boss .bar.sh{top:36px;height:7px}
+.hud.slim .crew{bottom:150px}
+/* the body: no portrait, the name for a moment after a swap, a slim health bar with its number */
+.hud.slim .who{left:14px;bottom:14px;width:300px;height:48px}
+.hud.slim .who .frame,.hud.slim .who .sub{display:none}
+.hud.slim .who .nm{left:2px;top:-6px;font-size:24px;opacity:0;transition:opacity .6s}
+.hud.slim.named .who .nm{opacity:1;transition:none}
+.hud.slim .who .bar{left:6px;top:26px;width:230px;height:14px;border-width:2px}
+.hud.slim .who .hp{left:248px;top:15px;font-size:28px}
+/* abilities: small tiles with the key, a short name and a sweep for the wait */
+.hud.slim .abil{left:14px;bottom:72px;gap:5px}
+.hud.slim .abil div{display:block;min-width:0;width:56px;height:48px;padding:2px 3px;overflow:hidden;box-shadow:2px 2px 0 var(--ink);border-width:2px}
+.hud.slim .abil div .k{position:relative;z-index:1;font-size:14px}
+.hud.slim .abil div b{position:relative;z-index:1;display:block;font-size:12px;line-height:1.05;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.02em}
+.hud.slim .abil div small,.hud.slim .abil div>i{display:none}
+.hud.slim .abil div::after{content:"";position:absolute;inset:0;background:conic-gradient(rgba(8,6,12,.72) calc(var(--cd,0) * 360deg),transparent 0);pointer-events:none}
+.hud.slim .abil div.off{opacity:.6}
+/* key hints: along the bottom middle only while they are wanted */
+.hud.slim .hint{left:50%;right:auto;bottom:12px;transform:translateX(-50%);max-width:820px;justify-content:center;font-size:16px;gap:5px 14px}
+.hud.slim:not(.hintson) .hint{display:none}
+.hud.slim .edge{bottom:46px;font-size:14px}
+/* ammo, heat and gland: compact, bottom right; worker slots and found-gun slots stacked above it */
+.hud.slim .ammo{right:16px;bottom:12px;max-width:300px}
+.hud.slim .ammo .n{font-size:54px}.hud.slim .ammo .n small{font-size:23px}
+.hud.slim .ammo .l{font-size:15px;line-height:1.25}.hud.slim .ammo .l .k{font-size:13px}
+.hud.slim .slots{right:14px;bottom:12px;gap:6px}
+.hud.slim .slots div{width:76px;height:52px;padding:2px 6px;border-width:3px;box-shadow:2px 2px 0 var(--ink)}
+.hud.slim .slots b{font-size:19px}.hud.slim .slots span{font-size:12px;letter-spacing:.06em}
+.hud.slim .lootslots{bottom:96px}
+/* the use prompt: below the middle of the screen, above the hints */
+.hud.slim .prompt{top:auto;bottom:122px;font-size:19px}
+.hud.slim .build{top:150px;transform:scale(.85);transform-origin:100% 0}
+/* touch screens keep their own places for the body, the ammo and the prompt (the sticks and buttons sit at the bottom) */
+body.touch .hud.slim .who{left:14px;top:146px;bottom:auto;transform:none}
+body.touch .hud.slim .feed{top:204px}
+body.touch .hud.slim .abil{left:14px;bottom:auto;top:200px}
+body.touch .hud.slim .ammo,body.touch .hud.slim .slots{right:auto;left:50%;bottom:14px;transform:translateX(-50%)}
+body.touch .hud.slim .prompt{top:300px;bottom:auto}
+body.touch .hud.slim .objs{transform:none}body.touch .hud.slim:not(.slimo) .objs{transform:translateX(-50%)}
+body.touch .hud.slim .lootslots{bottom:96px}
+/* ---- end slim HUD */
+/* ---------------------------------------------------------------- stage 8b: low health, a guard breaking, the death card
+   (src/hud.ts feel(), src/feel.ts). In first person the hurt layer stays on and draws two edges from CSS variables: the red of a hit
+   (--hurt) and the dark of low health (--low, under 30% health). Both are clear in the middle of the screen. */
+.hurt i{position:absolute;inset:0;opacity:0;--c:var(--yel);background:radial-gradient(ellipse at center,transparent 48%,var(--c) 100%)}
+.hurt i.s1{--c:var(--cyan)} .hurt i.s2{--c:#b8f04a}
+.hud.slim .hurt{opacity:1!important;background:none}
+.hud.slim .hurt::before,.hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
+.hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 44%,rgba(8,5,12,.62) 72%,rgba(6,4,10,.94) 100%);opacity:var(--low,0);transition:opacity .35s}
+.hud.slim .hurt::after{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,30,.6) 100%);opacity:var(--hurt,0)}
+/* the shooter's mark when its hit broke a guard: a broken ring round the crosshair in the target's side's colour, for 0.4 s */
+.brkm{left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;--c:var(--yel)}
+.brkm.s1{--c:var(--cyan)} .brkm.s2{--c:#b8f04a}
+.brkm::before{content:"";position:absolute;inset:0;border-radius:50%;border:4px dashed var(--c);filter:drop-shadow(0 0 0 var(--ink)) drop-shadow(1px 1px 0 var(--ink)) drop-shadow(-1px -1px 0 var(--ink))}
+/* dead in first person: only the minimap stays up, with its line to the killer */
+.hud.slim.dead #hudMain>:not(.mini){display:none!important}
+/* the death card: small, lower centre-left, never over the crosshair; shown only while dead */
+.deathcard{left:21%;top:64%;width:410px;padding:7px 12px 8px 11px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--yel);box-shadow:3px 3px 0 var(--ink);font-size:16px;line-height:1.3;color:var(--paper)}
+.deathcard.s1{border-left-color:var(--cyan)} .deathcard.s2{border-left-color:#b8f04a}
+.deathcard b{display:block;font-size:19px;letter-spacing:.02em;margin-bottom:2px}
+.deathcard div{color:#d9cfb8}
+.hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
+/* ---- end stage 8b */

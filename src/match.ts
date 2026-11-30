@@ -13,8 +13,8 @@ import { multi, MATCH, isFriend, type TeamPlan } from './core/sides';
 import { usePlan } from './mapcode';
 import { reseed } from './gfx';
 import { Wire, serverCmd, serverMove } from './netgame';
-import { lootBring, setRackHook, type GunRule, type Brought } from './loot/play';
-import { RACK } from './loot/rack';
+import { lootBring, setRackHook, lootOf, carryOf, type GunRule, type Brought } from './loot/play';
+import { RACK, roomFor } from './loot/rack';
 
 export const TICK = 1 / 30;
 /** Replay file format version. Bump it when the file layout changes. */
@@ -200,7 +200,8 @@ export class Match {
     if (!Array.isArray(m.c)) return; const list = () => this.racks?.list(p) ?? null;
     for (let i = 0; i < m.c.length && i < 60; i++) { const c = m.c[i]; if (!Array.isArray(c)) continue;
       if (c[0] === 'lt' || c[0] === 'ls') { const id = typeof c[1] === 'string' ? c[1].slice(0, RACK.idMax) : ''; m.c[i] = [c[0], id, list()?.find(x => x.id === id)?.code ?? 0]; }
-      else if (c[0] === 'lk') { const l = list(); m.c[i] = ['lk', typeof c[1] === 'number' ? c[1] : 0, !this.racks || (l && l.length < RACK.cap) ? 1 : 0]; } }
+      else if (c[0] === 'lk') { const l = list(); const s = typeof c[1] === 'number' ? c[1] : 0, code = s === 1 || s === 2 ? carryOf(lootOf(this.g), p.id).slots[s - 1] : 0;
+        m.c[i] = ['lk', s, !this.racks || (l && roomFor(l, code)) ? 1 : 0]; } }   // room on the part of the rack the carried item's side uses
   }
   /** What one message from a player does. */
   private input(p: Seat, m: any) {

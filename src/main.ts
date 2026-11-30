@@ -1,4 +1,5 @@
 // Boot, input, the frame loop, and the menu screens.
+import { opt as feelOpt } from './hitfx';
 import { CAREER, CHALLENGES, VARIANTS, RULES, closeMatch, loadCareer, setRules, type Ctx } from './career';
 import { placeCover } from './cover';
 import { TER, MADE } from './terrain';
@@ -13,9 +14,10 @@ import { LAMP_ON, LAMP_N, NOW, setLight } from './light';
 import * as MD from './models';
 import { GLOAM_BUILDINGS, bloomPatch } from './factions/gloam/look/art';
 import { Game } from './game';
-import { Hud } from './hud';
+import { Hud, HUDSET } from './hud';
 import { initAudio, setVolume, setMusic, audioSeat, hush, soundsReady, sfx } from './audio';
-import { wheelGuns, savedRack, serverRack, lootBring, setRackHook, OFFLINE_PID } from './loot/play';
+import { wheelGuns, savedRack, serverRack, lootBring, setRackHook, OFFLINE_PID, lootOf, carryOf } from './loot/play';
+import { itemCode } from './loot/items';
 import { pickStore, RackSave, BrowserStore } from './loot/save';
 import { addCounts, addItem, takeOff, scrap as scrapRack, gunId, ACHIEVEMENTS } from './loot/rack';
 import { drawRack, rackClick, bringStrip, type RackSource } from './loot/front';
@@ -30,6 +32,7 @@ import { watchInit, watchFrame } from './watch';
 import { treeHtml, treeTabs } from './tree';
 import { TEAM_LAYOUTS } from './teammaps';
 import { isFriend, planTeams, type TeamPlan } from './core/sides';
+import { MOVED } from './sides/table';
 import { defineBuildings, unitRule, bldRule } from './core/registry';
 import { defineAbilities, abilitiesOf, useAbility } from './core/ability';
 import { artGate, artSoon } from './artgate';
@@ -202,8 +205,10 @@ let vars: string[] = ['cover'];   // match variants switched on for skirmishes (
 let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, curX = .5, moved = false;
 /** Options: the field of view across a 16:9 screen, in degrees, and the mouse speed while aimed down the sights, as a multiple (src/gunplay.ts). */
 let fovH = FOV.def, adsSens = 1;
-try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; } catch (e) { /* storage is optional */ }
-const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref })); } catch (e) { /* storage is optional */ } };
+/** slim HUD (stage 7): Options for the HUD's size (HUDSET in src/hud.ts) and the view model's size (0 small, 1 normal, 2 large; VMFOV in src/gunplay.ts). */
+let vmSize = 1, hudReady = false; const HINTS = ['always', 'first', 'never'] as const;
+try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (typeof o.mo === 'number' && o.mo >= 0 && o.mo <= 1) feelOpt.motion = o.mo; /* the motion setting (stage 8b dial; its slider comes later) */ if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; if (o.hs >= .7 && o.hs <= 1.3) HUDSET.scale = o.hs; if (o.sa >= 0 && o.sa <= .08) HUDSET.safe = o.sa; if (HINTS.includes(o.hm)) HUDSET.hints = o.hm; if (o.hn > 0) HUDSET.matches = o.hn | 0; if (o.vz >= 0 && o.vz <= 2) vmSize = o.vz | 0; } catch (e) { /* storage is optional */ }
+const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ mo: feelOpt.motion, d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref, hs: HUDSET.scale, sa: HUDSET.safe, hm: HUDSET.hints, hn: HUDSET.matches, vz: vmSize })); HUDSET.onCount = save; } catch (e) { /* storage is optional */ } };
 jobI = Math.min(camp, STORY_JOBS - 1);
 const jobOpen = (i: number) => i < STORY_JOBS ? i <= camp : camp >= (MISSIONS[i].opens || 0);
 const jobDone = (i: number) => i < STORY_JOBS ? i < camp : !!(sideDone & (1 << (i - STORY_JOBS)));
@@ -386,7 +391,7 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /Rack at the|Close the rack/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
     if (rackOpen) { tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); if (hit(13)) g.pressed.add('ArrowDown'); if (hit(2)) { g.pressed.delete('KeyR'); g.pressed.add('Backspace'); } if (hit(1)) { g.pressed.delete('KeyC'); g.pressed.add('KeyL'); } }
     else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'Digit4'); }
-    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
+    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); else if (hit(12) && g.me && MOVED[g.me.kind]?.to === 'KeyT') g.pressed.add('KeyT'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
     if (hit(9)) pause();
   } else if (game.phase === 'paused' && hit(9)) resume(true);
   for (let i = 0; i < p.buttons.length; i++) was[i] = down(i);
@@ -652,7 +657,7 @@ const aaFor = () => gfxI === 1 || (gfxI === 0 && quality < 1) ? 0 : 4;
 function applyOpts() { document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; pipe.shadowEvery = gfxI === 1 ? 3 : 1; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; pipe.w = 0; hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : Object.keys(KB.fp).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); resize(); }
 /** On a touch screen the HUD names the on-screen buttons instead of keys. */
 const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Swap', Tab: 'Swap', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
-function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
+function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; syncHud(); adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
 /** Which set of keys Options is showing: first person, or the command view. */
 let keySet: 'fp' | 'cmd' = 'cmd';
 const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid'];
@@ -669,7 +674,15 @@ sens2.addEventListener('input', () => { sens = +sens2.value; game.sens = sens; p
 sensEl.addEventListener('input', syncOpts); volEl.addEventListener('input', syncOpts);
 mus2.addEventListener('change', () => { mus = mus2.checked; setMusic(mus); save(); syncOpts(); });
 const fovEl = $('fovH') as HTMLInputElement, adsEl = $('adsSens') as HTMLInputElement; fovEl.min = String(FOV.min); fovEl.max = String(FOV.max);
-fovEl.addEventListener('input', () => { fovH = +fovEl.value; save(); syncOpts(); }); adsEl.addEventListener('input', () => { adsSens = +adsEl.value; save(); syncOpts(); });
+fovEl.addEventListener('input', () => { fovH = +fovEl.value; save(); syncOpts(); });
+// ---- slim HUD (stage 7): HUD size, edge margin, key hints and view model size
+const hudSEl = $('hudScale') as HTMLInputElement, hudAEl = $('hudSafe') as HTMLInputElement, hintB = Array.from($('hintPick').querySelectorAll('button')) as HTMLButtonElement[], vmB = Array.from($('vmPick').querySelectorAll('button')) as HTMLButtonElement[];
+hudReady = true; syncHud();
+function syncHud() { if (!hudReady) return; hudSEl.value = String(Math.round(HUDSET.scale * 100)); $('hudScaleV').textContent = Math.round(HUDSET.scale * 100) + '%'; hudAEl.value = String(Math.round(HUDSET.safe * 100)); $('hudSafeV').textContent = Math.round(HUDSET.safe * 100) + '%';
+  hintB.forEach((b, i) => { const on = HINTS[i] === HUDSET.hints; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); vmB.forEach((b, i) => { const on = i === vmSize; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); }
+hudSEl.addEventListener('input', () => { HUDSET.scale = +hudSEl.value / 100; save(); syncHud(); resize(); }); hudAEl.addEventListener('input', () => { HUDSET.safe = +hudAEl.value / 100; save(); syncHud(); resize(); });
+hintB.forEach((b, i) => b.addEventListener('click', () => { HUDSET.hints = HINTS[i]; save(); syncHud(); })); vmB.forEach((b, i) => b.addEventListener('click', () => { vmSize = i; save(); syncHud(); }));
+// ---- end slim HUD adsEl.addEventListener('input', () => { adsSens = +adsEl.value; save(); syncOpts(); });
 cbEl.addEventListener('change', () => { cbOn = cbEl.checked; save(); applyOpts(); });
 const fpsEl = $('fpsOn') as HTMLInputElement; fpsEl.checked = fpsOn; $('fps').hidden = !fpsOn; fpsEl.addEventListener('change', () => { fpsOn = fpsEl.checked; $('fps').hidden = !fpsOn; save(); });
 gfxB.forEach((b, i) => b.addEventListener('click', () => { gfxI = i; quality = 1; save(); syncOpts(); applyOpts(); }));
@@ -731,7 +744,7 @@ function showRack() { if (rackTab) drawRack($('pRack'), rackSources()); }
 $('pRack').addEventListener('click', e => { if (rackClick(e.target as HTMLElement, rackSources())) { showRack(); showBring(); } });
 /** The "bringing" strips: on the skirmish card, the campaign brief and the lobby (the server's copy there, with what the lobby allows). */
 function showBring() {
-  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local); $('bBring').innerHTML = bringStrip(local);
+  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local, '', sideI);   // a skirmish brings the marks of the side picked $('bBring').innerHTML = bringStrip(local);
   const l = net?.lobby as any, vs = l && l.players && (l.players as { team: number }[]).some(p => p.team >= 0 && p.team !== l.players.find((q: any) => q.team >= 0)?.team);
   $('mBring').innerHTML = !l || !l.code ? '' : bringStrip(net?.rack as any ?? null, l.ranked ? 'Ranked: no racked guns come in.' : vs && !l.guns ? 'Versus with Brought guns off: none come in.' : net?.rack ? '' : 'The server keeps no rack for your name yet.');
   { const n = rackSave?.rack.items.length ?? 0, b = rackSave?.rack.bring.length ?? 0; const e = $('plRack'); if (e) e.textContent = n ? `${n} racked, bringing ${b}` : 'Your guns, and the two you bring'; }
@@ -740,11 +753,12 @@ function frame(now: number) {
   // The first frame's time stamp can be earlier than the moment this script set `last` (a long boot), which made dt about -18 s:
   // the screen flash and shake then grew instead of fading (to about 46) and whitened the first frames of a match.
   frameMs += (Math.min(1000, now - last) - frameMs) * .2; pumpIcons();
-  const dt = Math.max(0, (now - last) / 1000); last = now; watchFrame(game, dt); game.fovH = fovH; game.adsSens = adsSens; if (game2) { game2.fovH = fovH; game2.adsSens = adsSens; } if (still) { game.noRender = true; if (game2) game2.noRender = true; }
+  const dt = Math.max(0, (now - last) / 1000); last = now; watchFrame(game, dt); game.fovH = fovH; game.adsSens = adsSens; game.vmSize = vmSize; if (game2) { game2.fovH = fovH; game2.adsSens = adsSens; game2.vmSize = vmSize; } if (still) { game.noRender = true; if (game2) game2.noRender = true; }
   // Without mouse capture, holding the cursor near a screen edge turns the view.
   pad.frame(); if (touchOn) document.body.classList.toggle('playing', live());
-  if (freeMouse && !touchOn && moved && live() && !game.tab) { const ex = curX < .1 ? (curX - .1) / .1 : curX > .9 ? (curX - .9) / .1 : 0; game.mdx += ex * 900 * dt; }
-  if (freeMouse !== freeShown) { freeShown = freeMouse; $('edgeNote').hidden = !freeMouse; $('freeNote').hidden = !freeMouse; }
+  { let ex = 0; if (freeMouse && !touchOn && moved && live() && !game.tab) { ex = curX < .1 ? (curX - .1) / .1 : curX > .9 ? (curX - .9) / .1 : 0; game.mdx += ex * 900 * dt; }
+    hud.edge = freeMouse && !touchOn ? (ex ? 2 : 1) : 0; }   // slim HUD (stage 7): the HUD shows the screen-edge note briefly, only when it applies
+  if (freeMouse !== freeShown) { freeShown = freeMouse; $('freeNote').hidden = !freeMouse; }
   if (split && game2) {
     if (game.phase !== 'paused') split.frame(dt);
     padPoll(dt);
@@ -773,5 +787,5 @@ function frame(now: number) {
   if (fast > 900 && quality < 1) { quality = Math.min(1, quality / .85); fast = 0; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; resize(); }
   requestAnimationFrame(frame);
 }
-(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
+(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
 requestAnimationFrame(frame);

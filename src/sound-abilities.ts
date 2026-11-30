@@ -147,7 +147,7 @@ export function castSound(g: Game, u: Unit, a: AbilityDef, t: Target, tgt: Unit 
   if (!kit.ready()) return; const k = `${u.kind}.${a.key}`, r = CAST[k]; if (!r) return;
   const there = AT_TARGET.has(k) && a.target !== 'self', x = there ? (tgt ? tgt.pos.x : t.x) : u.pos.x, z = there ? (tgt ? tgt.pos.z : t.z) : u.pos.z;
   const p = u === g.me && !there ? { v: 1, pan: 0 } : placeOf(g, x, z); if (p.v < .03) return;
-  soundStats.casts[k] = (soundStats.casts[k] || 0) + 1; kit.withPan(p.pan, () => r(Math.min(1, p.v)));
+  soundStats.casts[k] = (soundStats.casts[k] || 0) + 1; if (u === g.me && !there) kit.withPan(0, () => r(1)); else kit.playAt(x, (tgt ? tgt.pos.y : 0) + 1.2, z, p.v, r);   // placed in full in first person (stage 8b)
 }
 
 const seen = new WeakMap<Unit, object>(), engines = new Map<Unit, Loop>();
@@ -156,13 +156,13 @@ const ENGINE = (u: Unit) => { const f = UNIT[u.kind]?.team ?? fac(u.team) ; cons
 /** Every frame, on every screen: the ear follows the player, wind-ups start their sound, fliers hum, and the night and wind come and go. */
 export function tickSound(g: Game, playing: boolean) {
   const me = g.me, cmd = (g as any).cmd; const ex = cmd?.on && cmd.focus ? cmd.focus.x : me?.pos.x ?? 0, ez = cmd?.on && cmd.focus ? cmd.focus.z : me?.pos.z ?? 0;
-  setEar(ex, ez, cmd?.on ? 0 : g.yaw ?? 0);
+  setEar(ex, ez, cmd?.on ? 0 : g.yaw ?? 0, cmd?.on ? 30 : (me?.pos.y ?? 0) + (me ? UNIT[me.kind]?.eye ?? 1.6 : 1.6) + g.footY, !cmd?.on && !!me && g.phase !== 'menu');   // the first person camera is the ear (stage 8b)
   if (!kit.ready() || !playing) { for (const l of engines.values()) l.stop(); engines.clear(); night?.set(0); bloom?.set(0); return; }
   // wind-ups
   for (const u of g.units) {
     const c = u.cast; if (!u.alive || !c) continue; if (seen.get(u) === c) continue; seen.set(u, c);
     const p = u === me ? { v: 1, pan: 0 } : placeOf(g, u.pos.x, u.pos.z); if (p.v < .03) continue;
-    const w = WIND[`${u.kind}.${c.key}`] || WIND_SIDE[UNIT[u.kind]?.team ?? fac(u.team)]; soundStats.winds++; kit.withPan(p.pan, () => w(Math.min(1, p.v), c.t));
+    const w = WIND[`${u.kind}.${c.key}`] || WIND_SIDE[UNIT[u.kind]?.team ?? fac(u.team)]; soundStats.winds++; if (u === me) kit.withPan(0, () => w(1, c.t)); else kit.playAt(u.pos.x, u.pos.y + 1.2, u.pos.z, p.v, v => w(v, c.t));
   }
   // fliers: the three nearest hum, the rest are quiet
   const air = g.units.filter(u => u.alive && u.air && !u.inside).map(u => ({ u, d: Math.hypot(u.pos.x - ex, u.pos.z - ez) })).filter(o => o.d < 70).sort((a, b) => a.d - b.d).slice(0, 3);

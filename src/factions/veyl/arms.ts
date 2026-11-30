@@ -5,6 +5,8 @@
 // If one of those guns changes, change its row here, or honest hits start being dropped (test/online/claims.ts fires every row).
 // Spells (Toll, Shatter Note, Drain, Lift ...) are cast on the host through the ability system, so they never come in as a claim.
 import { ARMS, type Move } from '../../net-arms';
+import { sideMoves } from '../../sides/arms';
+import { SIDE_KINDS } from '../../sides/table';
 import { UNIT } from '../../data';
 import { V_TUNE as T } from './numbers';
 import { FP } from './units';
@@ -33,3 +35,7 @@ Object.assign(ARMS, {
   // no driven weapon: their spells go through the ability system, and the Lyre's Shards fight by themselves
   choirmaster: [], knell: [], listener: [], ferry: [], lyre: [],
 } as Record<string, Move[]>);
+// Stage 5 (src/sides): the driven left and right mouse attacks of every fighter in src/sides/table.ts are checked by the rows sides/arms.ts
+// works out from the same numbers, and they replace the old click rows here. The abilities that only moved to another key keep their rows.
+const KEEP: Record<string, string[]> = { cantor: ['whirl'], lancer: ['held note'] };
+for (const k of SIDE_KINDS(1)) ARMS[k] = [...sideMoves(k), ...(ARMS[k] || []).filter(m => KEEP[k]?.includes(m.name))];

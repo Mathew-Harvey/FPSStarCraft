@@ -16,7 +16,7 @@ export const FP_BINDS: Bind[] = ([
   ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill, or own gun'], ['Digit2', 'Build, or found gun 1'], ['Digit3', 'Found gun 2'], ['Digit4', 'Rack at the barracks'],
   ['KeyI', 'Inspect found gun'],
   ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
-  ['KeyN', 'Command view'], ['KeyM', 'Map'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
+  ['KeyN', 'Command view'], ['KeyM', 'Map'], ['KeyU', 'Show the whole HUD (hold)'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
 ] as [string, string][]).map(([id, label]) => ({ id, label, def: id, grp: 'First person' }));
 
 const CMD_LIST: [string, string, string, string][] = [

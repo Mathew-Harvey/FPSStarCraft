@@ -10,6 +10,8 @@ import { abilitiesOf } from './core/ability';
 import type { Game } from './game';
 import { sfx } from './audio';
 import { land } from './gunplay';
+import { moveOf } from './sides/table';
+import { ownStep } from './feel';
 
 /** Every dial for moving on foot. */
 export const MOVE = {
@@ -36,14 +38,19 @@ interface State {
   /** Slide time left, the wait before the next, its direction and starting speed. */ slideT: number; slideCd: number; sdx: number; sdz: number; sv: number;
   /** A climb under way: time gone, from and to, how high it lifts. */ climbT: number; x0: number; z0: number; x1: number; z1: number; ch: number;
   /** The body's speed as a share of its walking speed, for the spread. */ k: number;
+  /** A leap under way (a pounce or a lunge, src/sides/drive.ts): the body keeps the speed it was thrown with until it lands. */ leap: boolean;
 }
 const STATE = new WeakMap<Game, State>();
-const st = (g: Game) => { let s = STATE.get(g); if (!s) STATE.set(g, s = { vx: 0, vz: 0, vy: 0, air: false, slideT: 0, slideCd: 0, sdx: 0, sdz: 0, sv: 0, climbT: -1, x0: 0, z0: 0, x1: 0, z1: 0, ch: 0, k: 0 }); return s; };
+const st = (g: Game) => { let s = STATE.get(g); if (!s) STATE.set(g, s = { vx: 0, vz: 0, vy: 0, air: false, slideT: 0, slideCd: 0, sdx: 0, sdz: 0, sv: 0, climbT: -1, x0: 0, z0: 0, x1: 0, z1: 0, ch: 0, k: 0, leap: false }); return s; };
 /** A new body: standing, still, on the ground. */
 export function resetMove(g: Game) { STATE.delete(g); g.footY = 0; g.crouchK = 0; }
 /** The ground under the body dropped away (it walked off a perch or a wall top, or the piece broke, src/cover.ts): its feet are now `f` m
  *  over the ground and it falls from there under gravity, landing as from a jump. */
 export function fallFrom(g: Game, f: number) { const s = st(g); g.footY = f; if (!s.air) { s.air = true; s.vy = 0; } }
+/** Throws the driven body: `vx`, `vz` along the ground and `vy` up (m/s). It keeps that speed, with no steering, until it lands. */
+export function leap(g: Game, vx: number, vz: number, vy: number) { const s = st(g); s.vx = vx; s.vz = vz; s.vy = vy; s.air = true; s.leap = true; s.slideT = 0; s.climbT = -1; }
+/** True while a leap is in the air. */
+export const leaping = (g: Game) => !!STATE.get(g)?.leap;
 /** The driven body's speed over the ground as a share of its walking speed (0 standing still). */
 export const moveK = (g: Game) => STATE.get(g)?.k ?? 0;
 /** Is the body sliding, climbing or in the air (for tests and the HUD). */
@@ -76,7 +83,7 @@ function climbable(g: Game, me: Unit, dx: number, dz: number) {
 /** One frame of the driven body on foot. `fx`, `fz` are the move keys (right and forward, -1 to 1), `sprint` whether the sprint key is
  *  being used, `aiming` whether the gun is up. Moves the body, keeps the bob going, and sets Game.footY and Game.crouchK. */
 export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: boolean, aiming: boolean, P: Set<string>, K: Set<string>, dt: number) {
-  const s = st(g), M = MOVE, walk = me.speed * g.pace(me), sn = Math.sin(g.yaw), cs = Math.cos(g.yaw);
+  const s = st(g), M = MOVE, walk = me.speed * g.pace(me), sn = Math.sin(g.yaw), cs = Math.cos(g.yaw), mv = moveOf(UNIT[me.kind].team, me.kind);   // the side's and kind's jump (src/sides/table.ts)
   s.slideCd = Math.max(0, s.slideCd - dt);
   // a climb carries the body over the rock and sets it down on the far side; nothing else moves it meanwhile
   if (s.climbT >= 0) {
@@ -91,19 +98,20 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
   const down = g.crouchK > .5;
   // the slide starts when crouch is pressed at a sprint on the ground
   if (crouchHit(P, me.kind) && sprint && !s.air && s.slideCd <= 0 && s.slideT <= 0) {
-    const l = Math.hypot(s.vx, s.vz); s.sdx = l > .5 ? s.vx / l : sn; s.sdz = l > .5 ? s.vz / l : cs; s.sv = walk * M.sprint * M.slideK; s.slideT = M.slideT; sfx.dash(.5);
+    const l = Math.hypot(s.vx, s.vz); s.sdx = l > .5 ? s.vx / l : sn; s.sdz = l > .5 ? s.vz / l : cs; s.sv = walk * M.sprint * M.slideK; s.slideT = M.slideT; sfx.dash(.5); ownStep(g, me, 4);   // the slide's scrape (src/feel.ts)
   }
   // jump, or climb over a low rock straight ahead when walking into it
   if (P.has('Space') && !s.air && !g.brace) {
     const c = K.has('KeyW') ? climbable(g, me, sn, cs) : null;
-    if (c) { s.climbT = 0; s.x0 = me.pos.x; s.z0 = me.pos.z; s.x1 = c.x1; s.z1 = c.z1; s.ch = c.h; s.slideT = 0; sfx.step(true, false); me.moving = true; return; }
-    s.vy = Math.sqrt(2 * M.grav * M.jump); s.air = true; sfx.step(true, false);
+    if (c) { s.climbT = 0; s.x0 = me.pos.x; s.z0 = me.pos.z; s.x1 = c.x1; s.z1 = c.z1; s.ch = c.h; s.slideT = 0; ownStep(g, me, 5); me.moving = true; return; }
+    s.vy = Math.sqrt(2 * M.grav * mv.jump); s.air = true; ownStep(g, me, 5);   // pushing off, in the side's own step (src/feel.ts)
     if (s.slideT > 0) { s.slideT = 0; s.slideCd = M.slideCd; }   // jumping out of a slide keeps its speed but ends it
   }
   // the velocity the keys ask for
   let tx = 0, tz = 0; const l = Math.hypot(fx, fz);
   if (l) { const sp = walk * (sprint && !down ? M.sprint * (fx ? M.sprintSide : 1) : aiming ? M.ads : 1) * (down ? M.crouchSp : 1) / l; tx = (sn * fz - cs * fx) * sp; tz = (cs * fz + sn * fx) * sp; }
-  if (s.slideT > 0) {
+  if (s.leap) { /* a leap keeps the speed it was thrown with */ }
+  else if (s.slideT > 0) {
     // the slide: its own speed, dying away, steered a little toward where the body looks
     s.slideT -= dt; const u = 1 - Math.max(0, s.slideT) / M.slideT, v = s.sv * (1 - (1 - M.slideEnd) * u);
     const want = Math.atan2(sn, cs), have = Math.atan2(s.sdx, s.sdz); let d = want - have; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -111,13 +119,15 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
     if (s.slideT <= 0) { s.slideT = 0; s.slideCd = M.slideCd; }
   } else {
     // speed builds up to what the keys ask for in accT seconds and dies away in decT; in the air only airCtl of that steering is left
-    const top = Math.max(walk, Math.hypot(tx, tz), Math.hypot(s.vx, s.vz)), rate = top / (l ? M.accT : M.decT) * (s.air ? M.airCtl : 1) * dt;
+    const top = Math.max(walk, Math.hypot(tx, tz), Math.hypot(s.vx, s.vz)), rate = top / (l ? M.accT : M.decT) * (s.air ? mv.air : 1) * dt;
     const ex = tx - s.vx, ez = tz - s.vz, el = Math.hypot(ex, ez); if (el <= rate) { s.vx = tx; s.vz = tz; } else { s.vx += ex / el * rate; s.vz += ez / el * rate; }
   }
   // in the air: up and down under gravity, landing dips the view and the gun
   if (s.air) {
-    g.footY += s.vy * dt - .5 * M.grav * dt * dt; s.vy -= M.grav * dt;
-    if (g.footY <= 0) { g.footY = 0; s.air = false; land(g, -s.vy); s.vy = 0; }
+    // on the way down: a Veyl body holding Space floats down slowly; a heavy Gloam body drops faster (the side's MOVE row)
+    const gr = M.grav * (s.vy < 0 && (mv.fall > 1 || K.has('Space')) ? mv.fall : 1);
+    g.footY += s.vy * dt - .5 * gr * dt * dt; s.vy -= gr * dt;
+    if (g.footY <= 0) { g.footY = 0; s.air = false; land(g, -s.vy); if (-s.vy > 2.5) ownStep(g, me, 3, Math.min(1.4, -s.vy / 7)); /* the landing's thud */ s.vy = 0; if (s.leap) { s.leap = false; s.vx *= .3; s.vz *= .3; } }
   }
   const sp = Math.hypot(s.vx, s.vz);
   if (sp > 1e-4) {

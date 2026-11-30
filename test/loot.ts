@@ -7,7 +7,11 @@ import { FileStore } from '../src/loot/filestore';
 
 /** Fingerprint of the first 2,000 test items (see below). */
 /** Re-pinned on purpose in stage 2, before any gun was ever saved: Leech heals per hit now and a Tuning or Graft's weak point starts at x2. */
-const FINGERPRINT = '75fde59';
+// Stage 5 made Tunings and Grafts real items (src/sides/), so the side items of the old codes now come out with new numbers on purpose: the
+// whole fingerprint was re-pinned then. Ironhold guns did not change, and IRON_FINGERPRINT holds them to that.
+const FINGERPRINT = 'd9181919', IRON_FINGERPRINT = 'a6a3415f';
+/** The nine families the codes had before stage 5, in their old order: the same dice give the same codes as before. */
+const OLD_FAMILIES = FAMILIES.slice(0, 9);
 const fails: string[] = [];
 const check = (ok: boolean, what: string) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fails.push(what); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -15,7 +19,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 // ---------------------------------------------------------------- codes
 {
   const d = dice(99); let ok = 0, rt = 0; const codes: number[] = [];
-  for (let i = 0; i < 5000; i++) codes.push(itemCode({ family: FAMILIES[d.int(FAMILIES.length)], grade: GRADES[d.int(5)].id, seed: d.next() }));
+  for (let i = 0; i < 5000; i++) codes.push(itemCode({ family: OLD_FAMILIES[d.int(OLD_FAMILIES.length)], grade: GRADES[d.int(5)].id, seed: d.next() }));
   for (const c of codes) { if (same(makeItem(c), makeItem(c))) ok++; const p = codeParts(c); if (itemCode({ family: p.family, grade: p.grade!, seed: p.seed }) === c && isValidCode(c)) rt++; }
   check(ok === 5000, `same code makes the same item (${ok} of 5000 deep equal)`);
   check(rt === 5000, `codes round-trip through codeParts and itemCode (${rt} of 5000)`);
@@ -23,9 +27,12 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   let h = 0; for (let i = 0; i < 2000; i++) { const s = JSON.stringify(makeItem(codes[i])); for (let j = 0; j < s.length; j++) h = (Math.imul(h, 31) + s.charCodeAt(j)) >>> 0; }
   console.log(`  fingerprint of 2,000 items: ${h.toString(16)}`);
   check(h.toString(16) === FINGERPRINT, `made items match the pinned fingerprint (${FINGERPRINT}): old guns do not re-roll`);
-  const bad = [0, -1, 1.5, NaN, Infinity, 2 ** 32, '268435456', null, undefined, {}, 0x20000000, 0x10000000 | 5 << 21, 0x10000000 | 15 << 24, 0x10000000 | 1 << 18, 0x10000000 | 9 << 24];
-  check(bad.every(c => !isValidCode(c)), 'invalid codes are rejected (0, negatives, fractions, too big, strings, version 2, grade 5, family 9 and 15, spare bits set)');
-  check(isValidCode(0x10000000) && isValidCode(0x10000000 | 8 << 24 | 4 << 21 | 0x3ffff), 'the lowest and highest valid codes are accepted');
+  let hi = 0, ni = 0; for (let i = 0; i < 2000; i++) { const it = makeItem(codes[i]); if (it.side !== 0) continue; ni++; const s = JSON.stringify(it); for (let j = 0; j < s.length; j++) hi = (Math.imul(hi, 31) + s.charCodeAt(j)) >>> 0; }
+  check(hi.toString(16) === IRON_FINGERPRINT, `the ${ni} Ironhold guns among them are exactly as they were before stage 5 (${hi.toString(16)})`);
+  check(codes.slice(0, 2000).every(c => { const it = makeItem(c), p = codeParts(c); return it.family === p.family && it.grade === p.grade; }), 'every old Tuning and Graft code still makes an item of its own family and grade');
+  const bad = [0, -1, 1.5, NaN, Infinity, 2 ** 32, '268435456', null, undefined, {}, 0x20000000, 0x10000000 | 5 << 21, 0x10000000 | 15 << 24, 0x10000000 | 1 << 18];
+  check(bad.every(c => !isValidCode(c)), 'invalid codes are rejected (0, negatives, fractions, too big, strings, version 2, grade 5, family 15, spare bits set)');
+  check(isValidCode(0x10000000) && isValidCode(0x10000000 | 14 << 24 | 4 << 21 | 0x3ffff), 'the lowest and highest valid codes are accepted');
   let threw = false; try { makeItem(0); } catch { threw = true; } check(threw, 'makeItem refuses an invalid code');
 }
 
@@ -42,7 +49,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
         lo = Math.min(lo, b); hi = Math.max(hi, b); if (b < g.band[0] || b > g.band[1]) out++; if (b < 10) allTen = false;
         if (it.tricks.length !== g.tricks || (g.id === 'oneoff' && it.tricks[0].id === it.tricks[1].id)) out++;
         const m = MAKERS[it.side].indexOf(it.maker), S = sums[f][m]; S.n++;
-        if (it.kind === 'gun') { S.dmg += it.dmg; S.cd += it.cd; S.mag += it.mag; } else { S.dmg += it.dmgMul; S.cd += 1 / it.rateMul; S.mag += it.reachMul; }
+        if (it.kind === 'gun') { S.dmg += it.dmg; S.cd += it.cd; S.mag += it.mag; } else { S.dmg += it.dmgK; S.cd += 1 / it.rate; S.mag += it.pool + it.reach; }
       }
       if (out) { allIn = false; worst.push(`${f} ${g.id}: ${out} out`); }
       console.log(`  ${f.padEnd(7)} ${g.name.padEnd(7)} band ${g.band[0]}-${g.band[1]}%: rolled ${lo.toFixed(2)} to ${hi.toFixed(2)}%`);
@@ -57,7 +64,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
         `${f}: Harrow hits hardest (${a.map(x => x.dmg.toFixed(2)).join('/')}), Tally fires fastest (cd ${a.map(x => x.cd.toFixed(3)).join('/')}), Deepwell holds most (mag ${a.map(x => x.mag.toFixed(1)).join('/')})`);
     } else {
       check(a[0].dmg > a[1].dmg && a[0].dmg > a[2].dmg && a[1].cd < a[0].cd && a[1].cd < a[2].cd && a[2].mag > a[0].mag && a[2].mag > a[1].mag,
-        `${f}: ${MAKERS[FAMILY_SIDE[f]][0]} hits hardest (x${a.map(x => x.dmg.toFixed(3)).join('/')}), ${MAKERS[FAMILY_SIDE[f]][1]} is fastest, ${MAKERS[FAMILY_SIDE[f]][2]} reaches furthest`);
+        `${f}: ${MAKERS[FAMILY_SIDE[f]][0]} hits hardest (x${a.map(x => x.dmg.toFixed(3)).join('/')}), ${MAKERS[FAMILY_SIDE[f]][1]} is fastest, ${MAKERS[FAMILY_SIDE[f]][2]} holds the most and reaches furthest`);
     }
   }
   check(FAMILIES.every(f => Math.abs(betterThan(STOCK[f])) < 1e-9 && STOCK[f].grade === 'stock'), 'every stock gun is a grade-stock Item with dps exactly its own baseline');
@@ -73,7 +80,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const dl = c.stats.find(s => s.key === 'dps')!, cdl = c.stats.find(s => s.key === 'cd')!;
   check(dl.delta > 0 && dl.good && (cdl.delta === 0 || cdl.good === cdl.delta < 0) && c.tricks.length === 1, `describe gives deltas with good flags and trick lines (${c.title}: dps ${dl.value} ${dl.deltaText}, cd ${cdl.value} ${cdl.deltaText})`);
   const ct = describe(makeItem(itemCode({ family: 'edge', grade: 'fitted', seed: 3 })));
-  check(ct.kind === 'Tuning' && ct.stats.some(s => s.key === 'rateMul') && describe(makeItem(itemCode({ family: 'fang', grade: 'issue', seed: 1 }))).kind === 'Graft', 'Veyl drops are Tunings, Gloam drops are Grafts, with multiplier lines');
+  check(ct.kind === 'Tuning' && ct.stats.some(s => s.key === 'win') && ct.stats.some(s => s.key === 'mag') && describe(makeItem(itemCode({ family: 'fang', grade: 'issue', seed: 1 }))).kind === 'Graft', 'Veyl drops are Tunings, Gloam drops are Grafts, with their own lines (timing window, resonance)');
 }
 
 // ---------------------------------------------------------------- drops
@@ -242,8 +249,8 @@ function samples() {
   for (const minute of [2, 10, 20]) console.log(`  minute ${String(minute).padStart(2)}: ${pctRow(rates({ minute, victimCost: 120 }).g)}`);
   for (const minute of [2, 10, 20]) console.log(`  minute ${String(minute).padStart(2)}, weak point, streak 5: ${pctRow(rates({ minute, victimCost: 120, weak: true, streak: 5 }).g)}`);
   const v = makeItem(itemCode({ family: 'edge', grade: 'oneoff', seed: 1 })) as TuneItem, q = makeItem(itemCode({ family: 'quill', grade: 'prize', seed: 2 })) as TuneItem;
-  console.log(`\n  Veyl: ${v.name} (${v.maker}): dmg x${v.dmgMul} rate x${v.rateMul} = +${v.better}%; ${v.tricks.map(t => t.text).join(' | ')}`);
-  console.log(`  Gloam: ${q.name}: dmg x${q.dmgMul} rate x${q.rateMul} = +${q.better}%; ${q.tricks.map(t => t.text).join(' | ')}`);
+  console.log(`\n  Veyl: ${v.name} (${v.maker}): hit x${v.dmgK} rate x${v.rate} = +${v.better}%; ${v.tricks.map(t => t.text).join(' | ')}`);
+  console.log(`  Gloam: ${q.name}: hit x${q.dmgK} rate x${q.rate} = +${q.better}%; ${q.tricks.map(t => t.text).join(' | ')}`);
 }
 
 await saves();

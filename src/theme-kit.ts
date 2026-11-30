@@ -69,7 +69,7 @@ export class Kit {
   }
   /** Keeps a spot so nothing else is put there (for a landmark's footprint). */ keep(x: number, z: number, r: number) { this.taken.push([x, z, r]); }
   /** A lamp at a point given in a prop's own frame. */
-  lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateMatrixWorld(true); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }
+  lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateWorldMatrix(true, false); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }
   /** Merges everything put down into one mesh per material, and adds it and the moving props to the world. */
   finish(w: THREE.Object3D) {
     w.add(merge(this.flat));

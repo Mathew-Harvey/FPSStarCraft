@@ -12,7 +12,9 @@ import { sfx } from '../audio';
 import { UNIT, isWorker } from '../data';
 import { GRADES, STOCK, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
 import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, type Drop, type LootState } from './play';
-import { PANEL } from './input';
+import { PANEL, rackKeyText, refuseWords } from './input';
+import { ARMS } from '../net-arms';
+import { DRIVE_WEAK } from '../weak';
 
 /** Every look of the drops, in one place. */
 export const LOOT_LOOK = {
@@ -41,6 +43,7 @@ const SHOWS = new WeakMap<Game, Show>();
 const showOf = (g: Game): Show => { let s = SHOWS.get(g); if (!s) SHOWS.set(g, s = { meshes: new Map(), card: null, cardKey: '', slots: null, slotsKey: '', rack: null, rackKey: '', stripes: {} }); return s; };
 
 // ---------------------------------------------------------------- the landing sound
+LOOT_SHOW.refused = (g: Game) => { if (!live(g)) return; sfx.deny(); if (g.loot) g.loot.note = 'The server did not hand that gun over: someone was quicker, or the rack said no.'; };
 LOOT_SHOW.landed = (g: Game, d: Drop) => { if (!live(g)) return; const v = g.vol(new THREE.Vector3(d.x, 0, d.z)) * LOOT_LOOK.landVol; if (v > .03) sfx.drop(v, gradeOf(d.code)); };
 
 // ---------------------------------------------------------------- the meshes
@@ -132,6 +135,20 @@ function compareWith(g: Game, it: Item): { other: Item; label: string } {
   if (it.kind === 'gun' && own) return { other: STOCK[own], label: `your ${STOCK[own].name}` };
   return { other: STOCK[it.family], label: `a stock ${familyWord(it.family)}` };
 }
+/** A Tuning or Graft's card for the body that would carry it: the body's own first attack (src/net-arms.ts ARMS) with the item's damage, speed,
+ *  reach and weak point on it, against the same attack as it is now (bare, or with the Tuning or Graft drawn now). Null when the body has
+ *  no attack of its own to put it on, or cannot hold it. */
+export function ownAttackCard(kind: string, it: Item, now: Item | null): { dps: StatLine; stats: StatLine[]; label: string } | null {
+  const mv = ARMS[kind]?.[0]; if (!mv || it.kind === 'gun' || !canHold(kind, it) || !(mv.every > 0)) return null;
+  const k = (x: Item | null) => x && x.kind !== 'gun' ? { d: x.dmgMul, r: x.rateMul, a: x.reachMul, c: x.crit } : { d: 1, r: 1, a: 1, c: DRIVE_WEAK };
+  const A = k(it), B = k(now), f = (x: number, n = 1) => String(Math.round(x * 10 ** n) / 10 ** n);
+  const line = (key: string, label: string, a: number, b: number, show: (x: number) => string, higherGood: boolean): StatLine => { const delta = Math.round((a - b) * 1e4) / 1e4; return { key, label, value: show(a), delta, deltaText: delta === 0 ? '' : (delta > 0 ? '+' : '-') + show(Math.abs(delta)).replace(/^x/, ''), good: delta === 0 || (delta > 0) === higherGood }; };
+  const per = (m: typeof A) => mv.hit * m.d * mv.one / (mv.every / m.r);
+  const stats = [line('dmg', 'Hit', mv.hit * A.d, mv.hit * B.d, x => f(x), true), line('rate', 'Every', mv.every / A.r, mv.every / B.r, x => `${f(x, 2)} s`, false),
+    line('crit', 'Weak point', A.c, B.c, x => `x${f(x, 2)}`, true), line('reachMul', 'Reach', mv.range * A.a, mv.range * B.a, x => `${f(x)} m`, true)];
+  const name = `${UNIT[kind as keyof typeof UNIT]?.name || 'body'}'s ${mv.name}`;
+  return { dps: line('dps', 'Damage per second', per(A), per(B), x => f(x), true), stats, label: now && now.kind !== 'gun' ? `your ${name} with the ${now.name}` : `your ${name}, bare` };
+}
 /** The lines a card shows, in order: the ones a player weighs first. */
 const CARD_KEYS = ['dmg', 'pellets', 'burst', 'rate', 'mag', 'reload', 'crit', 'dmgMul', 'rateMul', 'reachMul'];
 function statRows(stats: StatLine[]): string {
@@ -146,9 +163,10 @@ function tickCard(g: Game, L: LootState, S: Show) {
   const d = L.look ? L.drops.find(x => x.id === L.look) : null, me = g.me;
   if (!S.card) S.card = el('lootcard'); const c = S.card; if (!c) return;
   if (!d || !me || L.rackOpen) { if (!c.hidden) c.hidden = true; S.cardKey = ''; return; }
-  const it = itemOf(d.code), { other, label } = compareWith(g, it), held = heldItem(g), slots = L.carry[myPid(g)]?.slots || [0, 0], full = !!(slots[0] && slots[1]);
+  const it = itemOf(d.code), cw = compareWith(g, it), held = heldItem(g), own = ownAttackCard(me.kind, it, held), other = cw.other, label = own ? own.label : cw.label, slots = L.carry[myPid(g)]?.slots || [0, 0], full = !!(slots[0] && slots[1]);
   const key = [d.id, other.code, label, full, held?.code ?? 0, L.asked[d.id] !== undefined, me.kind].join('|'); if (key === S.cardKey) { c.hidden = false; return; } S.cardKey = key;
-  const gi = gradeOf(d.code), G = GRADES[gi], card = describe(it, other), dps = card.stats.find(s => s.key === 'dps')!, wrong = !canHold(me.kind, it);
+  const gi = gradeOf(d.code), G = GRADES[gi], card = describe(it, other), dps = own ? own.dps : card.stats.find(s => s.key === 'dps')!, wrong = !canHold(me.kind, it);
+  if (own) card.stats = own.stats;
   const out = full ? (held ? held : itemOf(slots[0])) : null;
   c.style.setProperty('--gc', G.color); c.className = `lootcard g${gi}`;
   c.innerHTML = `<div class="lch"><div class="lcg c">${esc(G.name)} · ${esc(card.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gi, G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))}</div></div>`
@@ -159,6 +177,19 @@ function tickCard(g: Game, L: LootState, S: Show) {
     + (wrong ? `<div class="lcw c">Wrong hands: a ${esc(UNIT[me.kind].name)} cannot use it. Carry it for another body, or rack it.</div>` : '')
     + (full ? `<div class="lcv c">E swaps it for your ${esc(out!.name)}, which drops here</div>` : '');
   c.hidden = false;
+}
+/** The comparison card for a gun on the rack (the in-match rack panel and the menu's Rack screen, src/loot/front.ts): its grade, maker, every
+ *  stat against its family's stock gun and its tricks. 0 is the empty card. `extra` goes at the foot (the menu puts its buttons there). */
+export function rackDetail(code: number, extra = ''): string {
+  if (!code) return `<div class="rd none c">Pick a gun</div>`;
+  const it = itemOf(code), d = describe(it, STOCK[it.family]), G = GRADES[gradeOf(code)];
+  return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(code), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div><div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div>${extra}</div>`;
+}
+/** A rack card (one place of the rack's grid): grade stripe, short name, grade and tricks. `tag` goes before the grade (Bringing, Brought). */
+export function rackCard(code: number, i: number, sel: boolean, tag = '', empty = ''): string {
+  if (!code) return `<div class="rc empty${sel ? ' sel' : ''}" data-i="${i}"><span class="c">${esc(empty)}</span></div>`;
+  const it = itemOf(code), G = GRADES[gradeOf(code)];
+  return `<div class="rc${sel ? ' sel' : ''}${tag ? ' tagged' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i><b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${esc(tag)}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
 }
 /** The short name a slot shows: a One-off's own name, else its family. */
 const shortName = (it: Item) => it.grade === 'oneoff' ? it.name : familyWord(it.family);
@@ -182,22 +213,25 @@ function tickRack(g: Game, L: LootState, S: Show) {
   const e = S.rack, me = g.me; if (!e) return;
   if (!L.rackOpen || !me) { if (!e.hidden) e.hidden = true; S.rackKey = ''; return; }
   const rack = L.rack, items = rack ? rack.list() : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
-  const key = [L.rackSel, L.scrapArm, L.note, c.slots.join(','), items.map(i => i.id).join(','), me.kind, rack?.persistent].join('|'); if (key === S.rackKey) return; S.rackKey = key;
+  const key = [L.rackSel, L.scrapArm, L.note, c.slots.join(','), ((c as any).brought || []).join(','), items.map(i => i.id).join(','), me.kind, rack?.persistent, g.lootRule].join('|'); if (key === S.rackKey) return; S.rackKey = key;
   const card = (i: number, code: number, empty: string) => {
     if (!code) return `<div class="rc empty${L.rackSel === i ? ' sel' : ''}" data-i="${i}"><span class="c">${empty}</span></div>`;
     const it = itemOf(code), G = GRADES[gradeOf(code)], wrong = !canHold(me.kind, it);
-    return `<div class="rc${L.rackSel === i ? ' sel' : ''}${wrong ? ' wrong' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i><b class="c">${esc(shortName(it))}</b><small class="c">${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
+    const tag = i < PANEL.held ? ((c as any).brought?.[i] ? 'Brought' : '') : '';
+    return `<div class="rc${L.rackSel === i ? ' sel' : ''}${wrong ? ' wrong' : ''}" data-i="${i}" style="--gc:${G.color}"><i></i><b class="c">${esc(shortName(it))}</b><small class="c">${tag ? `<em>${tag}</em> · ` : ''}${esc(G.name)}${it.tricks.length ? ' · ' + esc(it.tricks.map(t => t.name).join(', ')) : ''}</small></div>`;
   };
   const held = [0, 1].map(i => card(i, c.slots[i], 'Empty hand')).join('');
   let grid = ''; for (let i = 0; i < cap; i++) grid += card(PANEL.held + i, items[i]?.code || 0, '');
   const sel = L.rackSel < PANEL.held ? c.slots[L.rackSel] : items[L.rackSel - PANEL.held]?.code || 0, it = sel ? itemOf(sel) : null;
-  const act = L.rackSel < PANEL.held ? (sel ? 'Put it on the rack' : '') : sel ? (g.net ? '' : 'Take it down') : '';
-  const detail = it ? (() => { const d = describe(it, STOCK[it.family]), G = GRADES[gradeOf(sel)]; return `<div class="rd" style="--gc:${G.color}"><div class="lcg c">${esc(G.name)} · ${esc(d.kind)}</div><div class="lcn d">${esc(it.name)}</div>${gradeBar(gradeOf(sel), G.color)}<div class="lcm c">${esc(it.maker)} · ${esc(familyWord(it.family))} · ${esc(d.better)}</div><div class="lcs">${statRows(d.stats)}</div>${it.tricks.length ? `<div class="lct">${it.tricks.map(t => `<div><b class="c">${esc(t.name)}</b> ${esc(t.text)}</div>`).join('')}</div>` : ''}<div class="lcv c">against a stock ${esc(familyWord(it.family))}</div></div>`; })() : `<div class="rd none c">Pick a gun</div>`;
-  const keys = `${act ? `<span data-k="KeyE"><b>E</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap${g.net ? '' : ` (+${scrapPay(sel)} ore)`}`}</span>` : ''}<span data-k="KeyL"><b>L</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
+  const bringOk = g.lootRule === 'bring', back = L.rackSel < PANEL.held && !!(c as any).brought?.[L.rackSel];
+  const act = L.rackSel < PANEL.held ? (sel ? (back ? 'Put it back' : 'Put it on the rack') : '') : sel && bringOk ? 'Take it down' : '';
+  const detail = rackDetail(sel);
+  const keys = `${act ? `<span data-k="KeyE"><b>E</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel && bringOk ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap (+${scrapPay(sel)} ore)`}</span>` : ''}<span data-k="Digit4"><b>${esc(rackKeyText())}</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
+  const rule = bringOk ? '' : `<div class="rw c">${esc(refuseWords(g.lootRule))}</div>`;
   const store = rack && !rack.persistent ? `<div class="rw c">Not saved: ${esc(rack.note || 'this rack only lasts while the page is open')}</div>` : '';
   e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · guns kept between matches</span></div>`
     + `<div class="rbody"><div class="rl"><div class="rs c">In your hands</div><div class="rhold">${held}</div><div class="rs c">On the rack</div><div class="rgrid">${grid}</div></div>${detail}</div>`
-    + `<div class="rf">${keys}</div>${L.note ? `<div class="rn c">${esc(L.note)}</div>` : ''}${store}`;
+    + `<div class="rf">${keys}</div>${L.note ? `<div class="rn c">${esc(L.note)}</div>` : ''}${rule}${store}`;
   e.hidden = false;
 }
 

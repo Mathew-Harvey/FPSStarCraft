@@ -699,3 +699,28 @@ body.touch .lootslots{right:auto;left:50%;bottom:118px;transform:translateX(-50%
 .lootrack .rf span{cursor:pointer}.lootrack .rf b{display:inline-block;font-family:var(--display);font-weight:400;background:var(--paper);color:var(--ink);border:3px solid var(--ink);padding:0 8px 1px;font-size:17px;margin-right:6px;box-shadow:2px 2px 0 var(--ink)}
 .lootrack .rf .hint2{margin-left:auto;font-size:14px;color:var(--muted);cursor:default}
 .lootrack .rn{padding:0 16px 10px;color:var(--yel);font-size:16px;letter-spacing:.06em}.lootrack .rw{padding:0 16px 10px;color:#ff8a7a;font-size:14px;letter-spacing:.06em}
+
+/* The menu's Rack screen and the bringing strip (src/loot/front.ts): the in-match rack panel's cards, laid in the menu. */
+#pRack[hidden]{display:none}
+.lootrack.rackscr{position:relative;left:auto;top:auto;transform:none;width:auto;max-width:1180px}
+.lootrack.rackscr .rh{flex-wrap:wrap}.lootrack.rackscr .rh .rk-src{margin-left:auto}
+.lootrack.rackscr .rd{width:360px;flex:none}
+.lootrack .rc small em{font-style:normal;background:var(--yel);color:var(--ink);padding:0 4px;letter-spacing:.06em}
+.lootrack .rc.tagged{box-shadow:3px 3px 0 var(--ink),inset 0 -4px 0 var(--yel)}
+.rk-b{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 2px}.rk-b .mini-btn.arm{background:var(--red);color:var(--ink)}
+.rk-c{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0;font-size:15px;letter-spacing:.06em;color:var(--muted)}.rk-c b{color:var(--paper);margin-left:4px}
+.rk-f i{display:inline-block;min-width:26px;text-align:center;font-style:normal;margin-left:4px;padding:0 4px;background:var(--gc);color:var(--ink);border:2px solid var(--ink);font-weight:700}
+.rk-a{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.rk-a span{background:#2c2838;border:2px solid var(--ink);padding:1px 8px;font-size:13px;letter-spacing:.08em;color:var(--yel)}
+.bstrip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px;padding:6px 10px;background:rgba(14,13,20,.85);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-family:var(--cond)}
+.bstrip .bs-h{font-family:var(--display);font-size:16px;text-transform:uppercase;background:var(--yel);color:var(--ink);padding:0 8px;border:2px solid var(--ink);transform:skewX(-8deg)}
+.bstrip .bs-g{position:relative;display:inline-flex;flex-direction:column;min-width:96px;padding:2px 8px 2px 13px;background:#221f2c;border:2px solid var(--ink);line-height:1.1}
+.bstrip .bs-g i{position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--gc)}.bstrip .bs-g b{font-size:15px;color:var(--paper)}.bstrip .bs-g small{font-size:11px;letter-spacing:.12em;color:var(--gc)}
+.bstrip .bs-none{color:#6f6a82;letter-spacing:.1em}.bstrip .bs-w{font-size:13px;letter-spacing:.06em;color:var(--muted)}
+.bstrip.off .bs-g{filter:grayscale(1);opacity:.55}.bstrip.off .bs-w{color:#ff8a7a}
+.mguns .mg{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14)}.mguns input{width:18px;height:18px;margin:0;accent-color:var(--yel)}.mguns small{font-family:var(--body,inherit);text-transform:none;letter-spacing:0;font-weight:600;font-size:13px;color:var(--paper)}.mguns input:disabled+small{opacity:.6}
+.achs{display:flex;flex-direction:column;gap:8px;margin:6px 0}
+.ach{position:relative;display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;padding:8px 14px 8px 10px;background:#1b1824;border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink),inset 0 0 0 2px var(--yel);transform:skewX(-5deg);animation:achIn .45s cubic-bezier(.2,1.6,.4,1) both;font-family:var(--cond)}
+.ach i{grid-row:1/4;width:34px;height:34px;background:var(--yel);border:3px solid var(--ink);transform:rotate(45deg) scale(.8)}
+.ach span{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--yel)}.ach b{font-family:var(--display);font-size:22px;color:#fff;-webkit-text-stroke:.08em var(--ink);paint-order:stroke fill}.ach small{font-size:14px;color:var(--muted)}
+@keyframes achIn{from{opacity:0;transform:skewX(-5deg) translateX(-30px)}to{opacity:1;transform:skewX(-5deg)}}
+@media (max-width:900px){.lootrack.rackscr .rbody{flex-direction:column}.lootrack.rackscr .rd{width:auto}.lootrack.rackscr .rgrid{grid-template-columns:repeat(3,1fr)}}

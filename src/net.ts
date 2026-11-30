@@ -21,6 +21,10 @@ export class Net {
   onClose: () => void = () => { /* set by the menu */ };
   /** Any other message from the server (the ranked queue's, see src/ranked.ts). */
   onOther: (m: any) => void = () => { /* set by the ranked panel */ };
+  /** The rack the server keeps for this name (server/racks.ts), as it last sent it: null until it has, or when it keeps none yet. */
+  rack: { items: { code: number; id: string; at: number; from?: string }[]; bring: string[] } | null = null;
+  /** The server's last word on the rack: a rack, none yet (fresh: the page may send its own once), or a refusal. */
+  onRack: (m: any) => void = () => { /* set by the menu */ };
 
   connect(url: string) {
     return new Promise<void>((res, rej) => {
@@ -36,6 +40,7 @@ export class Net {
         else if (m.t === 'lobby') { this.lobby = m; this.id = m.you; this.onLobby(m); }
         else if (m.t === 'begin') this.begin(m);
         else if (m.t === 'err') this.onError(m.msg);
+        else if (m.t === 'rack') { if (m.rack !== undefined) this.rack = m.rack; this.onRack(m); }
         else this.onOther(m);
       };
     });

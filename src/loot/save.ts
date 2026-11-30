@@ -93,7 +93,8 @@ export async function pickStore(): Promise<Store> {
 }
 
 /** Steam stat names for the counts that are sent as stats (counts field -> stat API name). */
-export const STATS: Partial<Record<keyof Counts, string>> = { racked: 'GUNS_RACKED', gold: 'ONEOFFS_RACKED', weakKills: 'WEAK_KILLS', kills: 'HAND_KILLS', matches: 'MATCHES', bringWins: 'BRING_WINS' };
+export const STATS: Partial<Record<keyof Counts, string>> = { racked: 'GUNS_RACKED', gold: 'ONEOFFS_RACKED', weakKills: 'WEAK_KILLS', kills: 'HAND_KILLS', matches: 'MATCHES', bringWins: 'BRING_WINS',
+  foundIssue: 'FOUND_ISSUE', foundTuned: 'FOUND_TUNED', foundFitted: 'FOUND_FITTED', foundPrize: 'FOUND_PRIZE', foundOneoff: 'FOUND_ONEOFF' };
 
 export interface SaveOpts {
   store: Store;            // the main store (Steam, or the browser)

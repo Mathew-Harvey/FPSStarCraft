@@ -14,8 +14,12 @@ import { GLOAM_BUILDINGS, bloomPatch } from './factions/gloam/look/art';
 import { Game } from './game';
 import { Hud } from './hud';
 import { initAudio, setVolume, setMusic, audioSeat, hush, soundsReady, sfx } from './audio';
-import { wheelGuns, savedRack } from './loot/play';
-import { pickStore, RackSave } from './loot/save';
+import { wheelGuns, savedRack, serverRack, lootBring, setRackHook, OFFLINE_PID } from './loot/play';
+import { pickStore, RackSave, BrowserStore } from './loot/save';
+import { addCounts, addItem, takeOff, scrap as scrapRack, gunId, ACHIEVEMENTS } from './loot/rack';
+import { drawRack, rackClick, bringStrip, type RackSource } from './loot/front';
+import { rackCounts } from './career';
+import { keyFor, keepKey, lobbyGunsPref } from './ranked';
 import { LocalMatch, SplitMode } from './split';
 import { TURNS, VAST, MAPS, UNIT, BLD, UPGRADES, TRAINS, UNIT_NEEDS, DIFFS, Kind, BKind, mapCode, validMap, rollMap, baseOf, sizeOf, MAP, FACTION, SIDE, STORY, setSides, setSidesCode, setTeamGame, sidesCode, fac, foeOf, isWorker } from './data';
 import { MISSIONS, STORY_JOBS, ACTS, missionSides, charterTeam, fromOldSave, Mission } from './campaign';
@@ -190,7 +194,9 @@ let camp = 0, sideDone = 0, mpOpen = true, mode = 'camp', jobI = 0, pname = '', 
 const MP_AFTER = 14;
 let net: Net | null = null;
 /** Rebindable actions: [what the game code listens for, label]. A player's choice is stored as action code to physical key. */
-let gfxI = 0, cbOn = false, optsOpen = false, fpsOn = false, fpsN = 0, fpsT = 0, fpsWorst = 0;
+/** The player's rack of guns (src/loot): see the loader near the game loop. */
+let rackSave: RackSave | null = null, rackWhy = '';
+let gfxI = 0, cbOn = false, optsOpen = false, rackTab = false, fpsOn = false, fpsN = 0, fpsT = 0, fpsWorst = 0;
 let vars: string[] = [];   // match variants switched on for skirmishes (src/career.ts)
 let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, curX = .5, moved = false;
 /** Options: the field of view across a 16:9 screen, in degrees, and the mouse speed while aimed down the sights, as a multiple (src/gunplay.ts). */
@@ -329,7 +335,7 @@ function quit() { if (net && game.net === net) { net.send({ t: 'leave' }); net.i
 $('quit').addEventListener('click', quit);
 // ---- split screen
 /** Player two without a controller: the right-hand side of the keyboard. Values are the keys the game code listens for. */
-const P2KEYS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', KeyI: 'LookU', KeyK: 'LookD', KeyJ: 'LookL', KeyL: 'LookR', KeyO: 'Mouse0', KeyP: 'Mouse2', KeyH: 'KeyE', KeyN: 'KeyR', KeyM: 'KeyC', Semicolon: 'KeyF', Quote: 'Tab', Comma: 'Wheel-', Period: 'Wheel+', Slash: 'Tool', ShiftRight: 'ShiftLeft', ControlRight: 'Space', AltRight: 'AltLeft', Digit8: 'KeyT', Digit9: 'KeyY', Digit0: 'KeyU', Backspace: 'KeyQ', Backslash: 'Mouse1', Minus: 'KeyV', BracketLeft: 'KeyZ', BracketRight: 'KeyX' };
+const P2KEYS: Record<string, string> = { Digit7: 'Digit4', ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', KeyI: 'LookU', KeyK: 'LookD', KeyJ: 'LookL', KeyL: 'LookR', KeyO: 'Mouse0', KeyP: 'Mouse2', KeyH: 'KeyE', KeyN: 'KeyR', KeyM: 'KeyC', Semicolon: 'KeyF', Quote: 'Tab', Comma: 'Wheel-', Period: 'Wheel+', Slash: 'Tool', ShiftRight: 'ShiftLeft', ControlRight: 'Space', AltRight: 'AltLeft', Digit8: 'KeyT', Digit9: 'KeyY', Digit0: 'KeyU', Backspace: 'KeyQ', Backslash: 'Mouse1', Minus: 'KeyV', BracketLeft: 'KeyZ', BracketRight: 'KeyX' };
 const PADKEYS: Record<string, string> = { E: 'Y', R: 'X', C: 'B', F: 'RB', Tab: 'LB', Space: 'A', RMB: 'LT', T: '◄', Y: '▲', U: '►', Q: '▼', Z: '▲', X: '▼', V: 'Back', B: 'R3', MMB: 'R3' };
 const KBDKEYS: Record<string, string> = { E: 'H', R: 'N', C: 'M', F: ';', Tab: "'", Space: 'R Ctrl', RMB: 'P', T: '8', Y: '9', U: '0', Q: 'Bksp', MMB: '\\', V: '-', Z: '[', X: ']' };
 const look2 = new Set<string>();
@@ -376,9 +382,9 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     // the D-pad does whatever the screen is offering
     // Guns from kills (src/loot): Y takes a drop (it is E), the D-pad's left and right swap guns, and at a barracks D-pad down opens the rack;
     // with the rack open the D-pad moves along it, Y puts or takes, and X (twice) scraps.
-    const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /<b>L<\/b>/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
+    const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /Rack at the|Close the rack/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
     if (rackOpen) { tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); if (hit(13)) g.pressed.add('ArrowDown'); if (hit(2)) { g.pressed.delete('KeyR'); g.pressed.add('Backspace'); } if (hit(1)) { g.pressed.delete('KeyC'); g.pressed.add('KeyL'); } }
-    else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'KeyL'); }
+    else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'Digit4'); }
     else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
     if (hit(9)) pause();
   } else if (game.phase === 'paused' && hit(9)) resume(true);
@@ -472,15 +478,15 @@ function showJobs() {
   $('skipCamp').hidden = camp >= STORY_JOBS && mpOpen;
 }
 function showMode() {
-  modeBtns.forEach(b => { const on = optsOpen ? b.dataset.m === 'opts' : b.dataset.m === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
-  $('pOpts').hidden = !optsOpen; $('pCamp').hidden = optsOpen || mode !== 'camp'; $('pSkirm').hidden = optsOpen || mode !== 'skirm'; $('pMulti').hidden = optsOpen || mode !== 'multi';
+  modeBtns.forEach(b => { const on = optsOpen ? b.dataset.m === 'opts' : rackTab ? b.dataset.m === 'rack' : b.dataset.m === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  const side = optsOpen || rackTab; $('pOpts').hidden = !optsOpen; $('pRack').hidden = !rackTab; $('pCamp').hidden = side || mode !== 'camp'; $('pSkirm').hidden = side || mode !== 'skirm'; $('pMulti').hidden = side || mode !== 'multi'; showBring();
   $('multiBtn').classList.toggle('locked', !mpOpen); $('multiNote').textContent = mpOpen ? 'Online or one screen' : 'Locked. Finish Act 1.';
   $('mLocked').hidden = mpOpen; $('mJoin').hidden = !mpOpen || !!(net && net.lobby && net.lobby.code); $('mLobby').hidden = !mpOpen || !(net && net.lobby && net.lobby.code);
   $('mTitle').textContent = mpOpen ? 'Joint operations: cleared' : 'Joint operations: locked';
   $('mText').textContent = mpOpen ? 'You are cleared for multiplayer. Make a lobby and read its code out to your crew, or join one with theirs. Two players on one machine can play split screen from Same screen below.' : 'The Charter does not let strangers share a payroll. Finish Act 1 of the campaign to unlock multiplayer, or use the unlock button on the Campaign tab if you have done them before.';
   showJobs(); showFront();
 }
-modeBtns.forEach(b => b.addEventListener('click', () => { optsOpen = b.dataset.m === 'opts'; if (optsOpen) { showMode(); return; } mode = (b.dataset.m || 'camp') as typeof mode; save(); showMode(); if (mode !== 'multi') { const w = want(); if (game.mapI !== w.map || game.mission !== w.m) fresh(); } }));
+modeBtns.forEach(b => b.addEventListener('click', () => { optsOpen = b.dataset.m === 'opts'; rackTab = b.dataset.m === 'rack'; if (optsOpen || rackTab) { showMode(); if (rackTab) showRack(); return; } mode = (b.dataset.m || 'camp') as typeof mode; save(); showMode(); if (mode !== 'multi') { const w = want(); if (game.mapI !== w.map || game.mission !== w.m) fresh(); } }));
 $('jobs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b || b.disabled) return; if (b.dataset.a !== undefined) { const a = +b.dataset.a; const list = MISSIONS.map((m, i) => i).filter(i => MISSIONS[i].act === a && jobOpen(i)); if (list.length) jobI = list[list.length - 1]; } else jobI = +(b.dataset.j || 0); showJobs(); const w = want(); if (game.mapI !== w.map || game.mission !== w.m) fresh(); });
 $('skipCamp').addEventListener('click', () => { camp = STORY_JOBS; mpOpen = true; save(); showMode(); });
 // ---- Front end: the title (three panels, one per side), Home (plates over your side's hero, the next job, a quick match) and the inner screens
@@ -558,7 +564,10 @@ async function mpConnect(then: (n: Net) => void) {
   if (!srv) { mErr('This copy of the game is not on a game server, so there is nobody to connect to. Open the game from its server address, or paste a server address above.'); return; }
   if (net && net.open) { then(net); return; }
   mErr('Connecting...'); const n = new Net();
-  n.onLobby = l => { showLobby(l); if (l.code) { mErr(''); lastCode = l.code; } }; n.onError = m => mErr(m);
+  n.onLobby = l => { showLobby(l); if (l.code) { mErr(''); lastCode = l.code; } showBring(); }; n.onError = m => mErr(m);
+  // The rack the server keeps for this name (server/racks.ts): its key is kept beside the ranked one; with none kept yet, this machine's own
+  // rack is sent once to start it. After that the server's copy is the one online.
+  n.onRack = m => { if (m.key) keepKey(m.name || pname, m.key); if (m.err) mErr(m.err); if (m.fresh && rackSave && !rackSave.readOnly && rackSave.rack.items.length) n.send({ t: 'rackup', rack: rackSave.rack }); if (m.refused) mErr(`Rack: ${m.refused}`); showBring(); if (rackTab) showRack(); };
   n.onClose = () => { net = null; if (game.net === n) { game.net = null; toMenu(); } showMode(); if (lastCode) { mCode.value = lastCode; mErr('Lost the connection. Press Join to get back into lobby ' + lastCode + '.'); } else mErr('Lost the connection to the server.'); };
   // A match from the server waits for every side's art (its world pictures queue up in the Net meanwhile).
   n.onBegin = m => { const f = m.mt?.facs ? [...new Set(m.mt.facs as number[])] : [Math.floor((m.out ?? 1) / 3), (m.out ?? 1) % 3]; if (artGate(f, () => netBegin(n, m))) netBegin(n, m); };
@@ -566,8 +575,8 @@ async function mpConnect(then: (n: Net) => void) {
   try { await n.connect(srv); net = n; mErr(''); then(n); } catch (e) { mErr(String((e as Error).message || e) + ' Check the server address.'); }
 }
 watchInit({ begin: netBegin, connect: mpConnect, server: () => mServer.value.trim() || defaultServer(), name: () => mName.value.trim().slice(0, 14) || 'Rigger', code: () => mCode.value, net: () => net, err: mErr });
-$('mCreate').addEventListener('click', () => mpConnect(n => n.send({ t: 'create', name: pname })));
-$('mJoinBtn').addEventListener('click', () => { const c = mCode.value.trim().toUpperCase(); if (c.length !== 5) { mErr('Lobby codes are five letters.'); return; } mpConnect(n => n.send({ t: 'join', code: c, name: pname })); });
+$('mCreate').addEventListener('click', () => mpConnect(n => { n.send({ t: 'create', name: pname, key: keyFor(pname) }); if (lobbyGunsPref()) n.send({ t: 'set', guns: true }); }));
+$('mJoinBtn').addEventListener('click', () => { const c = mCode.value.trim().toUpperCase(); if (c.length !== 5) { mErr('Lobby codes are five letters.'); return; } mpConnect(n => n.send({ t: 'join', code: c, name: pname, key: keyFor(pname) })); });
 mCode.addEventListener('keydown', e => { if (e.key === 'Enter') $('mJoinBtn').click(); });
 $('mLeave').addEventListener('click', () => { net?.send({ t: 'leave' }); });
 $('mSide').addEventListener('click', () => { const l = net?.lobby, me = l?.players.find(p => p.id === l.you), c = l?.out ?? 1, outT = c % 3 === Math.floor(c / 3) ? c % 3 + 3 : c % 3; net?.send({ t: 'team', v: me && me.team === outT ? 0 : 1 }); });
@@ -687,10 +696,45 @@ let last = performance.now(), freeShown = false;
 let still = false;
 /** The player's rack of guns (src/loot): loaded once from the best store this machine has (Steam, the browser's storage, else memory) and
  *  handed to each match the first time that match has loot. Browser only: the match server never sees it. */
-let rackSave: RackSave | null = null, rackWhy = '';
-void (async () => { try { const store = await pickStore(), s = new RackSave({ store }); await s.load(); rackSave = s; rackWhy = store.name === 'memory' ? 'no storage on this browser: racked guns last until the page closes' : s.readOnly ? 'saved by a newer version of the game: read only' : ''; } catch (e) { rackWhy = 'the rack could not be loaded'; } })();
+void (async () => { try { const store = await pickStore(), s = new RackSave({ store, local: store.name === 'steam' ? new BrowserStore() : null }); await s.load(); rackSave = s; showBring(); showRack(); rackWhy = store.name === 'memory' ? 'no storage on this browser: racked guns last until the page closes' : s.readOnly ? 'saved by a newer version of the game: read only' : ''; } catch (e) { rackWhy = 'the rack could not be loaded'; } })();
 addEventListener('pagehide', () => { void rackSave?.flush(); });
-function lootRack(g: Game) { if (g.loot && !g.loot.rack && rackSave) g.loot.rack = savedRack(rackSave, !rackWhy, rackWhy); }
+/** The rack a match's panel shows: online the server's copy (it changes through server commands), else this machine's. */
+function lootRack(g: Game) { if (!g.loot || g.loot.rack) return; if (net && g.net === net) g.loot.rack = serverRack(() => net?.rack?.items ?? []); else if (rackSave) g.loot.rack = savedRack(rackSave, !rackWhy, rackWhy); }
+/** Bring two, offline: once a person's match is under way, the two marked guns wait for the first barracks (src/loot/play.ts lootBring). A
+ *  skirmish as the Veyl or the Gloam, and split screen, run on a host game: player one brings, and what the rack at its barracks changes is
+ *  saved to this machine's rack. Online the server does all of this. */
+const BROUGHT = new WeakSet<Game>();
+function bringIn() {
+  if (!rackSave || rackSave.readOnly || cutP.on || !$('menu').hidden) return;
+  const host = split ? split.host : !game.net && game.phase === 'play' && game.me ? game : null; if (!host || BROUGHT.has(host)) return; BROUGHT.add(host);
+  if (split) setRackHook(host, (_pid, op, code, id) => { rackSave?.change(r => op === 'put' ? (id ? { ok: true, rack: r } : addItem(r, { code, id: gunId(code, Date.now(), r.items.length), at: Date.now(), from: 'match' })) : op === 'take' ? takeOff(r, id, Date.now()) : scrapRack(r, id, Date.now())); });
+  const r = rackSave.rack, list = r.bring.map(id => r.items.find(x => x.id === id)).filter(Boolean).map(x => ({ id: x!.id, code: x!.code }));
+  if (list.length) lootBring(host, split ? 1 : OFFLINE_PID, list);
+}
+/** A match is over: what it adds to the rack's counts, and a toast on the end screen for each achievement that newly earned. */
+async function rackEnd(g: Game) {
+  const box = $('endAch'); box.hidden = true; box.innerHTML = ''; if (!rackSave || rackSave.readOnly || !g.me && !g.tally.kills) return;
+  rackSave.change(r => addCounts(r, rackCounts(g), Date.now())); const fresh = await rackSave.fire(); void rackSave.flush();
+  if (!fresh.length) return; box.innerHTML = fresh.map((id, i) => { const a = ACHIEVEMENTS.find(x => x.id === id)!; return `<div class="ach" style="animation-delay:${i * .35}s"><i></i><span>Achievement</span><b>${a.name}</b><small>${a.text}</small></div>`; }).join(''); box.hidden = false;
+}
+/** The Rack screen's copies: this machine's, and the server's while connected and it keeps one. */
+function rackSources(): RackSource[] {
+  const out: RackSource[] = [];
+  if (rackSave) { const s = rackSave; out.push({ id: 'local', name: 'On this machine', rack: () => s.rack, canScrap: true, change: fn => { const res = s.change(fn); void s.flush(); return { ok: res.ok, why: (res as any).why }; },
+    note: () => s.readOnly ? 'Saved by a newer version of the game: read only.' : rackWhy ? `Not saved: ${rackWhy}.` : '' }); }
+  if (net && net.rack) { const n = net; out.push({ id: 'server', name: 'On the server (online)', rack: () => n.rack as any, canScrap: false, change: fn => { const res = fn(n.rack as any); if (res.ok) n.send({ t: 'bring', ids: res.rack.bring }); return { ok: res.ok, why: (res as any).why }; },
+    note: () => 'The server keeps this copy for your name online. Guns on it are scrapped from the rack at your barracks in a match.' }); }
+  return out;
+}
+function showRack() { if (rackTab) drawRack($('pRack'), rackSources()); }
+$('pRack').addEventListener('click', e => { if (rackClick(e.target as HTMLElement, rackSources())) { showRack(); showBring(); } });
+/** The "bringing" strips: on the skirmish card, the campaign brief and the lobby (the server's copy there, with what the lobby allows). */
+function showBring() {
+  const local = rackSave?.rack ?? null; $('mcBring').innerHTML = bringStrip(local); $('bBring').innerHTML = bringStrip(local);
+  const l = net?.lobby as any, vs = l && l.players && (l.players as { team: number }[]).some(p => p.team >= 0 && p.team !== l.players.find((q: any) => q.team >= 0)?.team);
+  $('mBring').innerHTML = !l || !l.code ? '' : bringStrip(net?.rack as any ?? null, l.ranked ? 'Ranked: no racked guns come in.' : vs && !l.guns ? 'Versus with Brought guns off: none come in.' : net?.rack ? '' : 'The server keeps no rack for your name yet.');
+  { const n = rackSave?.rack.items.length ?? 0, b = rackSave?.rack.bring.length ?? 0; const e = $('plRack'); if (e) e.textContent = n ? `${n} racked, bringing ${b}` : 'Your guns, and the two you bring'; }
+}
 function frame(now: number) {
   // The first frame's time stamp can be earlier than the moment this script set `last` (a long boot), which made dt about -18 s:
   // the screen flash and shake then grew instead of fading (to about 46) and whitened the first frames of a match.
@@ -705,7 +749,7 @@ function frame(now: number) {
     padPoll(dt);
     audioSeat(.65, 0); game.update(dt); audioSeat(.65, 1); game2.update(dt); audioSeat(1, 0);
   } else { if (split && game.phase !== 'paused') split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
-  lootRack(game); if (game2) lootRack(game2);
+  lootRack(game); if (game2) lootRack(game2); bringIn();
   if (fpsOn) { fpsN++; fpsT += dt; fpsWorst = Math.max(fpsWorst, dt); if (fpsT >= .5) { const info = pipe.renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsT)} fps · worst ${Math.round(fpsWorst * 1000)} ms · ${pipe.w | 0}×${pipe.h | 0} · ${game.units.length} units`; fpsN = 0; fpsT = 0; fpsWorst = 0; void info; } }
   const GL = SIDE.out === 2, classic = fac(SIDE.home) === 0 && fac(SIDE.out) !== 0, hqN = (t: number) => BLD[FACTION[t].hq].name;
   if (game.story) { /* a story job writes its own end screen */ }
@@ -715,7 +759,7 @@ function frame(now: number) {
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl' && GL) { $('endTitle').textContent = game.won ? 'The Gloam take the valley' : 'The swarm withers'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is chewed to scrap. The Bloom runs to the horizon.' : 'The last Mother Cap is mulch. The crew are already burning the carpet.'; }
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl') { $('endTitle').textContent = game.won ? 'The Veyl take the valley' : 'The Chorus falls silent'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is down. The Ironhold dig somewhere else now.' : 'The last Choir Stone broke. The crew are already pricing the glass.'; }
   if (game.phase === 'over' && !ended && split && classic && splitVs && game2 && !game.story) { $('endTitle').textContent = game.won ? 'Ironhold holds the valley' : GL ? 'The Gloam take the valley' : 'The Veyl take the valley'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? (GL ? 'Player one squashed every Mother Cap. Player two, the Bloom is drying out.' : 'Player one broke every Choir Stone. Player two, the singing has stopped.') : 'Player two broke the Headframe. Player one, the Charter will be billing your next of kin.'; }
-  if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
+  if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); void rackEnd(game); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
   // Drop the render resolution if the machine can't keep up, and bring it back if it can.
   // A machine that is far behind should not have to suffer fifty frames before the picture gets lighter, so very slow frames count for more.
   if (dt > .034) { slow += dt > .15 ? 10 : dt > .07 ? 3 : 1; fast = 0; } else if (dt < .02) { fast++; slow = Math.max(0, slow - 1); }

@@ -435,7 +435,7 @@ void main(){
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
 export const READ = {
   far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
-  ink: { on: 0, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
+  ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }, { l: .5, k: 0, sat: 1, lift: 0 }],
   rim: { near: 0, far: 0, d0: 6, d1: 30 },
   ground: { from: 15, full: 25, to: 80, amt: 0 },

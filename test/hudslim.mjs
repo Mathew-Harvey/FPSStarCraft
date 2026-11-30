@@ -59,7 +59,9 @@ const measure = p => p.evaluate(() => {
   cam.layers.set(2); rd.setRenderTarget(null); rd.setClearColor(0xff00ff, 1); rd.clear(); rd.render(g.scene, cam); cam.layers.mask = was;
   const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
   let vm = 0; for (let i = 0; i < px.length; i += 4) if (!(px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245)) vm++;
-  return { kind: g.me.kind, hud: +(n / (gw * gh) * 100).toFixed(2), vm: +(vm / (bw * bh) * 100).toFixed(2), centre, slim: document.getElementById('hud').classList.contains('slim') };
+  // what the match was doing when the view model was measured: printed only when a view-model check fails, to say why
+  const why = JSON.stringify({ kind: g.me.kind, alive: g.me.alive, hp: Math.round(g.me.hp), phase: g.phase, stat: +g.staticT.toFixed(2), cmd: +g.cmd.z.toFixed(3), draw: +g.drawT.toFixed(2), reload: +g.reloadT.toFixed(2), ads: +g.ads.toFixed(2), fov: +cam.fov.toFixed(1), box: g.vmBox ? +g.vmBox.scale.x.toFixed(3) : null, seen: Object.keys(g.vm).filter(k => g.vm[k].visible), moving: !!g.me.moving, t: +g.time.toFixed(1), buf: bw + 'x' + bh });
+  return { why, kind: g.me.kind, hud: +(n / (gw * gh) * 100).toFixed(2), vm: +(vm / (bw * bh) * 100).toFixed(2), centre, slim: document.getElementById('hud').classList.contains('slim') };
 });
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n); face(); folded(); }, n); await p.waitForTimeout(400); };
 
@@ -111,12 +113,12 @@ try {
   check(Math.abs(b2.s / b0.s - .7) < .01, `HUD size 70% draws it at .7 (${b2.s.toFixed(2)})`);
   await p.evaluate(() => { const e = document.getElementById('hudScale'); e.value = '100'; e.dispatchEvent(new Event('input')); step(2); });
   // ---- the field of view at 120: taken, saved, the camera wider, and the gun drawn the same size as at 100
-  const vm100 = (await measure(p)).vm;
+  const m100 = await measure(p), vm100 = m100.vm;
   await p.evaluate(() => { const e = document.getElementById('fovH'); e.value = '120'; e.dispatchEvent(new Event('input')); }); await p.waitForTimeout(800); await settle(p, 30);
   r = await p.evaluate(() => ({ g: __ore.game.fovH, saved: JSON.parse(localStorage.getItem('ore-else')).fov, max: +document.getElementById('fovH').max, cam: __ore.game.cam.fov }));
-  const vm120 = (await measure(p)).vm;
+  const m120 = await measure(p), vm120 = m120.vm;
   check(r.max === 120 && r.g === 120 && r.saved === 120 && r.cam > 85, `field of view 120 is accepted (slider top ${r.max}, game ${r.g}, saved ${r.saved}, camera ${r.cam.toFixed(1)} degrees tall)`);
-  check(Math.abs(vm120 - vm100) < vm100 * .15, `the rifle covers about the same share at 120 as at 100 (${vm120}% and ${vm100}%): it is drawn with its own field of view`);
+  check(Math.abs(vm120 - vm100) < vm100 * .15, `the rifle covers about the same share at 120 as at 100 (${vm120}% and ${vm100}%): it is drawn with its own field of view${Math.abs(vm120 - vm100) < vm100 * .15 ? '' : `\n    at 100: ${m100.why}\n    at 120: ${m120.why}`}`);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/hudslim-fov120.jpg`, type: 'jpeg', quality: 85 });
   await p.close();
 } finally { await b.close(); }

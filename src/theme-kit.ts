@@ -9,11 +9,11 @@ import { near as nearGround, h as groundH } from './terrain';
 export type Dice = (a?: number, b?: number) => number;
 export const dice = (s: number): Dice => { let v = (Math.abs(Math.floor(s)) % 2147483645) + 1; return (a = 0, b = 1) => { v = (v * 16807) % 2147483647; return a + (b - a) * (v - 1) / 2147483646; }; };
 /** One plain piece of rock noted while the world was laid out, with the numbers it was laid out with (see buildWorld). */
-export interface Pending { id: number; kind: 'mesa' | 'butte' | 'spire' | 'rock' | 'crystal' | 'archLeg' | 'archTop'; a: Record<string, number> }
+export interface Pending { id: number; kind: 'mesa' | 'butte' | 'spire' | 'rock' | 'crystal' | 'archLeg' | 'archTop' | 'hauler'; a: Record<string, number> }
 /** A theme's shape for one kind of rock: it builds into `g` in world metres (the arch in its own frame, x along the road), using `D` for any variety. */
 export type Shape = (g: THREE.Group, a: Record<string, number>, D: Dice) => void;
 export interface Art {
-  /** Shapes that replace what a mesa, butte, spire, boulder, crystal growth or the arch look like. */
+  /** Shapes that replace what a mesa, butte, spire, boulder, crystal growth, the arch or the wrecked hauler look like. */
   shapes?: Partial<Record<Pending['kind'], Shape>>;
   /** Materials of the plain world swapped for others of the theme's (scrub for salt crust, say), by their names in M. */
   swap?: Record<string, string>;
@@ -56,6 +56,17 @@ export class Kit {
   put(x: number, z: number, ry: number, r: number, build: (g: THREE.Group) => void) { const g = new THREE.Group(); g.position.set(x, this.y(x, z), z); g.rotation.y = ry; build(g); this.flat.add(g); this.taken.push([x, z, r]); return g; }
   /** The same for a prop with moving parts: it is kept as its own group, and `tick` moves it every frame. */
   moving(x: number, z: number, ry: number, r: number, build: (g: THREE.Group) => ((t: number) => void) | void) { const g = new THREE.Group(); g.position.set(x, this.y(x, z), z); g.rotation.y = ry; const f = build(g); this.live.push(g); this.taken.push([x, z, r]); if (f) this.anim.push(f); return g; }
+  /** Puts down up to `n` props `r` metres round where players spend their time: round the yards and the outpost (38 to 56 m out), round
+   *  each ore field (just outside it), or along the edge of the road, each turned to face the yard, the field or the road. */
+  around(where: 'yard' | 'site' | 'road', n: number, r: number, build: (g: THREE.Group, i: number) => void, tries = n * 14) {
+    const D = this.D, cs: number[][] = where === 'yard' ? [[0, 0], [OUTPOST.x, OUTPOST.z], ...(MAP.starts || [])] : where === 'site' ? (MAP.sites || [MAP.exp]) as number[][] : [];
+    let k = 0;
+    for (let i = 0; i < tries && k < n; i++) { let x: number, z: number, ry: number;
+      if (where === 'road') { const s = D(8, ROAD.len - 6), off = (D() < .5 ? -1 : 1) * D(5.8 + r, 8.5 + r); x = ROAD.x + ROAD.dx * s - ROAD.dz * off; z = ROAD.z + ROAD.dz * s + ROAD.dx * off; ry = Math.atan2(ROAD.dz * off, -ROAD.dx * off) + D(-.3, .3); }
+      else { const c = cs[Math.floor(D(0, cs.length))], a = D(0, 6.28), d = where === 'yard' ? D(38, 56) : D(25 + r, 33 + r); x = c[0] + Math.cos(a) * d; z = c[1] + Math.sin(a) * d; ry = Math.atan2(c[0] - x, c[1] - z) + D(-.4, .4); }
+      if (!this.open(x, z, r, { road: where === 'road', base: where === 'yard' })) continue; const kk = k++; this.put(x, z, ry, r, g => build(g, kk)); }
+    return k;
+  }
   /** Keeps a spot so nothing else is put there (for a landmark's footprint). */ keep(x: number, z: number, r: number) { this.taken.push([x, z, r]); }
   /** A lamp at a point given in a prop's own frame. */
   lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateMatrixWorld(true); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }

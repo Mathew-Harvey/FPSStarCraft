@@ -20,11 +20,11 @@ let plainRock: THREE.Texture | null = null;
 export function applyLook(T: Theme) {
   const art = ART[T.id], g = M.ground, gu = g?.uniforms;
   if (gu?.uGP) { (T.ground.pal.length ? T.ground.pal : GROUND_PAL).forEach((c, i) => gu.uGP.value[i].set(c[0], c[1], c[2])); gu.uSheen.value = T.ground.sheen || 0; gu.uChanN.value = 0; const ch = T.ground.chan; if (ch) { gu.uChanC.value.set(...ch.col); gu.uChanB.value.set(...ch.bank); gu.uChanW.value = ch.w; gu.uChanV.value = ch.v; gu.uChanE.value = ch.glow; }
-    const f = T.ground.feats; setDefs(g, { G_LINE: f.includes('line'), G_SALT: f.includes('salt'), G_WET: f.includes('wet'), G_CHAN: f.includes('chan') }); }
+    const f = T.ground.feats; setDefs(g, { G_LINE: f.includes('line'), G_SALT: f.includes('salt'), G_WET: f.includes('wet'), G_CHAN: f.includes('chan'), G_DRY: f.includes('dry') }); }
   const cu = M.mesa?.uniforms; if (cu?.uCB) { (T.cliff.pal.length ? T.cliff.pal : CLIFF_PAL).forEach((c, i) => cu.uCB.value[i].set(c[0], c[1], c[2])); setDefs(M.mesa, { C_WET: T.cliff.feats.includes('wet') }); }
   const ru = M.rockB?.uniforms; if (ru) { if (!plainRock) plainRock = ru.uMap.value; ru.uMap.value = art?.rockTx && TX[art.rockTx] ? TX[art.rockTx] : plainRock; ru.uColor.value.setRGB(...T.cliff.rock); }
   PLACE.on = T.id === 'frontier' ? null : T.light;
-  const a = T.air; LOOK.specks = a.specks; LOOK.speckN = a.n; LOOK.speckCol = a.col || null; LOOK.fall = a.fall || 0; LOOK.size = a.size || 1; LOOK.rain = a.rain || 0; LOOK.shimmer = a.shimmer || 0;
+  const a = T.air; LOOK.specks = a.specks; LOOK.speckN = a.n; LOOK.speckCol = a.col || null; LOOK.fall = a.fall || 0; LOOK.size = a.size || 1; LOOK.rain = a.rain || 0; LOOK.shimmer = a.shimmer || 0; LOOK.sat = a.sat || 1;
 }
 
 /** Builds the theme into the world: called by buildWorld once the plain world is laid out, on dice of its own. */

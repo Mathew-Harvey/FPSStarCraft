@@ -1,0 +1,143 @@
+// The Maps screen of Skirmish: one tall card per skirmish map in place of the old row of map buttons (which stay in the page, hidden,
+// so every id and test that clicks them still works). Picking a card plays that map's opening flight full screen behind the menu
+// (src/flyover.ts); its last shot, the whole map turning slowly, stays behind the map card, which has the sizes, who starts where,
+// the ore fields and Play. A map already watched goes straight to the last shot; Watch intro plays it again.
+// The cards come from MAPS, so a map added later gets a card with nothing changed here. Each card shows assets/menu/map-<base>.webp
+// when there is one (the build puts it in the CSS as --map<base>), and otherwise a picture of the map taken from the game itself.
+import { MAPS, MAP, SIDE, FACTION, SIZES, baseOf, sizeOf, compass, homeXZ } from './data';
+import { fly, strokesOf, drawStrokes } from './flyover';
+import type { Game } from './game';
+
+export interface PickerHost {
+  game(): Game; fresh(): void; start(): void; pickMap(i: number): void; pickSize(s: number): void; mapI(): number;
+  /** Which side the player picked (0 Ironhold, 1 Veyl, 2 Gloam): Ironhold holds the home end, anyone else the far end. */ sideI(): number;
+  matchFacs(): number[]; artGate(facs: number[], later: () => void): boolean; audio(): void; low(): boolean;
+  /** The canvas the game draws on, for taking a card's picture. */ canvas: HTMLCanvasElement;
+}
+/** The maps that get a card: every map that is not a story job's or a team map. */
+export const skirmishMaps = () => MAPS.map((m, i) => ({ m, i })).filter(x => !x.m.set && !x.m.ring);
+const SEEN = 'ore-intro-seen', PIC = 'ore-mappic-1-';
+const seen = (): Record<string, 1> => { try { return JSON.parse(localStorage.getItem(SEEN) || '{}') || {}; } catch { return {}; } };
+const markSeen = (code: number) => { try { const s = seen(); s[code % 100] = 1; localStorage.setItem(SEEN, JSON.stringify(s)); } catch { /* no storage */ } };
+const css = (name: string) => { try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); } catch { return ''; } };
+
+const CSS = `
+#mpStrip{display:flex;gap:14px;margin:4px 0 14px;overflow-x:auto;padding:4px 10px 12px 4px;scroll-snap-type:x proximity}
+#mpStrip .mpc{position:relative;flex:0 0 auto;width:clamp(150px,14vw,200px);aspect-ratio:3/4.3;padding:0;border:4px solid var(--ink);background:#1b1822 center/cover no-repeat;box-shadow:6px 6px 0 var(--ink);transform:skewX(-3deg);cursor:pointer;scroll-snap-align:start;overflow:hidden;color:var(--paper);text-align:left;font:inherit;transition:transform .15s,box-shadow .15s}
+#mpStrip .mpc:hover{transform:skewX(-3deg) translate(-2px,-3px);box-shadow:9px 9px 0 var(--ink)}
+#mpStrip .mpc:focus-visible{outline:4px solid var(--teal);outline-offset:3px}
+#mpStrip .mpc.on{box-shadow:6px 6px 0 var(--yel),0 0 0 3px var(--yel)}
+#mpStrip .mpc canvas.pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#mpStrip .mpc canvas.nm{position:absolute;left:0;right:0;bottom:28%;width:100%;height:30%}
+#mpStrip .mpc::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,13,20,0) 40%,rgba(14,13,20,.92) 88%);pointer-events:none}
+#mpStrip .mpc small{position:absolute;z-index:1;left:10px;right:10px;bottom:10px;font-family:var(--cond);font-weight:700;font-size:13px;line-height:1.15;letter-spacing:.06em;text-transform:uppercase;color:var(--paper)}
+#mpStrip .mpc .seen{position:absolute;z-index:1;top:8px;right:8px;font-family:var(--cond);font-weight:700;font-size:11px;letter-spacing:.2em;text-transform:uppercase;padding:2px 6px;background:var(--ink);color:var(--muted)}
+#mpStrip .mpc .nm{z-index:1}
+#maps.mpRest{margin-top:0}
+#mpCard{position:absolute;z-index:6;top:5vh;right:3vw;bottom:5vh;width:min(420px,34vw);display:flex;flex-direction:column;gap:12px;padding:20px 22px 18px;background:rgba(21,19,28,.94);border:5px solid var(--ink);box-shadow:9px 9px 0 var(--ink);color:var(--paper);transform:translateX(calc(100% + 6vw));transition:transform .7s cubic-bezier(.2,.8,.2,1);overflow-y:auto;font-family:var(--cond)}
+#mpCard.on{transform:none}
+#mpCard canvas.ttl{width:100%;height:96px;flex:0 0 auto}
+#mpCard .place{margin:-6px 0 2px;font-weight:700;font-size:15px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+#mpCard h5{margin:4px 0 0;font-family:var(--cond);font-weight:700;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
+#mpCard .szs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#mpCard .szs button{font:inherit;font-weight:700;font-size:15px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:7px 10px;color:var(--paper);background:var(--panel);border:3px solid var(--ink);cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+#mpCard .szs button small{display:block;font-size:11px;letter-spacing:.06em;color:var(--muted)}
+#mpCard .szs button.on{background:var(--yel);color:var(--ink)} #mpCard .szs button.on small{color:var(--ink)}
+#mpCard .who{display:flex;flex-direction:column;gap:6px;font-size:16px;font-weight:600}
+#mpCard .who b{font-family:var(--display);font-weight:400;font-size:20px;letter-spacing:.03em;margin-right:6px} #mpCard .who .y b{color:var(--yel)} #mpCard .who .f b{color:var(--teal)}
+#mpCard .ores{font-size:16px;font-weight:600} #mpCard .ores b{font-family:var(--display);font-weight:400;font-size:26px;color:var(--ore);margin-right:6px}
+#mpCard .acts{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;padding-top:6px}
+#mpCard .acts .go{font-size:clamp(24px,2.6vw,34px)}
+#mpCard .lnk{font:inherit;font-weight:700;font-size:14px;letter-spacing:.2em;text-transform:uppercase;background:none;border:0;border-bottom:2px solid currentColor;padding:2px 0;color:var(--paper);cursor:pointer}
+#mpCard .lnk:hover{color:var(--yel)} #mpCard .lnk.back{color:var(--muted)}
+#mpCard .bug{min-height:0;display:flex;justify-content:flex-end}
+`;
+
+/** Takes a picture of a map for its card: the map's last shot, drawn once by the game into its own canvas and kept as a small JPEG. */
+function snap(H: PickerHost, base: number): string {
+  const g = H.game(), sideP = H.sideI() === 0 ? SIDE.home : SIDE.out, sideE = sideP === SIDE.home ? SIDE.out : SIDE.home;
+  fly.start(g, { P: sideP, E: sideE, last: true, pic: true }); fly.step(2, true);
+  const src = H.canvas, w = src.width, h = src.height, cw = Math.round(Math.min(w, h * .7)), out = document.createElement('canvas'); out.width = 300; out.height = 430;
+  out.getContext('2d')!.drawImage(src, (w - cw) / 2, 0, cw, h, 0, 0, 300, 430); fly.stop();
+  let url = ''; try { url = out.toDataURL('image/jpeg', .78); localStorage.setItem(PIC + base, url); } catch { /* no storage: the picture lasts for this visit */ }
+  return url;
+}
+
+export function initPicker(H: PickerHost) {
+  if (!document.getElementById('mpCss')) { const s = document.createElement('style'); s.id = 'mpCss'; s.textContent = CSS; document.head.appendChild(s); }
+  const maps = document.getElementById('maps')!, strip = document.createElement('div'); strip.id = 'mpStrip'; strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'Map');
+  maps.parentElement!.insertBefore(strip, maps); maps.classList.add('mpRest');
+  // The old buttons for the skirmish maps go out of sight; the team maps keep theirs in the second row.
+  const old = Array.from(maps.querySelectorAll('button')) as HTMLButtonElement[], cards = new Map<number, HTMLButtonElement>(), pics = new Map<number, string>();
+  old.forEach((b, i) => { const base = +(b.dataset.b ?? i); if (!MAPS[base]?.ring && !MAPS[base]?.set) b.hidden = true; });
+  const nameOn = (cv: HTMLCanvasElement, txt: string) => {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth * dpr || 400, Hh = cv.clientHeight * dpr || 120; cv.width = W; cv.height = Hh; const c = cv.getContext('2d')!; c.clearRect(0, 0, W, Hh);
+    const P = strokesOf(txt.toUpperCase(), 100, 1400); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const k = Math.min(W * .9 / (x1 - x0), Hh * .8 / (y1 - y0)); c.save(); c.translate(W / 2 - (x0 + x1) / 2 * k, Hh / 2 - (y0 + y1) / 2 * k); c.rotate(-.03); c.scale(k, k);
+    for (const [d, col] of [[5, '#ff4f9a'], [2.5, '#0e0d14'], [0, '#ffc21a']] as [number, string][]) { c.fillStyle = col; drawStrokes(c, P, d * dpr / k, d * dpr / k, P.length); } c.restore();
+  };
+  const paint = (base: number) => { const el = cards.get(base); if (!el) return; const v = css('--map' + base), u = pics.get(base); el.style.backgroundImage = v || (u ? `url(${u})` : ''); };
+  const build = () => {
+    strip.innerHTML = ''; cards.clear(); const s = seen();
+    for (const { m, i } of skirmishMaps()) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mpc'; b.dataset.b = String(i); b.setAttribute('aria-label', `${m.name}: ${m.blurb}`);
+      b.innerHTML = `<canvas class="nm"></canvas><small>${m.blurb}</small>${s[i] !== undefined || Object.keys(s).some(k => +k % 10 === i) ? '<span class="seen">Seen</span>' : ''}`;
+      b.addEventListener('click', () => choose(i)); strip.appendChild(b); cards.set(i, b);
+      try { const u = localStorage.getItem(PIC + i); if (u) pics.set(i, u); } catch { /* no storage */ }
+      paint(i); requestAnimationFrame(() => nameOn(b.querySelector('canvas.nm') as HTMLCanvasElement, m.name));
+    }
+    mark();
+  };
+  const mark = () => { const cur = baseOf(H.mapI()); for (const [i, b] of cards) { b.classList.toggle('on', i === cur); b.setAttribute('aria-pressed', String(i === cur)); } };
+
+  // ---- the map card, over the last shot
+  const card = document.createElement('aside'); card.id = 'mpCard'; card.setAttribute('aria-label', 'Map');
+  card.innerHTML = `<canvas class="ttl"></canvas><p class="place"></p><h5>Size</h5><div class="szs" role="group" aria-label="Map size"></div><h5>Who starts where</h5><div class="who"></div><h5>Ore</h5><div class="ores"></div>
+    <div class="acts"><button class="go" id="mpPlay" type="button">Play</button><button class="lnk" id="mpWatch" type="button">Watch intro</button><button class="lnk back" id="mpBack" type="button">Back</button></div><div class="bug" id="mpBug"></div>`;
+  (document.getElementById('game') || document.body).appendChild(card);
+  const inset = (): [number, number] => { if (!card.classList.contains('on')) return [0, 0]; const r = card.getBoundingClientRect(), W = innerWidth || 1; return [Math.min(.5, (W - r.left + 12) / W), 0]; };
+  const sides = () => { const P = H.sideI() === 0 ? SIDE.home : SIDE.out; return { P, E: P === SIDE.home ? SIDE.out : SIDE.home }; };
+  const fill = () => {
+    const g = H.game(), { P, E } = sides(), [mx, mz] = MAP.mid || [0, 0], where = (t: number) => { const [x, z] = homeXZ(t); return compass(x - mx, z - mz); };
+    nameOn(card.querySelector('canvas.ttl') as HTMLCanvasElement, MAP.name);
+    (card.querySelector('.place') as HTMLElement).textContent = (MAP as any).place || MAP.blurb;
+    const sz = sizeOf(H.mapI()), szs = card.querySelector('.szs') as HTMLElement;
+    szs.innerHTML = [1, 0, 2, 3].map(s => `<button type="button" data-s="${s}" class="${s === sz ? 'on' : ''}" aria-pressed="${s === sz}">${SIZES[s].name}<small>${SIZES[s].blurb}</small></button>`).join('');
+    (card.querySelector('.who') as HTMLElement).innerHTML = `<div class="y"><b>${FACTION[P].name}</b>you, at the ${where(P)} end</div><div class="f"><b>${FACTION[E].name}</b>${MAP.hid ? 'somewhere out there: send a scout' : `them, at the ${where(E)} end`}</div>`;
+    const n = (MAP.sites || []).length; (card.querySelector('.ores') as HTMLElement).innerHTML = `<b>${n}</b>ore field${n === 1 ? '' : 's'} to take`;
+  };
+  const showCard = () => { fill(); card.classList.add('on'); markSeen(H.mapI()); (card.querySelector('#mpPlay') as HTMLElement).focus({ preventScroll: true }); };
+  const hideCard = () => card.classList.remove('on');
+  const menu = () => document.getElementById('menu')!;
+
+  /** Plays the intro on a clean world, or only its last shot. */
+  const run = (last: boolean) => {
+    if (!H.artGate(H.matchFacs(), () => run(last))) return;
+    H.audio(); fly.stop(); H.fresh(); const { P, E } = sides(); hideCard();
+    menu().hidden = true;
+    fly.start(H.game(), { P, E, low: H.low(), last, onCard: showCard, inset, onSkip: () => run(true) });
+    if (last) setTimeout(() => { if (fly.on) showCard(); }, 500);
+  };
+  const choose = (base: number) => { H.pickMap(base); mark(); run(!!seen()[H.mapI() % 100]); };
+  const back = () => { fly.stop(); hideCard(); H.fresh(); menu().hidden = false; H.game().hud.show(false); mark(); (cards.get(baseOf(H.mapI())) as HTMLElement)?.focus({ preventScroll: true }); };
+  card.addEventListener('click', e => {
+    const t = e.target as HTMLElement, s = t.closest('[data-s]') as HTMLElement | null;
+    if (s) { H.pickSize(+s.dataset.s!); run(true); return; }
+    if (t.closest('#mpPlay')) { const g0 = H.game(), cam = g0.cam.position.clone(), q = g0.cam.quaternion.clone(); fly.stop(); hideCard(); H.fresh(); H.start(); const g = H.game(); if (g.phase === 'play') { g.menuPos.copy(cam); g.menuQuat.copy(q); } return; }
+    if (t.closest('#mpWatch')) { run(false); return; }
+    if (t.closest('#mpBack')) back();
+  });
+  addEventListener('keydown', e => { if (card.classList.contains('on') && e.code === 'Escape') { e.preventDefault(); back(); } });
+
+  /** Takes the missing pictures for the cards (each one means building that map's world once, so it waits until asked or idle). */
+  const pictures = (all = false) => {
+    const cur = H.mapI(), todo = skirmishMaps().filter(({ i }) => all || (!css('--map' + i) && !pics.has(i))); if (!todo.length) return 0;
+    for (const { i } of todo) { H.pickMap(i); const u = snap(H, i); if (u) pics.set(i, u); }
+    H.pickMap(cur); H.fresh(); for (const { i } of todo) paint(i); return todo.length;
+  };
+  build(); setInterval(mark, 600);
+  // Pictures are taken by themselves a little after the Skirmish screen first shows, when nothing is being played (and never under a
+  // test driver, whose pages are timed; the picture tool asks for them itself).
+  if (!(navigator as any).webdriver) { const idle = setInterval(() => { const p = document.getElementById('pSkirm'); if (p && !p.hidden && !menu().hidden && H.game().phase === 'menu') { clearInterval(idle); setTimeout(() => { if (!menu().hidden && H.game().phase === 'menu') pictures(); }, 900); } }, 1000); }
+  return { fly, choose, back, run, pictures, showCard, card, strip, mark, seen, clearSeen: () => { try { localStorage.removeItem(SEEN); } catch { /* none */ } build(); } };
+}

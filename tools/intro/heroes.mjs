@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url); const { chromium } = require('pl
 const [maps0 = '', out = 'assets/menu'] = process.argv.slice(2);
 const dist = resolve(process.env.DIST || 'dist'); mkdirSync(out, { recursive: true });
 // The light of each map's picture: the hour (0-24), the weather and how hard it blows.
-const LOOK = { 0: { hour: 18.15, wx: 'clear', w: 0 }, 1: { hour: 19.1, wx: 'storm', w: .8 }, 2: { hour: 12.1, wx: 'glare', w: 1 } };
+const LOOK = { 0: { hour: 18.15, wx: 'clear', w: 0 }, 1: { hour: 19.1, wx: 'storm', w: .8 }, 2: { hour: 12.1, wx: 'glare', w: 1 }, 8: { hour: 23.4, wx: 'mist', w: .75 }, 9: { hour: 19.1, wx: 'haze', w: .55 } };
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', webp: 'image/webp', wasm: 'application/wasm', json: 'application/json' };
 const srv = createServer((req, res) => { const p = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'play.html', f = join(dist, p); if (!f.startsWith(dist) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'application/octet-stream' }); res.end(readFileSync(f)); });
 await new Promise(r => srv.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${srv.address().port}/play.html?art=all`;

@@ -11,6 +11,7 @@ import { UNIT, Unit, Building, fac } from './data';
 import { unitRule } from './core/registry';
 import { sfx } from './audio';
 import type { Game } from './game';
+import { flashFor } from './topdown/hits';   // [topdown] stage S4
 
 const rnd = Math.random, rr = (a: number, b: number) => a + rnd() * (b - a), sgn = () => rnd() < .5 ? -1 : 1;
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v, PI = Math.PI;
@@ -192,6 +193,7 @@ export class HitFx {
 
   /** A burnt-out white frame over a whole body. */
   flash(obj: THREE.Object3D, dur: number) {
+    dur = flashFor(obj, dur); if (dur <= 0) return;   // [topdown] stage S4: from above a short white frame, locked out a moment after, and none on a flier or a big body
     const f = this.flashes.find(x => x.obj === obj); if (f) { f.t = Math.max(f.t, dur); return; }
     const mats: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
     obj.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const w = whiteOf(m.material); if (w) { mats.push([m, m.material]); m.material = w; } });

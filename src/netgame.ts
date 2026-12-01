@@ -7,6 +7,7 @@ import { UNIT, BLD, BUILDABLE, UPGRADES, TRAINS, UNIT_NEEDS, FACTION, VOICE_SIDE
 import { useAbility, abilityOf, whyNot, bodyOf, showCast, setAutocast, type Target } from './core/ability';
 import { board, unload } from './core/cargo';
 import { switchKind } from './core/morph';
+import { AIR } from './core/air';
 import { packLook, applyLook, packUnitLook, applyUnitLook, DEATHS, CASTERS, playFxLook } from './net-look';
 import { abilityWords } from './card';
 import { seenBy } from './core/sight';
@@ -228,6 +229,8 @@ export function serverMove(g: Game, unit: Unit, m: any[]) {
   // connection. A report from further away than the allowance is pulled back toward where the body could have got to. The allowance used to
   // be 4 m on every message, however many messages came in one tick, so a doctored client could cross the map in a second.
   const top = unit.speed * 2.4 + 3, d = Math.hypot(x - unit.pos.x, z - unit.pos.z), a = MOVED.get(unit) || { left: top * .5, t: g.time }; MOVED.set(unit, a);
+  // a flier's height, as reported: inside the flying heights, and no faster than it can climb or drop since its last report (a report behind a hitch is caught up over the next few)
+  if (unit.air && m.length > 5 && isFinite(+m[5])) { const h0 = unit.alt ?? AIR.cruise, most = AIR.climb * 1.6 * Math.max(.05, g.time - a.t); unit.alt = Math.max(AIR.low, Math.min(AIR.high, h0 + Math.max(-most, Math.min(most, +m[5] - h0)))); }
   a.left = Math.min(top * 1.25, a.left + Math.max(0, g.time - a.t) * top); a.t = g.time; const reach = Math.min(d, a.left);
   if (d <= a.left) { unit.pos.x = x; unit.pos.z = z; a.left -= d; } else if (d < 40 && reach > 0) { unit.pos.x += (x - unit.pos.x) / d * reach; unit.pos.z += (z - unit.pos.z) / d * reach; a.left -= reach; }
   unit.yaw = +m[2] || 0; unit.pitch = Math.max(-1.5, Math.min(1.5, +m[3] || 0)); const f = m[4] | 0;
@@ -296,7 +299,7 @@ export function applySnap(g: Game, s: any) {
     // a wind-up: the same record kept while it runs (the looks notice a new one by identity), counted down here between snapshots
     applyUnitLook(g, u, r && r[6]);
     const c0 = r && r[5]; if (!c0) u.cast = null; else if (u.cast && u.cast.key === c0[0] && u.cast.x === c0[2] && u.cast.z === c0[3]) u.cast.t = c0[1]; else u.cast = { key: c0[0], t: c0[1], x: c0[2], z: c0[3], id: c0[4] };
-    if (r) u.alt = r[3] / 10; else if (!u.air) u.alt = 0; const c = r && r[4] ? (g.uById.get(r[4]) || g.bById.get(r[4]) || null) : null; u.inside = c; if (c) { u.obj.visible = false; u.obj.userData.netHid = true; } else if (u.obj.userData.netHid) { u.obj.visible = true; u.obj.userData.netHid = false; } }
+    if (r) { const a = r[3] / 10; if (!(u === g.me && u.air && Math.abs(a - (u.alt || 0)) < 3)) u.alt = a; /* a driven flier keeps its own height (it reports it, serverMove); the server's is a moment old */ } else if (!u.air) u.alt = 0; const c = r && r[4] ? (g.uById.get(r[4]) || g.bById.get(r[4]) || null) : null; u.inside = c; if (c) { u.obj.visible = false; u.obj.userData.netHid = true; } else if (u.obj.userData.netHid) { u.obj.visible = true; u.obj.userData.netHid = false; } }
   const seenB = new Set<number>();
   for (const r of s.b) {
     let b = g.bById.get(r[0]); if (b && !b.alive) continue;
@@ -373,7 +376,7 @@ export function netTick(g: Game, dt: number) {
   net.sendT -= dt;
   if (net.sendT <= 0) {
     net.sendT = .05;
-    net.flush(me && me.alive && g.staticT <= 0 ? [r1(me.pos.x), r1(me.pos.z), Math.round(g.yaw * 100) / 100, Math.round(g.pitch * 100) / 100, (me.moving ? F_MOVE : 0) | (g.fireCd > 0 && g.lmb ? F_FIRE : 0) | (g.brace ? F_BRACE : 0) | (g.cmd.on ? F_ALOFT : 0)] : null);
+    net.flush(me && me.alive && g.staticT <= 0 ? [r1(me.pos.x), r1(me.pos.z), Math.round(g.yaw * 100) / 100, Math.round(g.pitch * 100) / 100, (me.moving ? F_MOVE : 0) | (g.fireCd > 0 && g.lmb ? F_FIRE : 0) | (g.brace ? F_BRACE : 0) | (g.cmd.on ? F_ALOFT : 0), ...(me.air ? [Math.round((me.alt || 0) * 10) / 10] : [])] : null);   /* a flier also reports its height (Space and Ctrl, src/core/air.ts flyKeys) */
   }
 }
 export { isSoldier, THREE };

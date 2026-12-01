@@ -21,6 +21,8 @@ import { pullAim, sideState, SIDE_SHOW, sideThrows, statsNow, PULL_LEDGE } from 
 import { guideLand, guideThrows } from '../src/sides/show';
 import { nadeThrow, salvoThrow, type Throw } from '../src/arc';
 import { standY } from '../src/cover';
+import { serverMove } from '../src/netgame';
+import { AIR } from '../src/core/air';
 import { BODY_CAM, camLift, fovAdd, isLow, isTall, startPitch, SEAT, seatOf } from '../src/seats';
 initHeadless();
 let fails = 0; const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -131,6 +133,15 @@ const frame = (g: Game) => { g.mdx = g.mdy = 0; if ((g as any).phase === 'card')
     sideState(g).gap = 0; g.pressed.add('Mouse0'); g.lmb = true; for (let i = 0; i < 6; i++) { frame(g); g.lmb = false; } (g as any).ray = ray;
     check(ys.length > 0 && Math.abs(ys[0] - UNIT.pup.eye) < .02, `a Pup's bite leaves from its own eye (${ys.length ? ys[0].toFixed(2) : '-'} m, its eye is ${UNIT.pup.eye} m; the drawn camera sits at ${(UNIT.pup.eye + camLift('pup')).toFixed(2)} m)`); }
 }
+
+// ---------------------------------------------------------------- 4b. a driven flier's height online
+// A flier climbs with Space and drops with Ctrl (src/core/air.ts flyKeys); online its browser reports the height with its place, and the
+// server takes it inside the flying heights and no faster than the flier can climb. Without this the server's snapshot put a driven flier
+// back at its cruise height every snapshot, so it could not climb or dive at all (and the seat's climb pitch never showed).
+{ const { g, H } = match(1, 2), [x, z] = open(g), u = g.spawn('swift', H, x, z); u.pilot = 7; const a0 = u.alt!;
+  serverMove(g, u, [x, z, 0, 0, 0, a0 + .3]); const a1 = u.alt!; g.time += .05; serverMove(g, u, [x, z, 0, 0, 0, a0 + 40]); const a2 = u.alt!; g.time += 30; serverMove(g, u, [x, z, 0, 0, 0, 99]); const a3 = u.alt!;
+  const w = g.spawn('linesman', H, x + 3, z); w.pilot = 8; serverMove(g, w, [x + 3, z, 0, 0, 0, 9]);
+  check(Math.abs(a1 - a0 - .3) < 1e-6 && a2 - a1 > 0 && a2 - a1 <= AIR.climb * 1.6 * .05 + 1e-6 && a3 === AIR.high && !(w.alt! > 0), `online a driven flier's reported height is taken (${a0} to ${a1.toFixed(1)} m), held to its climb rate (asked for +40 m, got +${(a2 - a1).toFixed(2)} m), kept under the ceiling (${a3} m), and a walker's is ignored (${w.alt || 0})`); }
 
 // ---------------------------------------------------------------- 5. parity
 { const close = [0, 1, 2].map(s => Object.keys(KINDS).filter(k => STYLE[KINDS[k].style].side === s && meleeOf(k)).length), arcs = ['linesman', 'reedwalker', 'keeper'];

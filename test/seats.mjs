@@ -34,6 +34,8 @@ async function open(side) {
     };
     window.face = () => { const g = __ore.game; g.yaw = Math.atan2(window.dx, window.dz); g.pitch = -.05; g.lmb = g.rmb = false; g.mdx = g.mdy = 0; };
   });
+  // BEFORE=1: the view as it was before stage 9b's fit (no view-model fit, no raised camera, no wider view), to measure the shares it had
+  if (process.env.BEFORE) await p.evaluate(() => { const S = __seats; for (const k in S.VM_FIT) delete S.VM_FIT[k]; S.BODY_CAM.eye = 0; S.BODY_CAM.fov = 0; });
   await p.mouse.move(640, 360); await p.waitForTimeout(400);
   return p;
 }
@@ -62,12 +64,12 @@ async function strokes(p, kind) {
   if (await p.evaluate(k => drive(k), kind) !== kind) return { kind, no: true };
   r.hit = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, me = g.me, f = H.spawn(me.team === 0 ? 'snapper' : 'linesman', g.buildings.find(b => b.team !== me.team && b.alive).team, me.pos.x + window.dx * 2.6, me.pos.z + window.dz * 2.6);
     f.hp = f.maxHp = 1e6; f.cd = 99; f.pilot = 99; window.__dummy = f.id; g.truce = false; if (H !== g) H.truce = false; step(6); face();
-    const S = __sideShow.sideState(g), p0 = S.pulls; S.gap = 0; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1;
+    const S = __sideShow.sideState(g), p0 = S.pulls; S.gap = 0; S.last = 'use'; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1;
     for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'chain' || S.last === 'true' || S.last === 'miss') landed = i; }
     return { last: S.last, pulls: S.pulls - p0, marks: __sideShow.strokeMarks(g), held: g.fx.holding?.() ?? null }; });
   await shot(p, `stroke-${kind}-hit`);
   r.miss = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g; for (const u of [...H.units, ...g.units]) if (u.id === window.__dummy) { u.alive = false; u.hp = 0; } step(30); face(); g.pitch = .25;
-    const S = __sideShow.sideState(g); S.gap = 0; S.step = 0; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1; for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'miss' || S.last === 'chain') landed = i; }
+    const S = __sideShow.sideState(g); S.gap = 0; S.step = 0; S.last = 'use'; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1; for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'miss' || S.last === 'chain') landed = i; }
     step(2); return { last: S.last }; });
   await shot(p, `stroke-${kind}-miss`); await p.evaluate(() => { const g = __ore.game; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; step(20); face(); });
   return r;
@@ -107,11 +109,13 @@ try {
     const r = await strokes(vp, 'cantor');
     check(!r.no && r.hit.last !== 'miss' && r.hit.marks > 0 && r.hit.pulls === 1, `a Cantor's blade swing at a body 2.6 m ahead lands (${r.hit?.last}), steps in (${r.hit?.pulls} pull) and leaves its stroke mark (${r.hit?.marks})${r.hit?.held === null ? '' : `, the view held: ${r.hit?.held}`}`);
     check(!r.no && r.miss.last === 'miss', `the same swing at nothing is a miss (${r.miss?.last})`);
-    const fl = await vp.evaluate(() => { if (drive('swift') !== 'swift') return null; const g = __ore.game; g.me.alt = 6; step(10); face();
-      g.keys.add('Space'); let up = 0; for (let i = 0; i < 18; i++) { step(1); up = Math.max(up, __seats.seatTilt(g).climb); } g.keys.delete('Space');
-      g.keys.add('ControlLeft'); let down = 0; for (let i = 0; i < 18; i++) { step(1); down = Math.min(down, __seats.seatTilt(g).climb); } g.keys.delete('ControlLeft'); step(20);
-      return { up: +up.toFixed(3), down: +down.toFixed(3) }; });
-    check(!!fl && fl.up > .01 && fl.down < -.01, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad)`);
+    // the page's match runs behind a local server whose snapshot sets each body's height, so the frames are stepped with a turn of the page
+    // between them for the server to take the new height (a synchronous run of frames is put back to the old height every snapshot)
+    const fl = await vp.evaluate(async () => { if (drive('swift') !== 'swift') return null; const g = __ore.game, turn = () => new Promise(r => setTimeout(r, 34)); step(10); face();
+      const run = async (key, pick) => { g.keys.add(key); let m = 0; for (let i = 0; i < 24; i++) { step(1); await turn(); m = pick(m, __seats.seatTilt(g).climb); } g.keys.delete(key); return m; };
+      const a0 = g.me.alt, up = await run('Space', Math.max), a1 = g.me.alt; for (let i = 0; i < 20; i++) { step(1); await turn(); } const down = await run('ControlLeft', Math.min), a2 = g.me.alt; step(20);
+      return { up: +up.toFixed(3), down: +down.toFixed(3), alt: [a0, a1, a2].map(a => +a.toFixed(1)) }; });
+    check(!!fl && fl.up > .01 && fl.down < -.01, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad), its height ${fl?.alt?.join(' to ')} m`);
     if (FRAMES) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
       await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); }); await vp.waitForTimeout(200);
       const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });

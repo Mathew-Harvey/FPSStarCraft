@@ -23,7 +23,7 @@ const PICK = { side: -1, hour: -1, wx: '' };
 /** The screen the menu's Practice range opens: a lesson per side (ticked when done) and free practice on any side. */
 export function openRangeMenu(h: RangeHooks) {
   hooks = h; const el = $('rangeMenu'), done = lessonsDone();
-  el.innerHTML = `<div class="rmBox"><h2 class="logo sm">Practice range</h2>
+  el.innerHTML = `<div class="rmBox"><div class="rpHead"><h3>Practice range</h3></div>
     <p class="rmLead">A safe place to try every body and every found weapon. No ore, no base, no enemy army: only dummies. Nothing you find here goes on your rack. To leave the range, press Esc, then Quit to the menu.</p>
     <h4>Lessons <i>3 to 4 minutes each</i></h4>
     <div class="rmRow">${[0, 1, 2].map(s => `<button type="button" class="rmCard${done[s] ? ' dn' : ''}" data-l="${s}"><b>${SIDE_NAME[s]} lesson${done[s] ? ' <span class="tick">✓ done</span>' : ''}</b><small>${lessonSteps(s as 0 | 1 | 2).length} steps in the ${esc(UNIT[LESSON_BODIES[s as 0 | 1 | 2].main as Kind].name)} and three more bodies. Each step says what to press and ticks when you have done it.</small></button>`).join('')}</div>
@@ -39,7 +39,7 @@ export function openRangeMenu(h: RangeHooks) {
 export function closeRangeMenu() { const el = document.getElementById('rangeMenu'); if (el) el.hidden = true; }
 export const rangeMenuOpen = () => !document.getElementById('rangeMenu')?.hidden;
 /** The one line on the Home screen for someone who has not finished a lesson yet. */
-export function rangeTip(): string { const d = lessonsDone(); return d.some(Boolean) ? '' : 'New here? Press Practice range and take the lesson for your side: it shows every key in about four minutes.'; }
+export function rangeTip(): string { const d = lessonsDone(); return d.some(Boolean) ? '' : 'New here? Take a 4 minute lesson'; }
 /** The menu plate's small line: how many lessons are ticked. */
 export function rangePlate(): string { const n = lessonsDone().filter(Boolean).length; return n ? `${n} of 3 lessons done` : 'Lessons and every body'; }
 
@@ -91,6 +91,7 @@ export function initRangeUi(h: RangeHooks) {
 /** The read-out panel, the board prompt, and F at the board. Hides itself outside the range. */
 export function rangeFrame(g: Game) {
   const on = isRange(g) && (g.phase === 'play' || g.phase === 'card') && !!g.me && !g.cmd.on, el = $('rangeRead'), pr = $('rangePrompt');
+  document.body.classList.toggle('inRange', isRange(g));
   el.hidden = !on; if (!on) { pr.hidden = true; prevF = false; return; }
   const R = rangeRead(g)!, L = lessonOf(g), pc = (x: number) => `${Math.round(x * 100)}%`, f1 = (x: number) => x.toFixed(1);
   const html = `<h6>Range read-outs</h6><dl>

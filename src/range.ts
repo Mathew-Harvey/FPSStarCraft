@@ -335,9 +335,9 @@ function sign(text: string, w: number, col = '#f4ead2'): THREE.Sprite {
 function showTick(g: Game, st: RangeState) {
   if (!st.show) { // made the first time the range is drawn
     const root = new THREE.Group(); g.scene.add(root); st.show = { root, marks: new Map() };
-    for (const z of RANGE.rows) { const s = sign(`${z} m`, 2.4, '#ffd24a'); s.position.set(-10.5, 2.6, z); root.add(s); }
+    for (const z of RANGE.rows) { const s = sign(`${z} m`, 2.4, '#ffd24a'); s.position.set(12.5, 2.2, z); root.add(s); }
     const b = sign('PRESS F: PICK A BODY', 3.2, '#ffd24a'); b.position.set(RANGE.board[0], 3.5, RANGE.board[1]); root.add(b);
-    const labels: [string, number, number][] = [['COVER COURSE', 24, 3], ['JUMP OVER', -26, 2.4], ['DASH ALONG THE WALL: LEFT ALT', -30, 11], ['ARMOURED', RANGE.armour[0], RANGE.armour[1] + 2.5], ['FRIEND: HEAL OR SHIELD', RANGE.friend[0] + 2.5, RANGE.friend[1] + 1.5], ['WEAK POINTS MARKED', -13.5, RANGE.lineZ + 2.5]];
+    const labels: [string, number, number][] = [['COVER COURSE', 24, 3], ['JUMP OVER', -26, 2.4], ['DASH ALONG THE WALL: LEFT ALT', -30, 11], ['ARMOURED', RANGE.armour[0], RANGE.armour[1] + 2.5], ['FRIEND: HEAL OR SHIELD', RANGE.friend[0], RANGE.friend[1] + .5], ['WEAK POINTS MARKED', -13.5, RANGE.lineZ + 2.5]];
     for (const [t, x, z] of labels) { const s = sign(t, 3, '#f4ead2'); s.position.set(x, 3.4, z); root.add(s); }
     // a painted firing line across the lane
     const line = new THREE.Mesh(new THREE.PlaneGeometry(26, .25), new THREE.MeshBasicMaterial({ color: 0xffd24a })); line.rotation.x = -Math.PI / 2; line.position.set(0, .03, .6); root.add(line);

@@ -1,0 +1,92 @@
+// Stage 11, in the browser: the practice range from the menu. Home's Practice range plate opens the range screen; free practice starts the
+// range; at the board F opens the picker, which puts the player in a body of each side (another side starts the range again on that side);
+// a shot at a dummy shows on the read-out panel. Then the first three steps of each side's lesson are done with real key presses and ticked.
+// Every wait is on a condition or on the match clock, never on a fixed time. SHOTS=dir saves the pictures.
+// Run: npm run build && node test/range.mjs
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { testPage } from './page.mjs';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+const SHOTS = process.env.SHOTS || ''; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const fails = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fails.push(what); };
+const NAMES = ['Ironhold', 'Veyl', 'Gloam'];
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
+const errs = [];
+try {
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(240000);
+  p.on('pageerror', e => errs.push(e.message.slice(0, 300)));
+  await p.goto(await testPage()); await p.waitForFunction('window.__ore && __ore.game');
+  await p.evaluate(() => localStorage.setItem('ore-else', JSON.stringify({ q: 1, hn: 3 }))); await p.reload(); await p.waitForFunction('window.__ore && __ore.game');
+  await p.evaluate(() => { __ore.setFree(true); });
+  const snap = async name => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 85 }); };
+  /** Waits until `fn` holds, for at most `secs` of match time (and a real-time cap far above it, for a hung page). */
+  const until = async (fn, arg, secs = 20) => { const t0 = await p.evaluate(() => __ore.game.time); try { await p.waitForFunction(([src, arg, t0, secs]) => { const g = __ore.game; return (0, eval)(src)(arg) || g.time - t0 > secs; }, [fn.toString(), arg, t0, secs], { timeout: 600000, polling: 100 }); } catch { /* the real-time cap */ } return p.evaluate(([src, arg]) => !!(0, eval)(src)(arg), [fn.toString(), arg]); };
+  const settle = () => p.evaluate(() => { const g = __ore.game; g.hourFix = 15; g.wxFix = 'clear'; });
+
+  // ---- 1. the menu: Home's first-time line and plate, the range screen
+  const home = await p.evaluate(() => ({ tip: document.getElementById('plRange').textContent, plate: !!document.getElementById('plRangeB') && document.getElementById('plRangeB').classList.contains('new') }));
+  check(home.plate && /lesson/.test(home.tip || ''), `Home has the Practice range plate with the first-time line: "${home.tip}"`);
+  await p.click('#plRangeB'); await p.waitForSelector('#rangeMenu:not([hidden])');
+  const cards = await p.evaluate(() => [...document.querySelectorAll('#rangeMenu .rmCard')].map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  check(cards.length === 6 && cards.filter(c => /lesson/.test(c)).length === 3, `the range screen lists three lessons and free practice for each side (${cards.length} cards)`);
+  await snap('range-menu');
+  await p.click('#rangeMenu [data-f="0"]');
+  await p.waitForFunction(() => __ore.range.of() && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle();
+  await until(() => __ore.game.time > 1.5);
+  const st0 = await p.evaluate(() => { const g = __ore.game, s = __ore.range.of(); return { me: g.me.kind, d: s.dummies.length, b: g.buildings.length, read: !document.getElementById('rangeRead').hidden }; });
+  check(st0.me === 'linesman' && st0.d === 18 && st0.b === 0 && st0.read, `free practice starts in the range: ${st0.me}, ${st0.d} dummies, ${st0.b} buildings, read-outs ${st0.read ? 'shown' : 'hidden'}`);
+  await snap('range-overview');
+
+  // ---- 2. the board, the picker, a body of each side, a hit on a dummy and the read-out
+  for (const [side, kind] of [[0, 'breacher'], [1, 'lancer'], [2, 'quillback']]) {
+    // walk to the board: put the body beside it facing it, then press F (the real key)
+    await p.evaluate(() => { const g = __ore.game, me = g.me, R = __ore.range.of(); me.pos.x = -2.6; me.pos.z = 1.5; g.yaw = -Math.PI / 2; g.pitch = 0; void R; });
+    await until(() => !document.getElementById('rangePrompt').hidden, null, 5);
+    await p.keyboard.down('KeyF'); await until(() => __ore.range.picking(), null, 5); await p.keyboard.up('KeyF');
+    const open = await p.evaluate(() => __ore.range.picking() && !document.getElementById('rangePick').hidden);
+    check(open, `${NAMES[side]}: F at the board opens the picker`);
+    if (side === 0) await snap('range-picker');
+    await p.click(`#rangePick [data-s="${side}"]`); await p.click(`#rangePick [data-k="${kind}"]`);
+    if (await p.evaluate(() => __ore.range.picking())) await p.click('#rangePick [data-a="close"]');
+    await p.waitForFunction(k => __ore.range.of() && __ore.game.me && __ore.game.me.kind === k && __ore.game.phase === 'play', kind, { timeout: 600000 }); await settle();
+    await until(() => __ore.game.time > .5, null, 5);
+    // aim at the still dummy 10 m out and fire for a second of match time
+    await p.evaluate(() => { const g = __ore.game, me = g.me, d = __ore.range.of().dummies.find(x => x.move === 'still' && x.z === 10); me.pos.x = d.u.pos.x; me.pos.z = d.u.pos.z - 5; window.aimD = () => { const g = __ore.game, me = g.me, ex = d.u.pos.x - me.pos.x, ez = d.u.pos.z - me.pos.z; g.yaw = Math.atan2(ex, ez); g.pitch = Math.atan2(1.0 - 1.6, Math.hypot(ex, ez)) + (me.kind === 'quillback' ? .08 : 0); }; aimD(); window.aimT = setInterval(aimD, 30); });
+    const t0 = await p.evaluate(() => __ore.game.time);
+    for (let i = 0; i < 6; i++) { await p.mouse.down(); await until(t => __ore.game.time > t, t0 + .25 + i * .5, 3); await p.mouse.up(); await until(t => __ore.game.time > t, t0 + .5 + i * .5, 3); if (await p.evaluate(() => __ore.range.of().read.hits > 0)) break; }
+    await p.evaluate(() => clearInterval(window.aimT));
+    const R = await p.evaluate(() => ({ read: __ore.range.of().read, panel: document.getElementById('rangeRead').textContent.replace(/\s+/g, ' ') }));
+    check(R.read.hits > 0 && R.read.dps > 0 && /Damage per hit/.test(R.panel) && R.read.dist > 0, `${NAMES[side]}: the ${kind} hits a dummy and the read-out shows it (${R.read.hits} hits, ${R.read.dps.toFixed(1)} a second, ${R.read.dist.toFixed(1)} m under the crosshair)`);
+    await snap(`range-read-${NAMES[side].toLowerCase()}`);
+  }
+
+  // ---- 3. the first three steps of each side's lesson, by real keys
+  for (const side of [0, 1, 2]) {
+    await p.evaluate(s => __ore.range.start({ side: s, lesson: true }), side);
+    await p.waitForFunction(() => __ore.range.of()?.lesson && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle(); await until(() => __ore.game.time > 1, null, 5);
+    const step = () => p.evaluate(() => __ore.range.of().lesson.i);
+    await snap(`lesson-${NAMES[side].toLowerCase()}-1`);
+    await p.keyboard.down('KeyW'); const s1 = await until(() => __ore.range.of().lesson.i >= 1, null, 15); await p.keyboard.up('KeyW');
+    check(s1, `${NAMES[side]} lesson step 1 (walk) is ticked by walking with W (step now ${await step()})`);
+    await snap(`lesson-${NAMES[side].toLowerCase()}-2`);
+    await p.evaluate(() => { const g = __ore.game; g.me.pos.x = 0; g.me.pos.z = -8; g.yaw = Math.PI * .5; });   // room to run along the line
+    await p.keyboard.press('Space'); await until(t => __ore.game.time > t, (await p.evaluate(() => __ore.game.time)) + .8, 3);
+    await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft'); await until(t => __ore.game.time > t, (await p.evaluate(() => __ore.game.time)) + .8, 3);
+    await p.keyboard.down('ControlLeft'); const s2 = await until(() => __ore.range.of().lesson.i >= 2, null, 4); await p.keyboard.up('ControlLeft'); await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyW');
+    check(s2, `${NAMES[side]} lesson step 2 (jump, then slide) is ticked by Space and a run with Left Ctrl (step now ${await step()})`);
+    await snap(`lesson-${NAMES[side].toLowerCase()}-3`);
+    await p.keyboard.down('KeyW'); await p.keyboard.press('AltLeft'); await until(t => __ore.game.time > t, (await p.evaluate(() => __ore.game.time)) + 1, 3);
+    if (side === 2) await p.keyboard.press('AltLeft');   // the Gloam come back up out of the ground
+    const s3 = await until(() => __ore.range.of().lesson.i >= 3, null, 4); await p.keyboard.up('KeyW');
+    check(s3, `${NAMES[side]} lesson step 3 (the side's movement skill on Left Alt) is ticked (step now ${await step()})`);
+    await snap(`lesson-${NAMES[side].toLowerCase()}-4`);
+    const ids = await p.evaluate(() => __ore.range.of().lesson.steps.map(s => s.id).join(','));
+    check(ids.split(',').length === 15, `${NAMES[side]} lesson has 15 steps: ${ids}`);
+  }
+  // ---- leaving goes back to the menu
+  await p.keyboard.press('Escape'); await p.evaluate(() => { if (document.getElementById('pause').hidden) { __ore.game.phase = 'paused'; document.getElementById('pause').hidden = false; } });
+  await p.click('#quit'); await p.waitForFunction(() => !document.getElementById('menu').hidden && !__ore.range.of());
+  check(await p.evaluate(() => document.getElementById('rangeRead').hidden), 'Quit to the menu leaves the range: the menu shows and the read-outs are gone');
+  check(!errs.length, `no page errors${errs.length ? ': ' + [...new Set(errs)].slice(0, 5).join(' | ') : ''}`);
+} finally { await b.close(); }
+console.log(fails.length ? `${fails.length} FAILED` : 'ALL PASS'); process.exit(fails.length ? 1 : 0);

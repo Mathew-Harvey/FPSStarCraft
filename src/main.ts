@@ -560,7 +560,7 @@ function showFront() {
   if (front !== 'home') return;
   $('plCamp').textContent = camp >= STORY_JOBS ? 'All jobs open' : `Job ${camp + 1} of ${STORY_JOBS}`;
   $('plMulti').textContent = mpOpen ? 'Online or one screen' : 'After Act 1';
-  { const t = rangeTip(); $('rangeTip').hidden = !t; $('rangeTip').textContent = t; $('plRange').textContent = rangePlate(); }   // the practice range (stage 11)
+  { const t = rangeTip(); $('plRange').textContent = t || rangePlate(); $('plRangeB').classList.toggle('new', !!t); }   // the practice range (stage 11): its plate points a first-time player to the lessons
   const m = MISSIONS[Math.min(camp, STORY_JOBS - 1)], act = ACTS.find(a => a.n === m.act);
   $('bcAct').textContent = camp >= STORY_JOBS ? 'Campaign done' : act ? `Act ${act.n} · ${act.name}` : 'Side job';
   $('bcName').textContent = m.name; $('bcTeach').textContent = 'Teaches: ' + m.teaches;

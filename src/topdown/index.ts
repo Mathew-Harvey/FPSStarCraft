@@ -8,6 +8,7 @@ import type { Game } from '../game';
 import type { Command } from '../command';
 import { SW } from './switch';
 import { look } from './look';
+import { topFogMaterial } from './fogsheet';
 
 export { SW };
 export interface TopHooks {
@@ -16,4 +17,4 @@ export interface TopHooks {
   /** The sheet over ground nobody has seen, for Command.veil(). */
   fog?: (tex: THREE.Texture, n: number) => THREE.ShaderMaterial;
 }
-export const TOP: TopHooks = { look };
+export const TOP: TopHooks = { look, fog: topFogMaterial };

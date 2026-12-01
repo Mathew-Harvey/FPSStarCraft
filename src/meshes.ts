@@ -213,7 +213,8 @@ for (const k of ['mineB', 'foeB', 'foeBCb', 'palB'] as const) MARKS[k].uniforms.
 const MARKED = new WeakMap<THREE.Object3D, THREE.Mesh>();
 const MP = new THREE.Vector3();
 function markPass(scene: THREE.Scene, cam: THREE.Camera, h: number) {
-  const k = LOD.marks ? Math.min(1, Math.max(0, (farInkOf(cam) - .1) / .5)) : 0;
+  // the command view hands its own height rule (src/topdown/look.ts): no discs at its near stops, full ones from a 30 m half-height
+  const fk = LOD.far >= 0 ? LOD.far : farInkOf(cam), k = LOD.marks ? Math.min(1, Math.max(0, (fk - .1) / .5)) : 0;
   for (const m of Object.values(MARKS)) m.uniforms.uK.value = k * .85;
   const pe = cam.projectionMatrix.elements, ortho = (cam as any).isOrthographicCamera; cam.getWorldPosition(CP);
   for (const o of scene.children) {

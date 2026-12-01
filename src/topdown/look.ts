@@ -25,12 +25,13 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Whether look() ran since the last draw, and whether anything it set is still standing. */
 let stamped = false, active = false, pipeSet: Pipeline | null = null, lastT = -1;
+const DEF = { midPx: LOD.midPx, shadowLv: LOD.shadowLv };
 // Any draw that look() did not prepare (first person, the menu, a cut scene) gets the plain picture back, on that same frame.
 PRE_DRAW.unshift(() => { if (!stamped && active) reset(); stamped = false; });
 function reset() {
   active = false; SHARED.uTop.value = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
   if (pipeSet) { pipeSet.farInk = -1; pipeSet.topVig = 0; }
-  LOD.far = -1;
+  LOD.far = -1; LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1;
 }
 
 // ---------------------------------------------------------------- which materials are bodies and buildings
@@ -92,6 +93,16 @@ function easePools(dt: number) {
   SHARED.uTopP.value.forEach((v, i) => { const p = POOL[i]; v.set(p.x, p.z, p.r, p.w); });
 }
 
+// ---------------------------------------------------------------- the level of detail from above (stage B)
+/** The pixel line for the middle model while above, moved by a governor: more than 40 bodies on the middle model last frame raises it
+ *  (the farthest fall back to the far crowd first), under 28 lowers it again. Shadows come from the far model up here. -1 while not above. */
+let gov = -1;
+function levels() {
+  if (!SW.lod) { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; return; }
+  if (gov < 0) gov = 34; else if (LOD.counts[1] > 40) gov = Math.min(DEF.midPx, gov + 6); else if (LOD.counts[1] < 28) gov = Math.max(34, gov - 6);
+  LOD.midPx = gov; LOD.shadowLv = 2;
+}
+
 /** Sets the picture from above. `s` is how far the view is up, 0 to 1, eased the same way as the camera. */
 export function look(g: Game, C: Command, s: number) {
   stamped = true; active = true;
@@ -99,7 +110,8 @@ export function look(g: Game, C: Command, s: number) {
   const t = g.pipe.time, dt = lastT < 0 ? 0 : clamp(t - lastT, 0, .1); lastT = t;
   const k = clamp(s * SW.look, 0, 1.5), far = clamp((C.h - 9) / 33, 0, 1);
   // the ink rule for a high view: inner lines back at the near stops, the night lift only from high up; side marks follow it (meshes.ts)
-  LOD.far = SW.look ? far : -1;
+  LOD.far = SW.look || SW.cam ? far : -1;
+  if (s >= .5) levels(); else { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; }
   SHARED.uTop.value = k;
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back

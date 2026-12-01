@@ -22,10 +22,11 @@ const MM = new WeakMap<Hud, M>();
 const TMP = new THREE.Vector3();
 
 /** How the circle frames the world (stage J4 of strategy-arpg/gap-round2.md): it holds what is known, not the whole world. `D` is the
- *  farthest ground seen before, own building or own body from the middle of the own home buildings; the radius is 1.25 D, never under
+ *  farthest own building or ground seen before within MINI.yard times that (round 3: own bodies no longer count, and show as rim arrows
+ *  when outside), from the middle of the own home buildings; the radius is 1.25 D, never under
  *  90 m nor over the whole world, worked out once a second and eased at 1.5 a second. The centre slides from the home buildings to the
  *  world's middle as the radius grows to the whole. */
-export const MINI = { k: 1.25, min: 90, ease: 1.5, every: 1, sheetPad: 1.12, unknownA: 150, hiddenA: 250 };
+export const MINI = { k: 1.25, min: 90, ease: 1.5, every: 1, sheetPad: 1.12, unknownA: 150, hiddenA: 250, yard: 1.5 };
 interface F { ox: number; oz: number; R: number; k: number; X: (x: number) => number; Z: (z: number) => number }
 const mk = (ox: number, oz: number, R: number): F => { const k = (S / 2) / R; return { ox, oz, R, k, X: (x: number) => S / 2 + (x - ox) * k, Z: (z: number) => S / 2 + (z - oz) * k }; };
 const full = () => (MAP.rad || 200) * 1.03;
@@ -102,8 +103,13 @@ function draw(m: M, hud: Hud, g: Game) {
   // the ground the view is looking at
   { const pts: number[][] = [], W = h.W, H = h.H; for (const [sx, sy] of [[0, 0], [W, 0], [W, H], [0, H]]) if (C.ground(sx, sy, TMP)) pts.push([X(TMP.x), Z(TMP.z)]);
     if (pts.length === 4) { c.strokeStyle = INK; c.lineWidth = 3; c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = 1.3; c.stroke(); } }
-  // a faint compass ring just inside the edge
   c.restore();
+  // own bodies outside the circle (scouts, a far push): a small arrow on the rim pointing their way, at most one per 64th of a turn
+  if (SW.fit && SW.mini3 !== 0) { const seen = new Set<number>(), out = (x: number, y: number, col: string) => { const dx = x - S / 2, dy = y - S / 2, d = Math.hypot(dx, dy); if (d <= S / 2 - 4) return; const a = Math.atan2(dy, dx), key = Math.round(a / (Math.PI / 32)); if (seen.has(key)) return; seen.add(key);
+      const r = S / 2 - 6, px = S / 2 + Math.cos(a) * r, py = S / 2 + Math.sin(a) * r; c.save(); c.translate(px, py); c.rotate(a); c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 1.1; c.lineJoin = 'round'; c.beginPath(); c.moveTo(4.5, 0); c.lineTo(-3, 3.6); c.lineTo(-1.5, 0); c.lineTo(-3, -3.6); c.closePath(); c.fill(); c.stroke(); c.restore(); };
+    if (me && me.alive && !(g.net && me.pilot !== g.net.id)) out(X(me.pos.x), Z(me.pos.z), '#fff');
+    for (const u of g.units) if (u.alive && !u.inside && u.team === team && u !== me) out(X(u.pos.x), Z(u.pos.z), isWorker(u.kind) ? '#8be04e' : '#f4ead2'); }
+  // a faint compass ring just inside the edge
   c.strokeStyle = 'rgba(244,234,210,.35)'; c.lineWidth = 1; c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 7, 0, 7); c.stroke();
   c.fillStyle = INK; c.beginPath(); c.moveTo(S / 2, 2); c.lineTo(S / 2 + 5, 11); c.lineTo(S / 2 - 5, 11); c.closePath(); c.fill(); c.fillStyle = '#f4ead2'; c.beginPath(); c.moveTo(S / 2, 4); c.lineTo(S / 2 + 3, 9.5); c.lineTo(S / 2 - 3, 9.5); c.closePath(); c.fill();
   // on a hidden map, what is known of them, under the circle
@@ -120,8 +126,16 @@ function fit(m: M, g: Game): F {
     let hx = 0, hz = 0; if (hqs.length) { for (const b of hqs) { hx += b.pos.x; hz += b.pos.z; } hx /= hqs.length; hz /= hqs.length; } else if (g.me) { hx = g.me.pos.x; hz = g.me.pos.z; } else { hx = mx; hz = mz; }
     m.home = [hx, hz]; let D2 = 0; const far = (x: number, z: number) => { const d = (x - hx) * (x - hx) + (z - hz) * (z - hz); if (d > D2) D2 = d; };
     for (const b of g.buildings) if (b.alive && b.team === team) far(b.pos.x, b.pos.z);
-    for (const u of g.units) if (u.alive && u.team === team) far(u.pos.x, u.pos.z);
-    const fog = g.fog, n = fog.n, cs = 4; for (let i = 0; i < fog.cells.length; i++) if (fog.cells[i]) far(fog.x0 + (i % n + .5) * cs, fog.z0 + (Math.floor(i / n) + .5) * cs);
+    const fog = g.fog, n = fog.n, cs = 4;
+    if (SW.mini3 !== 0) {
+      // round 3 (stage N4): the yard sets the frame, not the scouts. Ground seen before counts only within 1.5 times the farthest own
+      // building; bodies do not count at all (one far scout made the yard a 30 px blob). Bodies outside the circle show as arrows on its rim.
+      const lim2 = D2 * MINI.yard * MINI.yard;
+      for (let i = 0; i < fog.cells.length; i++) if (fog.cells[i]) { const x = fog.x0 + (i % n + .5) * cs, z = fog.z0 + (Math.floor(i / n) + .5) * cs; if ((x - hx) * (x - hx) + (z - hz) * (z - hz) <= lim2) far(x, z); }
+    } else {
+      for (const u of g.units) if (u.alive && u.team === team) far(u.pos.x, u.pos.z);
+      for (let i = 0; i < fog.cells.length; i++) if (fog.cells[i]) far(fog.x0 + (i % n + .5) * cs, fog.z0 + (Math.floor(i / n) + .5) * cs);
+    }
     m.Rt = Math.max(MINI.min, Math.min(Rf, MINI.k * Math.sqrt(D2))); if (!m.R) m.R = m.Rt;
   }
   m.R += (m.Rt - m.R) * Math.min(1, MINI.ease * dt);

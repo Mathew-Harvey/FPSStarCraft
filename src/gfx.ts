@@ -125,7 +125,7 @@ const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
-uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX;
+uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -307,6 +307,8 @@ void main(){
   // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only a fifth of it
 #ifdef GROUND
   sh=mix(sh,1.,.45*uTop);
+#elif defined(BLOOM)
+  sh=mix(sh,1.,.45*uTop*uTopM.y);   // [topdown] (stage M2) and so does the creep, which is ground too
 #else
   sh=mix(sh,1.,.8*uTop*step(.75,uFig));
 #endif
@@ -350,15 +352,17 @@ void main(){
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); vec3 hT=mix(uAmbT,uSunT,wl);
     // [topdown] from above the hour is told in value more than hue: whatever is not a body takes half the tint's colour, and a building's
-    // paint keeps its own colour at night (its tint pulled 60% toward white)
-    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),.6*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
+    // paint keeps its own colour at night (its tint pulled 80% toward white; 60% before stage M)
+    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),mix(.6,.8,uTopM.y)*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
     col*=mix(hT,vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
   // [topdown] seen from above a body takes light on its top and a hard bright edge along its top left, fixed to the camera, at any hour
-  if(tF>0.){ col+=tF*base*.38*smoothstep(.3,.85,wn.y); vec3 Lb=normalize(vec3(-.35,.8,-.48));
-    col+=tF*smoothstep(.56,.64,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
+  // [topdown] (stage M1) dark paint (dk 1) gets a cool grey floor on that top light, and a wider rim, since a multiplied lift gives indigo nothing
+  if(tF>0.){ float dk=(1.-smoothstep(.14,.42,dot(base,vec3(.3,.59,.11))))*uTopM.x;
+    col+=tF*(base*.38*smoothstep(.3,.85,wn.y)+vec3(.15,.14,.17)*dk*smoothstep(-.1,.8,wn.y)); vec3 Lb=normalize(vec3(-.35,.8,-.48));
+    col+=tF*smoothstep(.56-.14*dk,.64-.12*dk,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
@@ -382,13 +386,18 @@ void main(){
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
     vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
-    col=mix(col,tc*tk*gG,uTop);
 #ifdef BLOOM
-    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
+    // [topdown] (stage M2) creep's paint is so dark that tk tops out: it takes a steeper squeeze of its own, and less extra grey
+    float tkB=mix(tk,min(4.,.24*pow(tL,-.9)),uTopM.y*(1.-.75*nt));   // by night the lift (uTopG) already does most of it
+    col=mix(col,tc*tkB*gG,uTop);
+    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),mix(.25,.1,uTopM.y)*uTop);
+#else
+    col=mix(col,tc*tk*gG,uTop);
 #endif
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y); col=mix(col,vec3(bl2),.65*nt*uTop*uTopM.y); }   // [topdown] (stage M3) a building: its pale roof or cap pulled down (darker walls are not), and by night most of its colour out (the post pass turns what is left electric)
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
     if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
@@ -399,7 +408,8 @@ void main(){
 #else
   float em=min(1.,uEmis+vEm);
   // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
-  em*=1.-.55*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
+  em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
+  em*=1.-.55*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3) a building's sacs, lamps and signs keep 45% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
 #ifndef VM
@@ -423,7 +433,7 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
-  uTop: { value: 0 }, uTopG: { value: 1 }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
    *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
   uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };

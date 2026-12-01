@@ -55,7 +55,7 @@ export function themeWorld(w: THREE.Object3D, scene: THREE.Scene, anim: ((t: num
   const kit = new Kit(scene, anim, props, seed);
   if (art.mark && MAP.mark && !MAP.set && (!MAP.ring || art.ring)) art.mark(kit, MAP.mark);
   if (art.dress) art.dress(kit);
-  kit.finish(w);
+  kit.finish(w, art.tile);
 }
 
 import './theme-canyon';

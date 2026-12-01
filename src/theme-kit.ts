@@ -25,6 +25,10 @@ export interface Art {
   mark?: (k: Kit, at: [number, number]) => void;
   /** Kinds of shape that only ever stand far from where anyone goes (the skyline): drawn in the colour picture alone, so they cast no shadow and take no ink. */
   far?: Pending['kind'][];
+  /** Merges its props in square tiles this many metres across instead of one mesh per material for the whole map, so each tile can be left
+   *  out of a picture it is not in (the colour, the ink and the shadow passes) and the near ones draw first and hide the ones behind. For a
+   *  place whose props stand thick and tall (Capwood's canopy). */
+  tile?: number;
   /** Builds its landmark on a map with more than two starts too (teammaps.ts), where the landmark stands at the middle. */
   ring?: boolean;
 }
@@ -86,16 +90,20 @@ export class Kit {
   /** A lamp at a point given in a prop's own frame. */
   lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateWorldMatrix(true, false); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }
   /** Merges everything put down into one mesh per material, and adds it and the moving props to the world. */
-  finish(w: THREE.Object3D) {
-    w.add(merge(this.flat));
+  finish(w: THREE.Object3D, tile = 0) {
+    w.add(merge(this.flat, tile));
     for (const g of this.live) { for (const c of [...g.children]) if (!(c as THREE.Mesh).isMesh && c.children.length) c.userData.keep = true; w.add(g); flattenStatic(g); }
   }
 }
 /** Every mesh under `root`, in world space, merged into one mesh per material. */
-export function merge(root: THREE.Object3D) {
-  root.updateMatrixWorld(true); const by = new Map<THREE.Material, THREE.BufferGeometry[]>(), out = new THREE.Group();
-  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); let l = by.get(m.material); if (!l) by.set(m.material, l = []); l.push(g); });
-  for (const [mat, gs] of by) { const mesh = new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], mat); mesh.frustumCulled = false; out.add(mesh); }
+export function merge(root: THREE.Object3D, tile = 0) {
+  root.updateMatrixWorld(true); const by = new Map<string, { mat: THREE.Material; gs: THREE.BufferGeometry[] }>(), out = new THREE.Group(), V = new THREE.Vector3();
+  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    // a tiled merge files each piece under the tile its middle stands in (each prop's parts are small beside a tile, so they stay together)
+    let key = m.material.uuid; if (tile > 0) { m.getWorldPosition(V); key += ':' + Math.floor(V.x / tile) + ',' + Math.floor(V.z / tile); }
+    let l = by.get(key); if (!l) by.set(key, l = { mat: m.material, gs: [] }); l.gs.push(g); });
+  for (const { mat, gs } of by.values()) { const geo = gs.length > 1 ? mergeGeometries(gs) : gs[0], mesh = new THREE.Mesh(geo, mat);
+    if (tile > 0) { geo.computeBoundingSphere(); geo.boundingSphere!.radius += 2; mesh.frustumCulled = true; } else mesh.frustumCulled = false; out.add(mesh); }
   return out;
 }
 /** A moving prop: the meshes that sit straight in its group are merged by material; groups inside it (the moving parts) are merged one by one. */

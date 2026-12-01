@@ -174,7 +174,7 @@ function fireflies(at: number[][], n: number, D: Dice) {
 const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 
 defineArt('capwood', {
-  far: ['mesa'],
+  far: ['mesa'], tile: 40,
   rockTx: 'cwMoss',
   swap: { rockB: 'cwMoss' },
   shapes: {

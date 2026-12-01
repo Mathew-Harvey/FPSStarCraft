@@ -20,7 +20,7 @@ import { groupsRow } from './groups';
 import { statusWords } from '../hud';
 
 /** The HUD's own helpers, which are private to it: the belt writes through them so the HUD's change cache stays right. */
-export interface HudIn { set(id: string, v: string, html?: boolean): void; vis(id: string, on: boolean): void; $(id: string): HTMLElement; root: HTMLElement; portraits: Record<string, string>; icons: Record<string, HTMLCanvasElement>; W: number; H: number; scale: number; saturation(g: Game, b: Building): { n: number; want: number; cls: string; word: string } }
+export interface HudIn { set(id: string, v: string, html?: boolean): void; vis(id: string, on: boolean): void; $(id: string): HTMLElement; root: HTMLElement; portraits: Record<string, string>; icons: Record<string, HTMLCanvasElement>; W: number; H: number; scale: number; saturation(g: Game, b: Building): { n: number; want: number; most: number; cls: string; word: string } }
 export const hin = (h: Hud) => h as unknown as HudIn;
 
 interface Live { el: HTMLElement; id: string }

@@ -15,6 +15,7 @@ import { isFriend } from '../core/sides';
 import { statusWords } from '../hud';
 import { hin } from './belt';
 import { SW } from './prefs';
+import { buildingChips } from './labels';
 
 const V = new THREE.Vector3();
 /** The numbers, in HUD pixels. */
@@ -71,7 +72,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
   }
   // nearest last, so its bar sits on top
   list.sort((a, b) => b.d - a.d);
-  const myT = g.myTeam; LAST.length = 0;
+  const myT = g.myTeam; LAST.length = 0; const bars: [number, number, number, number][] = [];
   for (const p of list) {
     const u = p.u, f = Math.max(0, Math.min(1, u.hp / u.maxHp)); let t = trail.get(u.id);
     if (!t) { t = { shown: f, white: f, t: 0, seen: frame }; trail.set(u.id, t); }
@@ -86,7 +87,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     ctx.fillStyle = COL.back; ctx.fillRect(x0, y0, w, hh);
     if (t.white > f) { ctx.fillStyle = COL.white; ctx.fillRect(x0, y0, Math.round(w * t.white), hh); }
     ctx.fillStyle = col; ctx.fillRect(x0, y0, Math.max(f > 0 ? 1 : 0, Math.round(w * f)), hh);
-    let top = y0 - 1;
+    let top = y0 - 1; bars.push([x0 - 1, y0 - 1, x0 + w + 1, y0 + hh + 1]);
     if (!p.pip) {
       // a light line along the top of the fill: the bar reads as a lit strip, not a flat block
       ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(x0, y0, Math.round(w * f), 1);
@@ -107,6 +108,8 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     if (put.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue; put.push(r);
     text(ctx, w.s, w.x, w.y, w.col);
   }
+  // the building chips, on the same canvas (src/topdown/labels.ts): the HUD's wide signs are off while the plates draw
+  if (SW.chips) buildingChips(ctx, g, cam, C, bars); else ((globalThis as any).__oreChips || []).length = 0;
   if (frame % 120 === 0) for (const [id, t] of trail) if (frame - t.seen > 120) trail.delete(id);
   return true;
 }

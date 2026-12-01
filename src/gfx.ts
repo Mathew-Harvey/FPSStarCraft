@@ -410,7 +410,7 @@ void main(){
   float em=min(1.,uEmis+vEm);
   // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
   em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
-  em*=1.-.55*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3) a building's sacs, lamps and signs keep 45% of their glow, under the crew
+  em*=1.-mix(.55,.65,uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4) a building's sacs, lamps and signs keep 35% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
 #ifndef BLOOM

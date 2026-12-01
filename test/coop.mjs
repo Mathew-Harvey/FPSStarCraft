@@ -65,7 +65,7 @@ try {
   if (SHOTS) { for (const [p, n] of [[A, 'ada'], [B, 'bo']]) { await p.evaluate(() => { const g = __ore.game, o = g.units.find(u => u.pilot && u !== g.me); g.noRender = false; if (o) { g.yaw = Math.atan2(o.pos.x - g.me.pos.x, o.pos.z - g.me.pos.z); g.pitch = 0; } }); await sleep(2500); await p.screenshot({ path: `${SHOTS}/coop-${n}.jpg`, type: 'jpeg', quality: 88 }); await p.evaluate(() => { __ore.game.noRender = true; }); } }
   // pings, chat and the scoreboard
   await B.evaluate(() => { const g = __ore.game; g.net.cmd('pg', 40, 5); g.net.cmd('ch', 'on my way <b>'); });
-  check(await until(A, () => __ore.game.pings.some(p => p.x === 40 && p.z === 5)), "Ada sees Bo's ping");
+  check(await until(A, () => __ore.flow.pingsNow(__ore.game).some(p => p.x === 40 && p.z === 5 && p.name === 'Bo')), "Ada sees Bo's ping");
   check(await until(A, () => /Bo<\/b>on my way b/.test(document.getElementById('feed').innerHTML.replace(/\s+</g, '<'))), 'Ada reads what Bo typed, with markup stripped');
   check(await A.evaluate(() => { const g = __ore.game; return Object.keys(g.score).length === 2 && g.score[g.net.id][1] >= 60 && g.score[g.net.id][2] === 1; }), 'the scoreboard credits Ada with her ore and her Bunkhouse');
   // Bo leaves: Ada keeps playing and the body goes back to the AI

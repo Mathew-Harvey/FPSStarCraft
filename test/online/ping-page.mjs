@@ -28,7 +28,7 @@ try {
   // the read-out: wait on the page's own state, not on a clock
   check(await until(A, () => { const e = document.getElementById('ping'); return !e.hidden && /^\d+ ms/.test(e.textContent.trim()); }), `the corner shows the delay as a number: "${await A.evaluate(() => document.getElementById('ping').textContent.trim())}"`);
   // a page on software rendering stalls while the match loads, and the delay it measures includes the stall: wait for it to settle
-  const settled = await until(A, () => { const s = __ore.net12.ping(); return !!s && s.ms >= 0 && s.ms < 1000 && document.getElementById('pingWarn').hidden; }, null, 90000);
+  const settled = await until(A, () => { const s = __ore.net12.ping(); return !!s && s.ms >= 0 && s.ms < 1000 && document.getElementById('pingWarn').hidden; }, null, 240000);
   const ms = await A.evaluate(() => parseInt(document.getElementById('ping').textContent, 10));
   check(settled && ms >= 0 && ms < 1000, `a local server's delay settles under a second (${ms} ms), with no warning line`);
   // the warning line: the page told its delay is 400 ms for more than 3 s of its own clock

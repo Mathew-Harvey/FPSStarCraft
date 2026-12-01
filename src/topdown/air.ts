@@ -13,7 +13,7 @@ import { AIR_SHADE } from '../fx/kit';
 export const SW: Record<string, number> = (() => { const g = globalThis as any; const s = g.__oreTop || (g.__oreTop = {}); if (s.air === undefined) s.air = 1; return s; })();
 /** The numbers: the shadow from above (strength and size factors), the cap on a flier's ring, where the ring sits on the body (a share of
  *  bodyY above the flier's height), the foot dot. */
-export const AIRV = { shadeK: .6, shadeR: .7, ringMax: 1.6, ringAt: .5, dotPx: 6, dotA: .5 };
+export const AIRV = { shadeK: .6, shadeR: .7, ringMax: 1.6, ringAt: .8, dotPx: 6, dotA: .5 };
 
 let G: Game | null = null;
 /** Is the view from above up, with the key on? */

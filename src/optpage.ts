@@ -40,7 +40,7 @@ export function buildOptions(root: HTMLElement, hooks: OptHooks): { sync: () => 
   const cs = secs.get('cross');
   if (cs) { const pv = document.createElement('div'); pv.className = 'xhprev'; pv.innerHTML = `<div class="xhs light"><span>Light ground</span><div id="xhPrevL"></div></div><div class="xhs dark"><span>Dark ground</span><div id="xhPrevD"></div></div>
     <div class="orow"><span class="olab">Share code</span><span class="octl"><input type="text" id="xhCode" spellcheck="false"><button type="button" class="mini-btn" id="xhCopy">Copy</button><button type="button" class="mini-btn" id="xhPaste">Use this code</button></span><small id="xhCodeNote">Copy this line to share your crosshair, or paste one and press Use this code.</small></div>`;
-    cs.insertBefore(pv, cs.querySelector('.ogen')); }
+    const host = cs.querySelector('.orows') || cs; host.insertBefore(pv, host.querySelector('.ogen')); }
   // the controller layout
   const ps = secs.get('pad');
   if (ps) { const d = document.createElement('details'); d.className = 'fmore'; d.innerHTML = `<summary>Controller layout</summary><div class="keys"><h3>First person</h3>${PAD_FP.map(([, , t]) => `<div>${esc(t)}</div>`).join('')}<h3>Command view</h3>${PAD_CMD.map(([, , t]) => `<div>${esc(t)}</div>`).join('')}<div>Left stick moves (slides the view from above), right stick looks (moves the cursor from above). C, E and Q are the same slots in Fixed and Classic keys.</div></div>`; ps.appendChild(d); }

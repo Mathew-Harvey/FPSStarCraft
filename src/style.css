@@ -889,3 +889,9 @@ body.touch .hud.slim .abil.kit{left:14px;bottom:auto;top:200px}
 @media (max-width:700px){.orow{grid-template-columns:1fr}.orow small{grid-column:1}}
 /* stage 10 colour sets: the charged move's meter takes the set's charged colour in place of its family colour (the bodies' art keeps its own) */
 body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abil.kit div.kq{--fam:var(--chg)!important}
+/* stage 10 text size: at 1280x720 the HUD is drawn at 0.8, so these were under 12 px on screen; each is now at least 15 px before the scale */
+.hud.slim .objs h6{font-size:15px}
+.hud .qm,.hud.slim .qm{font-size:15px}
+.hud .abil.kit div.kc .k{font-size:15px;line-height:17px;min-width:16px;left:-6px;bottom:-8px}
+.hud .abil.kit div.kc b,.hud .abil.kit div.kc em{font-size:15px}
+.hud.slim .ammo .l .k,.ammo .l .k{font-size:15px}

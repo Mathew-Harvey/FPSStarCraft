@@ -17,7 +17,7 @@ try {
   await p.evaluate(() => localStorage.setItem('ore-else', JSON.stringify({ q: 1, hn: 3 }))); await p.reload(); await p.waitForFunction('window.__ore && __ore.game');
 
   // ---- the sections
-  await p.evaluate(() => { document.getElementById('optsBtn').click(); });
+  await p.evaluate(() => { document.querySelector('button[data-to="opts"]').click(); });
   const secs = await p.evaluate(() => [...document.querySelectorAll('.otabs button')].map(b => b.dataset.sec));
   check(secs.join() === 'keys,mouse,pad,cross,video,sound,aids', `Options has seven sections in order: ${secs.join(', ')}`);
   for (const s of secs) {

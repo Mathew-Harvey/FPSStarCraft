@@ -113,7 +113,10 @@ function shoot(d, hour, wx, keep, masks) {
   const tm = [performance.now()]; g.hourFix = hour; g.wxFix = wx;
   B.cam = [B.at[0] - B.dir[0] * d, B.at[1] - B.dir[1] * d];
   // the body's middle height and the eye height, read after a step so the terrain heights are in
-  B.frozen = false; g.noRender = true; for (let i = 0; i < 12; i++) { g.update(1 / 30); B.eyeY = g.cam.position.y; B.midY = u.pos.y + (u.alt || 0) + (__ore.reg.UNIT[u.kind].bodyY || 1); }
+  // (stepped until the camera is still: it eases toward the eye, and after a jump from another ground 12 steps left it metres short,
+  // so a body on the second ground was measured from further than `d`)
+  B.frozen = false; g.noRender = true; { let last = null; for (let i = 0; i < 400; i++) { g.update(1 / 30); B.eyeY = g.cam.position.y; B.midY = u.pos.y + (u.alt || 0) + (__ore.reg.UNIT[u.kind].bodyY || 1);
+    const c = g.cam.position, m = last ? Math.hypot(c.x - last[0], c.y - last[1], c.z - last[2]) : 1; last = [c.x, c.y, c.z]; if (i >= 12 && m < 1e-3) break; } }
   tm.push(performance.now()); P.time = B.t0; g.noRender = false; P.must = true; g.update(1 / 60); B.frozen = true;
   const w = P.renderer.domElement.width, h = P.renderer.domElement.height;
   const BUF = B.buf && B.buf.n === w * h ? B.buf : (B.buf = { n: w * h, px: new Uint8Array(w * h * 4), mask: new Uint8Array(w * h * 4), L: new Float32Array(w * h), A: new Float32Array(w * h), B: new Float32Array(w * h), cls: new Uint8Array(w * h) });

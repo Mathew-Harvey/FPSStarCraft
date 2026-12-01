@@ -304,7 +304,7 @@ void main(){
   vec3 tx=texture2D(uMap,vUv).rgb; if(figF>0.) tx=mix(tx,texture2D(uMap,vUv,uFigBias).rgb,figF);
   // and once it is only a few dozen pixels tall (measured in metres at 900 lines, so a bigger screen keeps detail further out) it goes to
   // flat region colours: the paint's smallest levels, no strokes, no shine, its creases and pools of black eased, only its light and shade left
-  fl2=smoothstep(uFigFar2.x,uFigFar2.y,figD/max(uPx,.1))*uFigFar2.w*step(.001,uFigFar.z); if(fl2>0.) tx=mix(tx,texture2D(uMap,vUv,uFigFar2.z).rgb,fl2);
+  fl2=smoothstep(uFigFar2.x,uFigFar2.y,figD/max(uPx,.1))*uFigFar2.w*step(.001,uFigFar.z)*(1.-min(1.,uEmis+vEm)); if(fl2>0.) tx=mix(tx,texture2D(uMap,vUv,uFigFar2.z).rgb,fl2);
   vec3 base=uColor*tx;
   // Each side keeps its bodies in a band of lightness of its own (READ.band): the paint is taken toward a mid value and the colour
   // held up, so a body is never the same lightness as the ground it walks on. Glowing parts are left alone.
@@ -427,7 +427,7 @@ void main(){
  *  far: the painted picture gives way to its blurred self from `start` to `end` metres (`amt` how far, `bias` how many mip levels down),
  *    and the shader's own shading strokes ease off by `hatch` with it.
  *  far2: a small far body (from `start` to `end` metres, as measured at 900 lines: at 720 lines that is 0.8 of it) goes to flat region colours,
- *    `bias` mip levels down, its strokes, shine and creases gone and its spotted blacks eased, by `amt`.
+ *    `bias` mip levels down (glowing parts keep their paint), its strokes, shine and creases gone and its spotted blacks eased, by `amt`.
  *  ink: the drawn outline of a body keeps `min` to `max` pixels (at 900 lines) from 5 m out to 60 m and fades only to `keep` far off;
  *    the fine crease lines inside a body fade out from `crease0` to `crease1` metres.
  *  band: per side (0 Ironhold, 1 Veyl, 2 Gloam), the lightness `l` a body's paint is drawn toward, by `k`, its colour times `sat`,
@@ -445,7 +445,7 @@ void main(){
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
 export const READ = {
   far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
-  far2: { start: 40, end: 60, bias: 5, amt: 1 },
+  far2: { start: 40, end: 60, bias: 3, amt: 1 },
   ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
   band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
   rim: { near: .15, far: .5, d0: 6, d1: 30 },
@@ -464,7 +464,7 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
-  uFigFar: { value: new THREE.Vector4(18, 45, 1, .85) }, uFigFar2: { value: new THREE.Vector4(40, 60, 5, 0) }, uFigBias: { value: 3 }, uFigFog: { value: 1 }, uFigRim: { value: new THREE.Vector4(0, 0, 6, 30) }, uGndBand: { value: new THREE.Vector4(15, 25, 80, 0) } };
+  uFigFar: { value: new THREE.Vector4(18, 45, 1, .85) }, uFigFar2: { value: new THREE.Vector4(40, 60, 3, 0) }, uFigBias: { value: 3 }, uFigFog: { value: 1 }, uFigRim: { value: new THREE.Vector4(0, 0, 6, 30) }, uGndBand: { value: new THREE.Vector4(15, 25, 80, 0) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { /** Light in the shade, 0 to 1 (see uFill in the shader). */ fill?: number; color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {

@@ -1,7 +1,7 @@
 // The fallen step back (stage L2 of the command view design, gap 9). HitFx keeps a dead body's own paint while it lies in the fight, and
 // look.ts tagged that paint as a figure (uFig 1: lifted, rimmed), so from above five fallen read as bright as six standing. While the view
-// is up, .8 s after a body falls its meshes swap to dim copies of their materials: colour times .45 with 60% of its colour taken out,
-// glow times .45, and uFig 0 so the figure lift and rim leave it. The copies are kept by source material (a few dozen at most), made inside
+// is up, .8 s after a body falls its meshes swap to dim copies of their materials: colour times .8 with 60% of its colour taken out (the figure lift is gone too),
+// glow times .8, and uFig 0 so the figure lift and rim leave it. The copies are kept by source material (a few dozen at most), made inside
 // offDice, each with uColor, uFig and uEmis objects of its own (a copy otherwise shares its uniform objects with the material it came from,
 // see look.ts). The swap is undone the frame the view lands, when the body is taken out of the scene, or if it stands up again.
 //
@@ -14,7 +14,7 @@ import type { Unit } from '../data';
 import { offDice, PRE_DRAW } from '../gfx';
 import { SW } from './switch';
 
-const DIM_AFTER = .8, VALUE = .45, GREY = .6;
+const DIM_AFTER = .8, VALUE = .8, GREY = .6;   // the design said .45; from above that left a fallen Linesman a black hole (median 57 on ground 141), see stage notes
 let G: Game | null = null;
 const COPY = new Map<THREE.Material, THREE.Material>();
 const ORIG = new WeakMap<THREE.Object3D, [THREE.Mesh, THREE.Material][]>();

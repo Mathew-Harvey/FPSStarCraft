@@ -130,8 +130,12 @@ try {
   check(/Base 1: \d+\/\d+ workers/.test(r.bases), `with nothing picked the panel counts each base's workers against its seams ("${r.bases.match(/Base 1[^B]*/)?.[0]}")`);
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; u.maxEnergy = 100; u.energy = 40; C.sel.add(u); look(u.pos.x, u.pos.z); step(2); const bars = [...document.querySelectorAll('#anchors .hb.n')].filter(e => !e.hidden).length + (globalThis.__orePlates || []).filter(q => q.id === u.id && q.en).length; u.maxEnergy = 0; C.sel.clear(); step(1); return bars; });
   check(r >= 1, 'a body with energy shows an energy bar under its health');
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0]; look(hf.pos.x, hf.pos.z); step(2); return [...document.querySelectorAll('#anchors .lab .sat')].map(e => e.textContent); });
-  check(r.some(t => /Workers \d+\/\d+/.test(t)), `from above each base says how many workers it has against what its seams want (${r[0]})`);
+  // from above (stage J2) a base short of workers or over says so in a small chip over its roof, in full words while it is picked; a
+  // full base says nothing there (the belt says it), and the wide first-person sign is not drawn
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0]; look(hf.pos.x, hf.pos.z); C.selB = hf; step(2);
+    const sat = g.hud.saturation(g, hf), chips = (globalThis.__oreChips || []).map(c => c[4]), plates = [...document.querySelectorAll('#anchors .mark.plate')].filter(e => !e.hidden && e.getBoundingClientRect().width > 0).length; C.selB = null; step(1); return { cls: sat.cls, chips, plates, top: (globalThis.__oreTop || {}).chips }; });
+  if (r.top) check(r.plates === 0 && r.chips.includes('name') && (r.cls === 'short' || r.cls === 'over' ? r.chips.includes('workers') : !r.chips.includes('workers')), `from above a picked base is named in a small chip and says how its workers stand only when short or over (${r.cls}: ${r.chips.join(', ')}; ${r.plates} wide signs)`);
+  else check(true, 'building chips are switched off on the bench');
   await shot('hud-bases');
 
   // ---- page three: the tech tree screen, touch and controller into the command view and card

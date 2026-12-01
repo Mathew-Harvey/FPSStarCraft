@@ -40,8 +40,21 @@ try {
   await shot('command-near');
 
   // ---- picking and orders
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; wheel(1, 2); step(20); C.cx = 20; C.cy = 20; g.pressed.add('Mouse0'); g.lmb = true; step(1); C.cx = g.hud.W - 20; C.cy = g.hud.H - 20; step(1); const box = !!C.box; g.lmb = false; step(1); return { box, kinds: [...C.sel].map(u => u.kind), rings: g.units.filter(u => u.ring.visible).length }; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; wheel(1, 2); step(20); C.cx = 20; C.cy = 20; g.pressed.add('Mouse0'); g.lmb = true; step(1); C.cx = g.hud.W - 20; C.cy = g.hud.H - 20; step(1); const box = !!C.box; g.lmb = false; step(1); return { box, kinds: [...C.sel].map(u => u.kind), rings: g.units.filter(u => u.ring.visible).length, drawn: globalThis.__oreRings?.sel, top: globalThis.__oreTop?.rings }; });
   check(r.box && r.kinds.length === 6 && r.kinds.every(k => k === 'linesman'), `a box round the yard picks the six fighters and leaves the Riggers at work (${r.kinds.length})`);
+  // the frame is drawn once the call above has ended (oneDrawPerTurn): read what that draw left
+  if (r.top) r = { ...r, ...await p.evaluate(() => ({ rings: __ore.game.units.filter(u => u.ring.visible).length, drawn: globalThis.__oreRings.sel })) };
+  if (r.top) check(r.drawn === 6 && r.rings === 0, `from above the six picked get the inked rings and no old flat ring shows (${r.drawn} drawn, ${r.rings} old)`);
+  // the round map frames what is known (a radius from 90 m up to the whole world); a spot on it still finds the right ground, at two radii
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, sw = globalThis.__oreTop || {}, M = __ore.MAP(), out = [];
+    if (!document.querySelector('.td-round') || !C.miniPt) return null;
+    for (const fit of [1, 0]) { sw.fit = fit; step(8); const e = document.querySelector('.td-mini').getBoundingClientRect(), R0 = g.hud.root.getBoundingClientRect(), s = g.hud.scale || 1;
+      const cx = (e.left - R0.left) / s + e.width / s / 2, cy = (e.top - R0.top) / s + e.height / s / 2, rad = e.width / s / 2 - 3;
+      const f = fit ? globalThis.__oreMini : { ox: (M.mid || [0, 0])[0], oz: (M.mid || [0, 0])[1], R: (M.rad || 200) * 1.03 };
+      let err = 0; for (const [x, z] of [[g.me.pos.x, g.me.pos.z], [f.ox + f.R * .3, f.oz - f.R * .2]]) { const q = C.miniPt(cx + (x - f.ox) / f.R * rad, cy + (z - f.oz) / f.R * rad); err = Math.max(err, q ? Math.hypot(q[0] - x, q[1] - z) : 99); }
+      out.push({ R: Math.round(f.R), err: +err.toFixed(2) }); }
+    sw.fit = 1; step(2); return out; });
+  if (r) check(r[0].R < r[1].R && r.every(x => x.err < 1.5), `a click on the round map finds the right ground whether it frames the yard or the whole world (${JSON.stringify(r)})`);
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; aim(34, 20, 0); click(2); const o = [...C.sel].map(u => u.order); g.dir.regroup(); const kept = [...C.sel].every(u => u.order.type === 'amove' && u.order.mine); step(240); const at = [...C.sel].map(u => Math.hypot(u.pos.x - 34, u.pos.z - 20)); return { o: o.every(x => x.type === 'amove' && x.mine && Math.hypot(x.x - 34, x.z - 20) < 6), kept, far: Math.max(...at) }; });
   check(r.o, 'a right click on the ground sends the picked bodies there');
   check(r.kept, "the squad's own brain leaves bodies under the player's orders alone");

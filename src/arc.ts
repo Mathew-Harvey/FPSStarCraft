@@ -26,7 +26,7 @@ export function arcLand(p0: THREE.Vector3, v0: THREE.Vector3, grav: number, dt: 
 export const ARC_OPT = { mode: 0 };
 /** The guide's own dials: how long it takes to fade in (s), the longest step it takes (s: it steps at the frame's own time, as the shot does,
  *  up to this), how many dots it can draw, the landing ring's size (m) and how bright it is at most. */
-export const ARC_GUIDE = { fadeT: .15, dt: 1 / 20, dots: 48, ring: .6, alpha: .7 };
+export const ARC_GUIDE = { fadeT: .15, dt: 1 / 20, dots: 48, ring: .6, alpha: .9, /** a dot's size on screen (px), and how far its side colour is taken toward white */ px: 5, pale: .55 };
 
 /** One shot a weapon throws: where it leaves from, its speed, its gravity, and how it comes down ('nade': bursts at NADE_FLOOR as grenades
  *  and shells do; 'ground': lands on the ground or the first thing it meets, as the Gloam's thrown shots do). */

@@ -198,9 +198,14 @@ function guideOf(g: Game): Guide {
   const ringGeo = new THREE.RingGeometry(ARC_GUIDE.ring * .75, ARC_GUIDE.ring, 24); ringGeo.rotateX(-Math.PI / 2);
   for (let i = 0; i < 2; i++) {
     const pos = new Float32Array(ARC_GUIDE.dots * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: .12, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false }));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: ARC_GUIDE.px, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    // dots of a fixed size on screen (far ones were under a pixel), each over a larger dark dot so the arc reads on pale sand and on dark rock alike
+    const under = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x140d12, size: ARC_GUIDE.px + 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    under.frustumCulled = false; under.renderOrder = 4; pts.renderOrder = 5; pts.add(under);
     pts.frustumCulled = false; pts.visible = false; g.scene.add(pts);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    const dark = new THREE.Mesh(new THREE.RingGeometry(ARC_GUIDE.ring * .62, ARC_GUIDE.ring * 1.14, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x140d12, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    dark.position.y = -.01; dark.renderOrder = 4; ring.add(dark);
     ring.visible = false; ring.renderOrder = 5; g.scene.add(ring); G.pts.push(pts); G.rings.push(ring); G.pos.push(pos);
   }
   return G;
@@ -218,8 +223,8 @@ function arcGuide(g: Game, dt: number) {
   let used = 0;
   const lay = (i: number, n: number, at: THREE.Vector3) => {
     const P = G!.pos[i], pts = G!.pts[i], ring = G!.rings[i]; if (n < 1) return; for (let j = n; j < ARC_GUIDE.dots; j++) { P[j * 3] = P[(n - 1) * 3]; P[j * 3 + 1] = P[(n - 1) * 3 + 1]; P[j * 3 + 2] = P[(n - 1) * 3 + 2]; }
-    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true; const pm = pts.material as THREE.PointsMaterial; pm.color.setHex(col); pm.opacity = a;
-    ring.position.set(at.x, Math.max(groundH(at.x, at.z), at.y) + .05, at.z); ring.visible = true; const rm = ring.material as THREE.MeshBasicMaterial; rm.color.setHex(col); rm.opacity = a * .9; used = i + 1;
+    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true; const pm = pts.material as THREE.PointsMaterial; pm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); pm.opacity = a; ((pts.children[0] as THREE.Points).material as THREE.PointsMaterial).opacity = a * .75;
+    ring.position.set(at.x, Math.max(groundH(at.x, at.z), at.y) + .05, at.z); ring.visible = true; const rm = ring.material as THREE.MeshBasicMaterial; rm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); rm.opacity = a; ((ring.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = a * .75; used = i + 1;
   };
   if (slamming || spine) {
     // a slam: a dotted arc from the hand to where it lands; the Spines: a dotted line along the ground to the end of their reach

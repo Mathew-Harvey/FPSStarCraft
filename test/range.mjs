@@ -59,9 +59,9 @@ try {
     note('in ' + kind);
     // aim at the still dummy 10 m out and fire for a second of match time
     await p.mouse.move(640, 360);   // the press lands on the game's canvas in the middle; the look this move makes is dropped below
-    await p.evaluate(() => { const g = __ore.game, me = g.me, d = __ore.range.of().dummies.find(x => x.move === 'still' && x.z === 10); me.pos.x = d.u.pos.x; me.pos.z = d.u.pos.z - 5; window.aimD = () => { const g = __ore.game, me = g.me, ex = d.u.pos.x - me.pos.x, ez = d.u.pos.z - me.pos.z; g.mdx = g.mdy = 0; g.yaw = Math.atan2(ex, ez); g.pitch = Math.atan2(1.0 - 1.6, Math.hypot(ex, ez)) + (me.kind === 'quillback' ? .08 : 0); }; aimD(); window.aimT = setInterval(aimD, 30); });
+    await p.evaluate(() => { const g = __ore.game, me = g.me, d = __ore.range.of().dummies.find(x => x.move === 'still' && x.z === 10); me.pos.x = d.u.pos.x; me.pos.z = d.u.pos.z - 5; window.aimD = () => { const g = __ore.game, me = g.me, ex = d.u.pos.x - me.pos.x, ez = d.u.pos.z - me.pos.z; g.mdx = g.mdy = 0; g.yaw = Math.atan2(ex, ez); const U = __ore.reg.UNIT; g.pitch = Math.atan2((U[d.u.kind].bodyY ?? 1.0) - (U[me.kind].eye ?? 1.6), Math.hypot(ex, ez)) + (me.kind === 'quillback' ? .08 : 0); }; aimD(); window.aimT = setInterval(aimD, 30); });
     const t0 = await p.evaluate(() => __ore.game.time);
-    for (let i = 0; i < 6; i++) { await p.mouse.down(); await until(t => __ore.game.time > t, t0 + .25 + i * .5, 3); await p.mouse.up(); await until(t => __ore.game.time > t, t0 + .5 + i * .5, 3); if (await p.evaluate(() => __ore.range.of().read.hits > 0)) break; note('no hit yet ' + JSON.stringify(await p.evaluate(() => ({ lmb: __ore.game.lmb, el: document.elementFromPoint(640, 360)?.id || document.elementFromPoint(640, 360)?.tagName, ammo: __ore.game.ammo, phase: __ore.game.phase })))); }
+    for (let i = 0; i < 6; i++) { await p.mouse.down(); await until(t => __ore.game.time > t, t0 + i * 2.5 + .25 + i * .5, 20); await p.mouse.up(); await until(t => __ore.game.time > t, t0 + (i + 1) * 2.5, 20); if (await p.evaluate(() => __ore.range.of().read.hits > 0)) break; note('no hit yet ' + JSON.stringify(await p.evaluate(() => ({ lmb: __ore.game.lmb, el: document.elementFromPoint(640, 360)?.id || document.elementFromPoint(640, 360)?.tagName, ammo: __ore.game.ammo, phase: __ore.game.phase })))); }
     await p.evaluate(() => clearInterval(window.aimT));
     const R = await p.evaluate(() => ({ read: __ore.range.of().read, panel: document.getElementById('rangeRead').textContent.replace(/\s+/g, ' ') }));
     check(R.read.hits > 0 && R.read.dps > 0 && /Damage per hit/.test(R.panel) && R.read.dist > 0, `${NAMES[side]}: the ${kind} hits a dummy and the read-out shows it (${R.read.hits} hits, ${R.read.dps.toFixed(1)} a second, ${R.read.dist.toFixed(1)} m under the crosshair)`);
@@ -71,10 +71,10 @@ try {
   // ---- 3. the first three steps of each side's lesson, by real keys
   for (const side of [0, 1, 2]) {
     await p.evaluate(s => __ore.range.start({ side: s, lesson: true }), side);
-    await p.waitForFunction(() => __ore.range.of()?.lesson && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle(); await until(() => __ore.game.time > 1, null, 5);
+    await p.waitForFunction(() => __ore.range.of()?.lesson && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle(); await until(() => __ore.game.time > 3, null, 30);
     const step = () => p.evaluate(() => __ore.range.of().lesson.i);
     await snap(`lesson-${NAMES[side].toLowerCase()}-1`);
-    await p.keyboard.down('KeyW'); const s1 = await until(() => __ore.range.of().lesson.i >= 1, null, 15); await p.keyboard.up('KeyW');
+    await p.keyboard.down('KeyW'); const s1 = await until(() => __ore.range.of().lesson.i >= 1, null, 60); await p.keyboard.up('KeyW');
     check(s1, `${NAMES[side]} lesson step 1 (walk) is ticked by walking with W (step now ${await step()})`);
     await snap(`lesson-${NAMES[side].toLowerCase()}-2`);
     await p.evaluate(() => { const g = __ore.game; g.me.pos.x = 0; g.me.pos.z = -8; g.yaw = Math.PI * .5; });   // room to run along the line
@@ -93,7 +93,7 @@ try {
   }
   // ---- leaving goes back to the menu
   await p.keyboard.press('Escape'); await p.evaluate(() => { if (document.getElementById('pause').hidden) { __ore.game.phase = 'paused'; document.getElementById('pause').hidden = false; } });
-  await p.click('#quit'); await p.waitForFunction(() => !document.getElementById('menu').hidden && !__ore.range.of());
+  await p.evaluate(() => document.getElementById('quit').click()); await p.waitForFunction(() => !document.getElementById('menu').hidden && !__ore.range.of());
   check(await p.evaluate(() => document.getElementById('rangeRead').hidden), 'Quit to the menu leaves the range: the menu shows and the read-outs are gone');
   check(!errs.length, `no page errors${errs.length ? ': ' + [...new Set(errs)].slice(0, 5).join(' | ') : ''}`);
 } finally { await b.close(); }

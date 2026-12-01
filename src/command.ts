@@ -253,7 +253,7 @@ export class Command {
     const g = this.g, s = [0, 0], pxm = g.hud.H / (2 * this.h); let best: Unit | null = null, bd = 1e9;
     for (const u of g.units) {
       if (own ? !this.mine(u) : (!u.alive || u.inside || !isEnemy(u.team, g.myTeam) || !g.fog.sees(u.pos.x, u.pos.z) || !seenBy(g, g.myTeam, u))) continue; const st = UNIT[u.kind];
-      if (!this.screen(u.pos.x, st.bodyY + liftOf(u, g), u.pos.z, s)) continue;   // a flier is picked where its body is drawn (src/topdown/air.ts) const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
+      if (!this.screen(u.pos.x, st.bodyY + liftOf(u, g) /* a flier: where its body is drawn (src/topdown/air.ts) */, u.pos.z, s)) continue; const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
     }
     return best;
   }

@@ -16,7 +16,7 @@ import { statusWords } from '../hud';
 import { hin } from './belt';
 import { SW } from './prefs';
 import { buildingChips } from './labels';
-import { lift } from './air';
+import { airScreen } from './air';
 
 const V = new THREE.Vector3();
 /** The numbers, in HUD pixels. */
@@ -27,7 +27,7 @@ interface Trail { shown: number; white: number; t: number; seen: number }
 let cv: HTMLCanvasElement | null = null, cx: CanvasRenderingContext2D | null = null, drew = false;
 const trail = new Map<number, Trail>();
 /** What the last frame drew, for the browser tests (which used to count the HUD's bar elements): side, an energy strip, status words. */
-const LAST: { id: number; side: 'us' | 'ally' | 'foe'; en: boolean; st: string }[] = (globalThis as any).__orePlates = [];
+const LAST: { id: number; side: 'us' | 'ally' | 'foe'; en: boolean; st: string; x?: number; y?: number }[] = (globalThis as any).__orePlates = [];
 let frame = 0;
 
 function canvas(g: Game): CanvasRenderingContext2D | null {
@@ -57,8 +57,10 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     const fight = g.time - u.lastHit < 3 || (!!u.target && (u.target as any).alive && (u.target as any).team !== u.team);
     const driven = !!u.pilot && u !== me && !!g.names[u.pilot];
     if (pipOnly ? !(sel || hurt || hot) : !(sel || hot || hurt || fight || driven)) continue;
-    V.set(u.pos.x, u.pos.y + lift(u, g) + UNIT[u.kind].headY, u.pos.z).project(cam); if (V.z > 1 || V.z < -1 || Math.abs(V.x) > 1.05 || Math.abs(V.y) > 1.05) continue;
-    const x = (V.x * .5 + .5) * W, y = (-V.y * .5 + .5) * H;
+    const fl = airScreen(u, cam, W, H, g);   // a flier from above: its bar sits on the top of its body as drawn (src/topdown/air.ts)
+    V.set(u.pos.x, u.pos.y + UNIT[u.kind].headY, u.pos.z).project(cam); if (!fl && (V.z > 1 || V.z < -1 || Math.abs(V.x) > 1.05 || Math.abs(V.y) > 1.05)) continue;
+    if (fl && (fl[0] < -.025 * W || fl[0] > 1.025 * W || fl[1] < -.025 * H || fl[1] > 1.025 * H)) continue;
+    const x = fl ? fl[0] : (V.x * .5 + .5) * W, y = fl ? fl[1] : (-V.y * .5 + .5) * H;
     const w = pipOnly ? Math.max(PLATE.pipW[0], Math.min(PLATE.pipW[1], UNIT[u.kind].rad * PLATE.wK * pxm)) : Math.max(PLATE.wMin, Math.min(PLATE.wMax, UNIT[u.kind].rad * PLATE.wK * pxm));
     const name = driven ? g.names[u.pilot] : (hot || u === lone) && !pipOnly ? UNIT[u.kind].name : '';
     list.push({ u, x, y, w, pip: pipOnly, name, nameCol: driven ? COL.yel : COL.paper, d: V.z, dy: 0 });
@@ -108,7 +110,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
       if ((u.maxEnergy || 0) > 0 && u.team === myT) { bar[3] = y0 + hh + 4; ctx.fillStyle = COL.ink; ctx.fillRect(x0 - 1, y0 + hh + 1, w + 2, 3); ctx.fillStyle = COL.energy; ctx.fillRect(x0, y0 + hh + 1, Math.round(w * Math.min(1, (u.energy || 0) / u.maxEnergy!)), 2); }
     }
     const sw = !p.pip && u.status?.length ? statusWords(u) : null;
-    LAST.push({ id: u.id, side: u.team === myT ? 'us' : isFriend(u.team, myT) ? 'ally' : 'foe', en: !p.pip && (u.maxEnergy || 0) > 0 && u.team === myT, st: sw ? sw[0] : '' });
+    LAST.push({ id: u.id, side: u.team === myT ? 'us' : isFriend(u.team, myT) ? 'ally' : 'foe', en: !p.pip && (u.maxEnergy || 0) > 0 && u.team === myT, st: sw ? sw[0] : '', x: p.x, y: y0 + hh });
     if (p.name) { words.push({ s: p.name.toUpperCase(), x: p.x, y: top - 3, col: p.nameCol, px: PLATE.name, pr: u === C.hot || u === C.hotFoe ? 0 : 1, id: u.id }); top -= PLATE.name + 1; }
     if (sw) words.push({ s: sw[0].toUpperCase(), x: p.x, y: top - 3, col: sw[1] === 'bad' ? COL.bad : sw[1] === 'good' ? COL.good : COL.paper, px: PLATE.status, pr: 2, id: u.id });
   }

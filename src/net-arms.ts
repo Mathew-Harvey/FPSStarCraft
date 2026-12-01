@@ -13,6 +13,8 @@ import { clear } from './net-fog';
 import { itemOf, LOOT } from './loot/play';
 import { BURST_GAP } from './loot/items';
 import { sideMoves } from './sides/arms';
+import { REWOUND, type Pose } from './rewind';
+import { CROUCH_K } from './moveplay';
 
 export interface Move {
   /** Attack name, for logs and tests. */ name: string;
@@ -117,25 +119,37 @@ export function gunMoves(kind: string, code: number): Move[] {
 }
 const GUN_MOVES = new Map<string, Move[]>();
 
-/** Checks one damage report. Returns how much of it stands (0 when it is dropped). `list` replaces the body's own attacks (a found gun's). */
-export function checkClaim(g: Game, by: Unit, t: Unit | Building, amt: number, list?: Move[]): number {
+/** Checks one damage report. Returns how much of it stands (0 when it is dropped). `list` replaces the body's own attacks (a found gun's).
+ *  `back` is the target where it was at the report's view time (src/rewind.ts): reach and the line of sight then pass if they pass either
+ *  now or there. Every other check is the same with or without it. */
+export function checkClaim(g: Game, by: Unit, t: Unit | Building, amt: number, list?: Move[], back?: Pose | null): number {
   if (!(amt > 0) || !isFinite(amt)) return drop('amount');
   const isB = !('kind' in t && t.kind in UNIT), reach = isB ? g.distToBox(t as Building, by.pos.x, by.pos.z) : Math.max(0, Math.hypot(t.pos.x - by.pos.x, t.pos.z - by.pos.z) - UNIT[(t as Unit).kind].rad);
+  const bk = !isB && back ? back : null, reachB = bk ? Math.max(0, Math.hypot(bk.x - by.pos.x, bk.z - by.pos.z) - UNIT[(t as Unit).kind].rad) : Infinity; let sightB: boolean | null = null;
   let moves = list || ARMS[by.kind] || fromDef(by.kind); if (!moves) { moves = LOOSE; if (!warned.has(by.kind)) { warned.add(by.kind); console.warn(`no wire attacks listed for ${by.kind}: using the loose allowance (src/net-arms.ts)`); } }
   const mul = mulOf(g, by.team); let why = moves.length ? 'range' : 'no attack';
   let all = BUCKET.get(by); if (!all) BUCKET.set(by, all = new Map()); if (all.size > 400) all.clear();
   let sight: boolean | null = null;
   for (const m of [...moves].sort((a, b) => a.hit - b.hit)) {
-    if (reach > m.range + SLACK) continue;
+    const farNow = reach > m.range + SLACK; if (farNow && reachB > m.range + SLACK) continue;
     const cap = (isB && m.bld !== undefined ? m.bld : m.hit) * mul * TOL + .5; if (amt > cap) { why = 'too hard'; continue; }
-    if (m.aim && reach > 6) { if (sight === null) sight = seen(g, by, t, isB); if (!sight) { why = 'no line of sight'; continue; } }
+    // the line is needed where the reach passed: now, or at the rewound spot (a body that has just stepped behind cover, see src/rewind.ts)
+    let usedB = farNow;
+    if (m.aim && reach > 6) { if (!farNow && sight === null) sight = seen(g, by, t, isB); const nowOk = !farNow && !!sight;
+      if (!nowOk) { if (bk && reachB <= m.range + SLACK) { if (sightB === null) sightB = reachB <= 6 || seenAt(g, by, t as Unit, bk); } if (!(bk && reachB <= m.range + SLACK && sightB)) { why = 'no line of sight'; continue; } usedB = true; } }
     // Two allowances: everything this attack can do in a use (all the bodies in a blast), and what it can do to this one target.
     const one = (isB && m.bld !== undefined ? m.bld : m.hit) * mul, k = burstOf(m) * TOL, now = g.time, tk = m.name + ':' + t.id;
     if (!take(all, m.name, one * m.n * k, one * m.n / m.every * TOL, now, amt) || !take(all, tk, one * m.one * k, one * m.one / m.every * TOL, now, amt)) { why = 'too fast'; continue; }
     const pk = m.name + ':pool'; if (m.pool && !take(all, pk, m.pool * mul * TOL, (m.sus || 0) * mul * TOL, now, amt)) { why = 'over the heat or gland'; continue; }
-    all.get(m.name)!.left -= amt; all.get(tk)!.left -= amt; if (m.pool) all.get(pk)!.left -= amt; return amt;
+    all.get(m.name)!.left -= amt; all.get(tk)!.left -= amt; if (m.pool) all.get(pk)!.left -= amt; if (usedB) REWOUND.saved++; return amt;
   }
   return drop(why);
+}
+/** A clear line from the attacker's eye to some part of the target as it stood at a rewound pose: the same three points, raised by its
+ *  flying height and its feet, lowered by its crouch. */
+function seenAt(g: Game, by: Unit, t: Unit, p: Pose) {
+  const eye = UNIT[by.kind].eye, st = UNIT[t.kind], q = 1 - CROUCH_K * p.crouch, up = p.alt + p.foot, at = { x: p.x, z: p.z };
+  return clear(g, by, eye, p.x, st.bodyY * q + up, p.z, t, at) || clear(g, by, eye, p.x, st.headY * q + up, p.z, t, at) || clear(g, by, eye, p.x, st.bodyY * .35 * q + up, p.z, t, at);
 }
 /** A clear line from the attacker's eye to some part of the target. */
 function seen(g: Game, by: Unit, t: Unit | Building, isB: boolean) {

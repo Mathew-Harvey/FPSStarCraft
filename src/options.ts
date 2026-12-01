@@ -24,6 +24,8 @@ export const DEF = {
   // video
   /** The frame counter: 0 off, 1 frames a second, 2 frames a second and the frame time (median and 95th percentile). */
   fps: 0,
+  /** The connection read-out when online (src/netping.ts): 0 off, 1 the delay in milliseconds, 2 the delay and a graph of it. */
+  ping: 1,
   // mouse
   /** Ask the browser for unadjusted (raw) mouse movement when it locks the pointer. */
   raw: true,
@@ -99,6 +101,7 @@ export const ROWS: Row[] = [
   R('xhLauncher', 'cross', 'Launcher', 'Shape for lobbed and thrown shots and the autocannon.', 'pick', { choices: famPick }),
   R('hitColor', 'cross', 'Hit mark colour', 'Colour of the mark that shows a hit. Empty keeps its own colours.', 'color'),
   R('fps', 'video', 'Show frame rate', 'A small counter in the bottom left corner.', 'pick', { choices: ['Off', 'Frame rate', 'Frame rate and frame time'] }),
+  R('ping', 'video', 'Show connection', 'Online, the delay to the server in milliseconds and the share of lost packets, in the bottom left corner.', 'pick', { choices: ['Off', 'Number', 'Number and graph'] }),
   R('colors', 'aids', 'Colour set', 'Team and effect colours on the HUD, safe for the common kinds of colour blindness.', 'pick', { choices: ['Default', 'Red-weak', 'Green-weak', 'Blue-weak'] }),
   R('subs', 'aids', 'Subtitles', 'Written lines for speech, and for important sounds with where they come from.', 'pick', { choices: ['Off', 'Speech', 'Speech and sounds'] }),
   R('subBg', 'aids', 'Subtitle background', 'How dark the box behind the subtitles is.', 'range', { min: 0, max: 1, step: .05, pct: true }),

@@ -14,6 +14,7 @@ import { DIFFS, SIDE, setMap, setSidesCode, setTeamGame, fac, validMap, rollMap 
 import { planTeams, multi, isFriend, type TeamPlan } from '../src/core/sides';
 import { WIRE } from '../src/netgame';
 import { dropped } from '../src/net-arms';
+import { REWOUND } from '../src/rewind';
 import { Match, Seat, Replay, playBack, cleanRules, type Rules } from '../src/match';
 import { RankStore, Queue, RANKED_MAPS } from './ranked';
 import { Racks, rackMsg, type Held } from './racks';
@@ -44,7 +45,7 @@ const pagePath = [join(here, 'index.html'), join(here, '..', 'dist', 'index.html
 let page = pagePath ? readFileSync(pagePath) : Buffer.from('Ore Else server is running, but the game page was not built. Run npm run build.');
 
 /** A connection. In a lobby `team` is the side they will play, or -1 to watch. */
-interface Player extends Seat { ready: boolean; ws: WebSocket; lobby: Lobby | null; alive: boolean; /** The rack this connection's name keeps on the server (server/racks.ts), once its key checked out. */ held?: Held | null }
+interface Player extends Seat { ready: boolean; ws: WebSocket; lobby: Lobby | null; alive: boolean; /** The delay this connection last said it measured (ms, src/netping.ts). */ ping?: number; /** The rack this connection's name keeps on the server (server/racks.ts), once its key checked out. */ held?: Held | null }
 /** A ranked lobby: made by the queue for two players, started at once, rated at the end. */
 interface RankedGame { home: string; out: string; keys: Record<string, string>; done: boolean; /** Players whose connection dropped, by name: when they lose the match if they have not come back (ms). */ away: Record<string, number> }
 interface Lobby { /** Custom-game rules (start ore and Flux, speed), or null for the usual. */ rules: Rules | null; /** Brought guns: in an unranked versus match, whether players bring two from their racks (the host's switch, off unless set). */ guns?: boolean; /** Ticks owed to a match running faster than normal. */ carry: number; ranked?: RankedGame; /** A made map's code (mapcode.ts), or '' for the map as it comes. */ plan: string; /** A team game or free-for-all (see TeamPlan); unset for a one-on-one. */ mt?: TeamPlan | null; code: string; host: number; map: number; diff: number; /** Who holds each end, as a match code: yard faction * 3 + outpost faction (see setSidesCode). 1 and 2 are Ironhold against the Veyl or the Gloam. */ out: number; players: Player[]; match: Match | null; /** Sides of players who dropped out of the running match, by name, so a Veyl player who reconnects sings for the Veyl again. */ gone: Record<string, number> }
@@ -197,7 +198,7 @@ const http = createServer((req, res) => {
   const [url, qs] = (req.url || '/').split('?');
   if (url === '/leaderboard') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(boardPage()); return; }
   if (url === '/leaderboard.json') { const name = new URLSearchParams(qs || '').get('name'); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ ...store.info(), top: store.board(100), me: name ? store.me(cleanName(name)) : null, waiting: queue.list.length })); return; }
-  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nbuild ${BUILD}`); return; }
+  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nrewound hit claims: ${JSON.stringify(REWOUND)}\nbuild ${BUILD}`); return; }
   // Replays: /replays lists them, newest first; /replays/<id> is the file, as gzipped JSON.
   if (url === '/replays') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify([...replays.values()].map(r => r.info).reverse())); return; }
   { const m = /^\/replays\/([\w-]{1,60})$/.exec(url); if (m) { const r = replays.get(m[1]); if (!r) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('No replay with that name. The server keeps the last 40.'); return; }
@@ -218,6 +219,8 @@ wss.on('connection', ws => {
     let m: any; try { m = JSON.parse(String(raw)); } catch (e) { return; } if (!m || typeof m !== 'object') return;
     const l = p.lobby;
     if (m.t === 'in') { if (l && l.match && p.team >= 0 && p.inbox.length < 30) p.inbox.push(m); return; }
+    // A delay question (src/netping.ts): answered at once with each lobby player's last told delay, outside the match's ticks.
+    if (m.t === 'pi') { const ms = +m.ms; if (isFinite(ms) && ms >= 0) p.ping = Math.min(9999, Math.round(ms)); const pp: Record<number, number> = {}; if (l) for (const x of l.players) if (x.ping !== undefined) pp[x.id] = x.ping; send(p, { t: 'po', n: m.n | 0, pp }); return; }
     if (m.t === 'queue') { onQueue(p, m); return; }
     if (m.t === 'unqueue') { if (queue.drop(p)) send(p, { t: 'queued', off: 1 }); return; }
     // The rack: a first-time import of the browser's own, and the two guns to bring. Neither touches a running match.

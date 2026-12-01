@@ -14,6 +14,8 @@ import { usePlan } from './mapcode';
 import { reseed } from './gfx';
 import { Wire, serverCmd, serverMove } from './netgame';
 import { kitSwap } from './kitplay';
+import { keepHistory } from './rewind';
+import { dropMoves } from './netmove';
 import { lootBring, setRackHook, lootOf, carryOf, type GunRule, type Brought } from './loot/play';
 import { RACK, roomFor } from './loot/rack';
 
@@ -119,7 +121,7 @@ export class Match {
 
   /** Hands a body back to the AI. */
   release(p: Seat) {
-    const g = this.g, u = p.unit; p.unit = null; if (!u || !u.alive) return; u.pilot = 0; u.brace = false; u.moving = false; u.think = 0;
+    const g = this.g, u = p.unit; p.unit = null; if (u) dropMoves(u); if (!u || !u.alive) return; u.pilot = 0; u.brace = false; u.moving = false; u.think = 0;
     if (isWorker(u.kind)) { u.state = u.carrying > 0 ? 'toHQ' : 'idle'; u.site = null; }
     else if (u.team !== SIDE.home && g.eco) g.dir.enlist(u);
     else if (u.team !== SIDE.home) { const st = g.stones()[0]; u.order = st && Math.hypot(u.pos.x - st.pos.x, u.pos.z - st.pos.z) > 60 ? { type: 'raid', x: 0, z: 0 } : { type: 'guard', x: u.pos.x, z: u.pos.z }; }
@@ -186,7 +188,7 @@ export class Match {
         }
         p.inbox.length = 0;
       }
-      g.update(TICK); this.tick++;
+      g.update(TICK); this.tick++; keepHistory(g);   // where every body stood, for rewound hit checks (src/rewind.ts); read only by the claim check
       if (this.recording && this.tick % Match.CHECK_EVERY === 0) this.rec.log.push(['h', this.tick, worldHash(g)]);
       // Each side is sent only what it can see: one snapshot per side, shared by everyone on it. Observers see the whole world.
       if (this.tick % 2 === 0) {

@@ -552,8 +552,8 @@ export class Command {
       const k = this.aim.b; let gh = this.ghosts[k]; if (!gh && g.ghost[k]) { gh = this.ghosts[k] = [g.ghost[k].clone(), g.ghostBad[k].clone()]; g.scene.add(gh[0], gh[1]); }
       if (gh) { const o = gh[this.fits ? 0 : 1]; o.visible = true; o.position.copy(this.stakeAt); o.rotation.y = this.rot ? Math.PI / 2 : 0; }
     }
-    // the dashed ribbons, stops and order marks from above (src/topdown/marks.ts) in place of the thin lines
-    if (TOP.paths?.(g, this, on)) { if (this.lines) this.lines.visible = false; return; }
+    // the dashed ribbons, stops and order marks from above (src/topdown/orders.ts) in place of the thin lines, then the rings and aim shapes
+    if (TOP.paths?.(g, this, on)) { if (this.lines) this.lines.visible = false; TOP.ground?.(g, on); return; }
     // Nothing is made until the view is first opened: a new three.js object draws a random id, and bot-only runs replay a seeded dice.
     if (!this.lines && !on) return;
     if (!this.lines) {

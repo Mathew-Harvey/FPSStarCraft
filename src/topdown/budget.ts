@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game';
 import type { Command } from '../command';
-import { PRE_DRAW, L_FX, L_VM, M } from '../gfx';
+import { PRE_DRAW, SHADOW_SWAP, L_FX, L_VM, M } from '../gfx';
 import { LOD } from '../meshes';
 import { SW } from './switch';
 
@@ -67,8 +67,8 @@ function roll() {
 
 // ---------------------------------------------------------------- 2. the governor, and 3. thinning, before each draw
 let otherDraw = false, shX = 0, shZ = 0;
-PRE_DRAW.unshift((scene) => {
-  if (!G) return;
+PRE_DRAW.unshift((scene, cam, h) => {
+  if (!G) return; ourDraw = scene === G.scene; if (ourDraw) { camNow = cam; hNow = h; }
   // the shadow map is shared by every draw through the pipeline (the portrait and icon sheets in main.ts too): a frame that skips its
   // shadow pass must not reuse a map some other scene drew, so the first frame of ours after another draw always draws its own
   if (scene !== G.scene) { otherDraw = true; return; }
@@ -83,6 +83,40 @@ PRE_DRAW.unshift((scene) => {
   else if (last > 950) gov = Math.min(90, gov + 6); else if (last < 750) gov = Math.max(34, gov - 6);
   LOD.midPx = gov;
   thin(g, Cm);
+  shadowCut();
+});
+
+// ---------------------------------------------------------------- 4. big fights: small bodies cast no shadow (round 3 stage N3, __oreTop.shad3)
+// With sixty bodies the shadow pass was still about half the frame's draws (1350 to 1750 against 1300). Above SHADOW_CUT.on calls in the
+// heaviest of the last two frames (one of them drew the shadow map), a body standing under SHADOW_CUT.px on screen is left out of the shadow
+// pass (its root hidden for that pass only, put back right after), and so is the far crowd. It comes back once the frame would be under
+// SHADOW_CUT.off with those draws put back (the draws left out are counted, so the line does not flick on and off every frame).
+// Nothing is made or changed outside the shadow pass; a body's own drawing is untouched.
+export const SHADOW_CUT = { on: 1300, off: 1100, px: 0 /* 0: LOD.midPx */, cut: false, left: 0 };
+(globalThis as any).__oreShadowCut = SHADOW_CUT;
+let ourDraw = false, camNow: THREE.Camera | null = null, hNow = 0, prev = 0, leftLast = 0;
+const HID: THREE.Object3D[] = [], WPS = new THREE.Vector3(), CPS = new THREE.Vector3();
+function shadowCut() {
+  const peak = Math.max(last, prev); prev = last;
+  if (!upNow || SW.shad3 === 0) { SHADOW_CUT.cut = false; return; }
+  if (!SHADOW_CUT.cut) { if (peak > SHADOW_CUT.on) SHADOW_CUT.cut = true; }
+  else if (peak + leftLast < SHADOW_CUT.off) SHADOW_CUT.cut = false;
+}
+SHADOW_SWAP.push(on => {
+  if (!on) { for (const o of HID) o.visible = true; HID.length = 0; return; }
+  if (!G || !ourDraw || !SHADOW_CUT.cut || !upNow || SW.shad3 === 0 || !camNow) return;
+  const cam = camNow, pe = cam.projectionMatrix.elements, ortho = (cam as any).isOrthographicCamera, line = SHADOW_CUT.px || LOD.midPx; cam.getWorldPosition(CPS);
+  let left = 0;
+  for (const o of G.scene.children) {
+    if (!o.visible) continue;
+    if ((o as THREE.InstancedMesh).isInstancedMesh && o.name.startsWith('crowd:')) { o.visible = false; HID.push(o); left++; continue; }
+    if (!o.userData.lod) continue;
+    const size = (o.userData.lodH || 2) * o.scale.y;
+    const px = ortho ? size * pe[5] * hNow * .5 : (o.getWorldPosition(WPS), size * pe[5] * hNow * .5 / Math.max(.1, WPS.distanceTo(CPS)));
+    if (px >= line) continue;
+    o.visible = false; HID.push(o); o.traverse(m => { if ((m as THREE.Mesh).isMesh && m.visible) left++; });
+  }
+  leftLast = left; SHADOW_CUT.left = left;
 });
 
 // ---------------------------------------------------------------- 3. what the table showed (see the stage notes for the numbers)

@@ -43,18 +43,20 @@ async function open(side) {
   return p;
 }
 /** The view model alone (layer 2) drawn on magenta: its share of the screen and of the centre box (the middle third across and up). */
-const measure = p => p.evaluate(() => {
+const measure = (p, frame = false) => p.evaluate(frame => {
   const g = __ore.game, rd = __ore.pipe.renderer, cam = g.cam, gl = rd.getContext(), was = cam.layers.mask;
-  cam.layers.set(2); rd.setRenderTarget(null); rd.setClearColor(0xff00ff, 1); rd.clear(); rd.render(g.scene, cam); cam.layers.mask = was;
+  // a seat's frame piece (src/seats.ts) is measured on its own (measureFrame), not as part of the view model
+  const seat = frame ? [] : cam.children.filter(c => c.userData.style && c.visible); for (const c of seat) c.visible = false;
+  cam.layers.set(2); rd.setRenderTarget(null); rd.setClearColor(0xff00ff, 1); rd.clear(); rd.render(g.scene, cam); cam.layers.mask = was; for (const c of seat) c.visible = true;
   const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
   let vm = 0, mid = 0; const box = [1e9, -1, 1e9, -1]; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw / 3 && x < bw * 2 / 3 && y > bh / 3 && y < bh * 2 / 3) { mid++; box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], bh - 1 - y); box[3] = Math.max(box[3], bh - 1 - y); } }
   return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible), box: mid ? box : null };
-});
+}, frame);
 /** The seat's frame piece alone: everything else on the camera (the view model, its pieces, the height mark) hidden for one measure. */
 const measureFrame = async p => {
   await p.evaluate(() => { const g = __ore.game; window.__hid = []; const hide = o => { if (o.visible) { o.visible = false; __hid.push(o); } };
     for (const k in g.vm) hide(g.vm[k]); for (const c of g.cam.children) if (!c.userData.style) { if (c === g.vmBox) { for (const d of c.children) if (!d.userData.style) hide(d); } else hide(c); } });
-  const r = await measure(p); await p.evaluate(() => { for (const o of __hid) o.visible = true; }); return r;
+  const r = await measure(p, true); await p.evaluate(() => { for (const o of __hid) o.visible = true; }); return r;
 };
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n, Math.min(n, 16)); face(); step(2, 2); }, n); };
 const want = k => !ONLY.length || ONLY.includes(k);

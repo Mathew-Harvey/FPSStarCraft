@@ -75,16 +75,20 @@ function hidden(g: Game, u: Unit, cam: THREE.Vector3) {
 
 // ---------------------------------------------------------------- stage T: a body under a flier
 /** The numbers: fliers this big or bigger are tested; a flier point must be this far over the body's ground; a body this tall or more is
- *  never listed (it stands up through any flier); how near the line must land, of the body's listed radius. */
-export const OVER = { rad: 1.0, up: 3.4, tall: 3.2, near: .8 };
+ *  never listed (it stands up through any flier); how far past the patch a body may stand, of its own radius. */
+export const OVER = { rad: 1.0, up: 3.4, tall: 3.2, near: .6 };
 const FLY: Unit[] = [];
 function under(u: Unit, cam: THREE.Vector3) {
   const st = UNIT[u.kind]; if (!st || st.headY >= OVER.tall) return false;
-  const gy = u.pos.y || 0, my = gy + st.bodyY, r = radOf(u) * OVER.near, ux = u.pos.x, uz = u.pos.z; let hit = false;
+  const gy = u.pos.y || 0, my = gy + st.bodyY, r = st.rad * OVER.near, ux = u.pos.x, uz = u.pos.z;
   for (const f of FLY) {
     if (Math.abs(f.pos.x - ux) > 16 || Math.abs(f.pos.z - uz) > 16) continue;
-    eachPoint(f, (x, y, z) => { if (hit || y < gy + OVER.up || cam.y <= y) return; const t = (y - my) / (cam.y - y), qx = x + (x - cam.x) * t - ux, qz = z + (z - cam.z) * t - uz; if (qx * qx + qz * qz < r * r) hit = true; });
-    if (hit) return true;
+    // the flier's shape points taken down the camera's line to the body's middle height: the body is listed when it stands inside the
+    // patch they cover (their box there, a little widened). The points are sparse on a big hull, so a near miss of one point is no test;
+    // the shader then dots only what really lies over the body.
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    eachPoint(f, (x, y, z) => { if (y < gy + OVER.up || cam.y <= y) return; const t = (y - my) / (cam.y - y), qx = x + (x - cam.x) * t, qz = z + (z - cam.z) * t; if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qz < z0) z0 = qz; if (qz > z1) z1 = qz; });
+    if (ux > x0 - r && ux < x1 + r && uz > z0 - r && uz < z1 + r) return true;
   }
   return false;
 }

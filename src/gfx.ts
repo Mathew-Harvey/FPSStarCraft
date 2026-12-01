@@ -296,7 +296,7 @@ void main(){
   // the dots that stay go darker. The body shows through. Only buildings (uFig .5), above the footing; the shadow pass is not touched.
   if(uTop>0.&&uFig>.25&&uFig<.75&&vW.y>1.2){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
-    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(6.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.38,cut)) discard; base*=mix(1.,.7,min(1.,cut*1.6)); } }
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,.8,min(1.,cut*1.6)); } }
 #endif
 #ifdef CLIFF
   // A mesa is one huge slow curve, so a fine wobble on its shadow edge turns into a field of speckle. Break it in big brush shapes instead.

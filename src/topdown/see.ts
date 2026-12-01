@@ -88,8 +88,9 @@ export function see(g: Game, C: Command, dt: number) {
   for (const s of SLOT) if (!used.has(s)) { s.w = Math.max(0, s.w - k); if (s.w <= 0) s.id = -1; else { const u = g.units.find(q => q.id === s.id); if (u && u.alive) { s.x = u.pos.x; s.z = u.pos.z; } } }
   SHARED.uTopS.value.forEach((v, i) => { const s = SLOT[i]; v.set(s.x, s.z, s.r, s.w); });
 }
-/** The plain picture back (first person, the menu): nobody listed. */
-export function unsee() { for (const s of SLOT) { s.w = 0; s.id = -1; } for (const v of SHARED.uTopS.value) v.w = 0; }
+/** The plain picture back for a draw look() did not prepare (first person, the menu, the portraits and icons drawn after the view): the
+ *  uniform is cleared, the list itself is kept, so the easing goes on from where it was on the next frame from above. */
+export function unsee() { for (const v of SHARED.uTopS.value) v.w = 0; }
 /** Bench: the listed bodies now (id, strength), for the capture script. */
 (globalThis as any).__oreSee = () => SLOT.filter(s => s.w > 0).map(s => [s.id, +s.w.toFixed(2)]);
 /** Bench: why a body is or is not listed. */

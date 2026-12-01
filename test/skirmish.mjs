@@ -83,12 +83,20 @@ try {
     check(r.ok && r.both, `at ${w}x${h} the key hints and the weapon name are both shown and do not overlap`); if (SHOTS) await q.screenshot({ path: `${SHOTS}/hud-gloam-fp-${w}.jpg`, type: 'jpeg', quality: 85 }); }
   // The command view, with the Mother Cap moved under the clock (the spot the review found): no label over it covers the clock.
   await q.setViewportSize({ width: 1600, height: 900 });
-  const cv = await q.evaluate(() => { const g = __ore.game, C = g.cmd, hq = g.ownB('mothercap', true, g.myTeam)[0]; g.pressed.add('KeyN'); run(40);
-    C.sel.clear(); C.selB = hq; const clock = document.getElementById('clock').getBoundingClientRect(), [hx, hy] = __ore.hud.toHud(clock.left + clock.width / 2, clock.bottom + 30), P = C.focus.clone();
-    for (let k = 0; k < 4; k++) { if (!C.ground(hx, hy, P)) break; C.focus.x += hq.pos.x - P.x; C.focus.z += hq.pos.z - P.z; run(4); }
+  const cv = await q.evaluate(async () => { const g = __ore.game, C = g.cmd, hq = g.ownB('mothercap', true, g.myTeam)[0]; g.pressed.add('KeyN'); run(40);
+    C.zt = C.z = .45; run(10);   // a middle zoom: at the nearest stop the roof of a building under the clock is above the screen
+    C.sel.clear(); C.selB = hq; const clock = document.getElementById('clock').getBoundingClientRect(), [hx, hy] = __ore.hud.toHud(clock.left + clock.width / 2, clock.bottom + (C.on ? 110 : 30)), P = C.focus.clone();
+    for (let k = 0; k < 4; k++) { if (!C.ground(hx, hy, P)) break; C.focus.x += hq.pos.x - P.x; C.focus.z += hq.pos.z - P.z; run(20); }   // 20 frames: from above the view eases to where it is sent
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));   // the plates draw on a real frame
     const labs = [...document.querySelectorAll('#anchors .lab')].filter(e => !e.hidden && /Workers/i.test(e.textContent)).map(e => e.getBoundingClientRect());
-    return { shown: labs.length, hit: labs.filter(r => !(r.right <= clock.left || clock.right <= r.left || r.bottom <= clock.top || clock.bottom <= r.top)).length }; });
-  check(cv.shown > 0 && cv.hit === 0, `in the command view the Workers label of a Mother Cap under the clock does not cover it (${cv.shown} shown, ${cv.hit} on the clock)`);
+    // from above the plates canvas draws small chips (src/topdown/labels.ts, HUD pixels) in place of the wide sign: the picked Mother Cap's
+    // name, and its workers only when short or over, so every chip it draws is counted and none may cover the clock
+    const [c0x, c0y] = __ore.hud.toHud(clock.left, clock.top), [c1x, c1y] = __ore.hud.toHud(clock.right, clock.bottom);
+    const chips = (globalThis.__oreChips || []).map(([x, y, w, h]) => ({ left: x, top: y, right: x + w, bottom: y + h }));
+    const over = (r, c) => !(r.right <= c.left || c.right <= r.left || r.bottom <= c.top || c.bottom <= r.top);
+    const V = hq.pos.clone(); V.y = (hq.h || 3) + .6; V.project(g.camera || g.cam); const why = `on ${C.on} h ${C.h.toFixed(1)} vis ${hq.obj.visible} roof ndc ${V.x.toFixed(2)},${V.y.toFixed(2)} chips ${(globalThis.__oreChips || []).length} plates ${(globalThis.__orePlates || []).length}`;
+    return { why, shown: labs.length + chips.length, hit: labs.filter(r => over(r, clock)).length + chips.filter(r => over(r, { left: c0x, top: c0y, right: c1x, bottom: c1y })).length }; });
+  check(cv.shown > 0 && cv.hit === 0, `in the command view the Workers label of a Mother Cap under the clock does not cover it (${cv.shown} shown, ${cv.hit} on the clock; ${cv.why})`);
   // In the command view, with the Mother Cap's long card up, the crew list (YOU, the body, kills and ore) sits clear of the card and the picked panel.
   for (const [w, h] of [[1600, 900], [1280, 720]]) { await q.setViewportSize({ width: w, height: h }); await q.evaluate(() => run(6));
     const r = await q.evaluate(() => { const A = e => e && !e.hidden && e.getClientRects().length ? e.getBoundingClientRect() : null, crew = A(document.getElementById('crew'));

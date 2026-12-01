@@ -39,7 +39,7 @@ ${Object.entries(SHAPES).map(([k, [img, x, y]]) => `.td-cur.c-${k}{background-im
 
 let el: HTMLElement | null = null, curEl: HTMLElement | null = null, was = '', wasA = '';
 function setup() {
-  if (el || typeof document === 'undefined') return !!el;
+  if (el || typeof document === 'undefined' || typeof document.getElementById !== 'function') return !!el;
   const c = document.getElementById('ccur'); if (!c) return false;
   const s = document.createElement('style'); s.id = 'tdCurStyle'; s.textContent = CSS; document.head.appendChild(s);
   const b = document.createElement('b'); b.className = 'td-cur c-arrow'; c.appendChild(b); el = b; curEl = c; return true;

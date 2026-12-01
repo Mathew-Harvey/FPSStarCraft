@@ -13,8 +13,9 @@ This pass works from the shipped files alone (art/kit/refit.py), part by part:
   - the gaps between the pieces of the picture are filled with the nearest piece's colour, so the smaller copies of the picture the
     graphics card makes for far-off figures do not pull black in from the gaps.
 
-Run: python -m kit.clean <kind> [...]   (from art/; with no kinds, every painted figure). Reads assets/mesh/<kind>.webp as first painted
-(kept as art/out/first/<kind>.webp the first time, so a second run starts from the same picture) and writes the new one in its place.
+Run: python -m kit.clean <kind> [...]   (from art/; with no kinds, every painted figure). It starts from the figure's first paint, read
+out of the repository's history (see first_paint) and kept as art/out/first/<kind>.webp, so a second run starts from the same picture,
+and writes the new picture to assets/mesh/<kind>.webp. Needs numpy, scipy and pillow only. Look at the result with kit.peek.
 """
 import os
 import sys
@@ -28,6 +29,8 @@ LUM = np.array([.299, .587, .114], F)
 HERE = os.path.dirname(__file__)
 FIRST = os.path.join(HERE, '..', 'out', 'first')
 INK = np.array([.07, .062, .095], F)
+# where the first paint of each figure is kept: the commit on main before the repaint, and any figure baked later by its own commit
+FIRST_REV, FIRST_AT = '4855637', {}
 # The dials of the repaint. GAIN: how light the new base colour is against the table below. TONE: how much of the old paint's own
 # light and dark is kept (0 flat, 1 all of it), within STEP (darkest, lightest). SMOOTH: how far that light and dark is smoothed,
 # in dots of a 1024 picture. MARK: how far a dot's colour must be from the base to count as a marking. POOL: how wide a dark patch
@@ -60,7 +63,7 @@ PALETTE = {
     'chestO': '#f58a1e', 'nO': '#f58a1e', 'pO': '#f58a1e', 'bO': '#f58a1e', 'helmO': '#f58a1e', 'chestR': '#f0ead6', 'pR': '#d2452f', 'tankT': '#3aa8a0',
     'haz': '#ffc21a', 'hazB': '#ffc21a', 'hazC': '#ffc21a', 'hard': '#ffc21a', 'tank': '#e2502f', 'skinF': '#f0b48a', 'skinD': '#b0734c', 'shield': '#aab4c6', 'drill': '#b4bccb',
     # Veyl
-    'vD': '#5646cc', 'vDp': '#5646cc', 'vI': '#7a66f0', 'vIp': '#7a66f0', 'vL': '#eae4fa', 'vG': '#f6c850',
+    'vD': '#4a3ac0', 'vDp': '#4a3ac0', 'vI': '#6c58e4', 'vIp': '#6c58e4', 'vL': '#e2dcf4', 'vG': '#f6c850',
     # Gloam
     'gH': '#789a38', 'gHn': '#789a38', 'gHp': '#789a38', 'gD': '#4c6c2a', 'gDn': '#4c6c2a', 'gV': '#d2da9a', 'gB': '#eadfc0', 'gBn': '#eadfc0', 'gBc': '#eadfc0', 'gBp': '#eadfc0',
     'gC': '#3a968c', 'gCn': '#3a968c', 'gCb': '#3a968c', 'gMaw': '#5a1c2c',
@@ -96,12 +99,23 @@ def lift(c):
     return np.clip(v2 * (1 - sat * (1 - hue)), 0, 1)
 
 
+def first_paint(kind, path):
+    """A figure's picture as bake.py first painted it. The shipped picture is the repainted one, and repainting that a second time
+    would wear it down, so the first paint is read out of the repository's history: the commit named for the figure in FIRST_AT,
+    else the last commit before this tool existed. A figure that was in neither (one baked since) is taken as it stands: commit its
+    first paint, then name that commit in FIRST_AT before running this on it."""
+    import subprocess
+    rev = FIRST_AT.get(kind, FIRST_REV)
+    r = subprocess.run(['git', 'show', f'{rev}:assets/mesh/{kind}.webp'], cwd=os.path.join(HERE, '..', '..'), capture_output=True)
+    return r.stdout if r.returncode == 0 and len(r.stdout) > 1000 else open(path, 'rb').read()
+
+
 def clean(kind, log=print, res_out=None, quality=88):
     path = os.path.join(refit.MESH, kind + '.webp')
     first = os.path.join(FIRST, kind + '.webp')
     if not os.path.exists(first):
         os.makedirs(FIRST, exist_ok=True)
-        open(first, 'wb').write(open(path, 'rb').read())
+        open(first, 'wb').write(first_paint(kind, path))
     old = np.asarray(Image.open(first).convert('RGB'), F) / 255
     res = old.shape[0]
     model = refit.read(kind)

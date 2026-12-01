@@ -27,7 +27,7 @@ interface Live { el: HTMLElement; id: string }
 interface State {
   bar: HTMLElement; tip: HTMLElement; help: HTMLElement; groups: HTMLElement; aim: HTMLElement; mnote: HTMLElement | null;
   placed: boolean; cardKey: string; pickKey: string; rects: { id: string; x0: number; y0: number; x1: number; y1: number }[]; rectKey: string; dirty: boolean;
-  wipes: Live[]; pick: { hp?: HTMLElement; hpT?: HTMLElement; en?: HTMLElement; st?: HTMLElement; pps?: [HTMLElement, Unit][]; q0?: HTMLElement }; last: number; cdWas: Map<string, number>; blink: Map<string, number>; slimWas: boolean; roundWas: boolean; altWas: boolean;
+  wipes: Live[]; pick: { hp?: HTMLElement; hpT?: HTMLElement; en?: HTMLElement; st?: HTMLElement; pps?: [HTMLElement, Unit][]; q0?: HTMLElement }; last: number; cdWas: Map<string, number>; blink: Map<string, number>; slimWas: boolean; roundWas: boolean; altWas: boolean; topWas: boolean; hurtWas: boolean;
   home: { cpan: [Node, Node | null, string]; ccard: [Node, Node | null, string]; keys: [Node, Node | null, string] } | null;
 }
 const ST = new WeakMap<Hud, State>();
@@ -45,7 +45,7 @@ function state(hud: Hud): State {
   const hit = mk('td-hit'); hit.dataset.cb = 'td:bar';
   bar.append(groups, tip, aim, help, hit);
   ui.insertBefore(bar, h.$('ccur'));
-  s = { bar, tip, help, groups, aim, mnote: null, placed: false, cardKey: '', pickKey: '', rects: [], rectKey: '', dirty: true, wipes: [], pick: {}, last: 0, cdWas: new Map(), blink: new Map(), slimWas: false, roundWas: false, altWas: false, home: null };
+  s = { bar, tip, help, groups, aim, mnote: null, placed: false, cardKey: '', pickKey: '', rects: [], rectKey: '', dirty: true, wipes: [], pick: {}, last: 0, cdWas: new Map(), blink: new Map(), slimWas: false, roundWas: false, altWas: false, topWas: false, hurtWas: false, home: null };
   ST.set(hud, s); return s;
 }
 /** Moves the HUD's picked panel, card and key row into the belt (and gives them the belt's classes), or puts them back as they were. */
@@ -180,8 +180,14 @@ function measure(h: HudIn, s: State) {
 export function onBelt(hud: Hud, x: number, y: number) { const s = ST.get(hud); if (!s || s.bar.hidden) return false; for (const r of s.rects) if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return true; return false; }
 
 /** The belt, called by the HUD's command view each frame. Returns true when it drew the bar, so the HUD skips the old panel and card. */
+/** The body left behind is being hurt: hit in the last second, or under 30% health. From above this replaces the first-person red haze. */
+export function meHurt(g: Game) { const me = g.me; return !!me && me.alive && (g.time - me.lastHit < 1 || me.hp / me.maxHp < .3); }
+
 export function belt(hud: Hud, g: Game): boolean {
   const h = hin(hud), C = g.cmd, s = state(hud), now = performance.now() / 1000;
+  // from above the first-person hurt haze is off (style.ts), and the round button's rim pulses red instead
+  const top = !!SW.hurt; if (top !== s.topWas) { s.topWas = top; h.root.classList.toggle('td-top', top); }
+  const hurt = top && meHurt(g); if (hurt !== s.hurtWas) { s.hurtWas = hurt; s.bar.classList.toggle('td-hurt', hurt); }
   const slim = PREF.bar === 'slim' && !!SW.belt && !C.map && !C.caster, round = slim && !!SW.mini;
   if (slim !== s.slimWas) { s.slimWas = slim; h.root.classList.toggle('td-slim', slim); }
   if (round !== s.roundWas) { s.roundWas = round; h.root.classList.toggle('td-round', round); }

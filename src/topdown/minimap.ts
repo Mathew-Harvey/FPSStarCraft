@@ -12,7 +12,8 @@ import { ck } from '../keys';
 import { drawSheet } from '../mapsheet';
 import { drawMap as drawGround } from '../terrain';
 import { isFriend } from '../core/sides';
-import { hin } from './belt';
+import { hin, meHurt } from './belt';
+import { SW } from './prefs';
 
 const S = 214, Q = 2, INK = '#0e0d14', FRIEND = '#5ab4ff';
 interface M { pt: (x: number, y: number) => [number, number] | null; cv: HTMLCanvasElement; c: CanvasRenderingContext2D; note: HTMLElement; sheet: HTMLCanvasElement | null; key: string; fog: HTMLCanvasElement; img: ImageData | null; on: boolean }
@@ -75,7 +76,9 @@ function draw(m: M, hud: Hud, g: Game) {
   c.strokeStyle = '#7ef0ff'; c.lineWidth = 1.1; for (const u of C.sel) { c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), 3.4, 0, 7); c.stroke(); }
   for (const u of g.units) if (u.alive && u.pilot && u !== g.me && u.team === team) { c.fillStyle = '#ffc21a'; c.strokeStyle = INK; c.lineWidth = 1; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), 3, 0, 7); c.fill(); c.stroke(); }
   // the body left behind
-  const me = g.me; if (me && me.alive && !(g.net && me.pilot !== g.net.id)) { c.save(); c.translate(X(me.pos.x), Z(me.pos.z)); c.rotate(-g.yaw); c.fillStyle = '#fff'; c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, 6); c.lineTo(4, -4); c.lineTo(0, -1.5); c.lineTo(-4, -4); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+  const me = g.me; if (me && me.alive && !(g.net && me.pilot !== g.net.id)) { const hurt = SW.hurt && meHurt(g), ph = hurt ? (performance.now() / 1000 / 1.2) % 1 : 0;
+    if (hurt) { c.strokeStyle = `rgba(255,75,58,${(1 - ph).toFixed(2)})`; c.lineWidth = 2; c.beginPath(); c.arc(X(me.pos.x), Z(me.pos.z), 6 + ph * 9, 0, 7); c.stroke(); }
+    c.save(); c.translate(X(me.pos.x), Z(me.pos.z)); c.rotate(-g.yaw); if (hurt) c.scale(1 + .35 * Math.sin(ph * Math.PI), 1 + .35 * Math.sin(ph * Math.PI)); c.fillStyle = hurt && ph < .5 ? '#ffb0a6' : '#fff'; c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, 6); c.lineTo(4, -4); c.lineTo(0, -1.5); c.lineTo(-4, -4); c.closePath(); c.fill(); c.stroke(); c.restore(); }
   // what wants looking at: a hurt spot (three seconds), pings, a raid coming
   const t = performance.now() / 1000, a = C.alert;
   if (a && g.time - a.t < 3) { const ph = (t * 1.6) % 1; c.strokeStyle = `rgba(255,75,58,${1 - ph})`; c.lineWidth = 2.2; c.beginPath(); c.arc(X(a.x), Z(a.z), 4 + ph * 10, 0, 7); c.stroke(); c.strokeStyle = '#ff4b3a'; c.lineWidth = 1.5; c.beginPath(); c.arc(X(a.x), Z(a.z), 4, 0, 7); c.stroke(); }

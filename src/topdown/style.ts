@@ -96,6 +96,10 @@ const CSS = `
 .hud.cmdv.td-slim .feed{top:auto;bottom:150px;left:28px;width:400px;gap:6px}
 .hud.cmdv.td-slim .feed div{font-size:17px;max-height:58px;overflow:hidden;padding:3px 12px 4px 9px}
 .hud.cmdv.td-slim .feed b{font-size:12px}
+/* from above the first-person hurt haze is off; the round button's rim pulses red while the body left behind is being hurt */
+.hud.cmdv.td-top #hurt,.hud.cmdv.td-top #hurtDir{display:none!important}
+.td-belt.td-hurt .td-card .cb.td-jump{animation:tdRim 1.2s ease-in-out infinite}
+@keyframes tdRim{0%,100%{box-shadow:inset 0 0 0 3px var(--red),inset 0 0 0 7px #3a1414,3px 4px 0 var(--ink)}50%{box-shadow:inset 0 0 0 4px #ff8a7a,inset 0 0 0 8px #5a1a16,0 0 16px 4px rgba(255,75,58,.75),3px 4px 0 var(--ink)}}
 /* the round map */
 .hud.cmdv.td-round .mini{display:none}
 .td-mini{display:none;left:26px;top:20px;width:214px;height:214px;border-radius:50%;border:4px solid var(--ink);background:#0b0a0f;overflow:hidden;box-shadow:inset 0 0 0 2px var(--paper),4px 5px 0 var(--ink)}

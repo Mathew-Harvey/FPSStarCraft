@@ -42,7 +42,7 @@ import { defineAbilities, abilitiesOf, abilityOf, useAbility, whyNot } from './c
 import { artGate, artSoon } from './artgate';
 import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
-import { board, bestOf, aimPing, pingsNow, eventsOf, faceAt, openGround } from './flow';
+import { board, bestOf, aimPing, pingsNow, eventsOf, faceAt, openGround, holdMatch, holding } from './flow';
 import { playBest, stopBest, replaying } from './flowshow';
 import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, KEYS_VER, fpBinds, fpMap, fixedKeys, CLASSIC_CHARGE, type Layout, type AbKeys } from './keys';
 import { FOV } from './gunplay';
@@ -336,7 +336,7 @@ document.addEventListener('pointerlockchange', () => { if (!locked() && live() &
 
 function fresh() { clearSubs(); portraits(true); endSplit(); hush(); hud.reset(); reroll(); const w = want(); game.dispose(); game = new Game(pipe, hud, w.d, w.map, w.m, null, w.eco); game.sens = sens; ended = false; (window as any).__ore.game = game;
   artSoon(matchFacs(), () => { if (!$('menu').hidden && game.phase !== 'play' && !game.net && !split) fresh(); }); }   // the art for sides picked in the menu comes while the player looks
-function start() { if (!artGate(matchFacs(), () => { fresh(); start(); })) return; if (mode === 'skirm' && sideI) { startVeyl(); return; } if (mode !== 'skirm' && MISSIONS[jobI].out) { startStory(MISSIONS[jobI]); return; } if (sidesCode() !== wantCode() || builtTeam !== teamKey()) fresh(); initAudio(); setVolume(vol); setMusic(mus); { const w = want(); if (game.diff !== w.d || game.mapI !== w.map || game.mission !== w.m || game.time > 0) fresh(); } CAREER.ctx = mode === 'skirm' && !raidOn() ? ctxNow() : null; if (mode === 'skirm' && RULES.cover) placeCover(game); $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); game.phase = 'play'; game.introT = 1.8; lock(); }
+function start() { if (!artGate(matchFacs(), () => { fresh(); start(); })) return; if (mode === 'skirm' && sideI) { startVeyl(); return; } if (mode !== 'skirm' && MISSIONS[jobI].out) { startStory(MISSIONS[jobI]); return; } if (sidesCode() !== wantCode() || builtTeam !== teamKey()) fresh(); initAudio(); setVolume(vol); setMusic(mus); { const w = want(); if (game.diff !== w.d || game.mapI !== w.map || game.mission !== w.m || game.time > 0) fresh(); } CAREER.ctx = mode === 'skirm' && !raidOn() ? ctxNow() : null; if (mode === 'skirm' && RULES.cover) placeCover(game); $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); game.phase = 'play'; game.introT = 1.8; if (OPT.count) holdMatch(game); lock(); }
 /** The practice range (stage 11, src/range.ts): a Game of its own on the range's map, with the dummies and no bases. Leaving goes back to the menu. */
 let lastRange: RangeStart | null = null;
 function startRange(o: RangeStart) {
@@ -478,7 +478,7 @@ function startSplit(how: SplitMode | boolean = splitMode) {
   portraits(true);
   { const sm = how === true ? 'versus' : how === false ? 'coop' : how; if (!artGate(sidesWanted(sm === 'versus'), () => startSplit(how))) return; }
   splitMode = how === true ? 'versus' : how === false ? 'coop' : how; splitVs = splitMode === 'versus'; setSides(...sidesWanted(splitVs)); STORY.charter = -1; initAudio(); setVolume(vol); setMusic(mus); mode = 'skirm'; hud.reset(); hud2.reset();
-  CAREER.ctx = null; reroll(false); RULES.cover = vars.includes('cover'); const prev = split, m = split = new LocalMatch(playMap, diffI, 2, splitMode), mk = (i: number) => { const g = new Game(i ? view2 : view1, i ? hud2 : hud, DIFFS[diffI], playMap, null, m.seats[i], m.host.eco); if (RULES.cover) placeCover(g); g.sens = i ? 1 : sens; g.names = m.names; g.teams = m.teams; g.myTeam = m.teams[i + 1] ?? SIDE.home; g.phase = 'play'; g.introT = 1.8; return g; };
+  CAREER.ctx = null; reroll(false); RULES.cover = vars.includes('cover'); const prev = split, m = split = new LocalMatch(playMap, diffI, 2, splitMode), mk = (i: number) => { const g = new Game(i ? view2 : view1, i ? hud2 : hud, DIFFS[diffI], playMap, null, m.seats[i], m.host.eco); if (RULES.cover) placeCover(g); g.sens = i ? 1 : sens; g.names = m.names; g.teams = m.teams; g.myTeam = m.teams[i + 1] ?? SIDE.home; g.phase = 'play'; g.introT = 1.8; if (OPT.count) holdMatch(g); return g; };
   const old = [game, game2, prev?.host]; game = mk(0); game2 = mk(1); game2.cmd.locked = true; for (const g of old) if (g && g !== game) g.dispose(); view1.time = view2.time = pipe.time; ended = false; (window as any).__ore.game = game;
   padTwo = pads().length > 0; p2Seen = false; p2Hint = 0; padHeld[0].clear(); padHeld[1].clear(); look2.clear(); p2Labels();
   $('game').classList.add('split'); $('game').classList.toggle('stack', !splitSide);
@@ -488,14 +488,14 @@ function startSplit(how: SplitMode | boolean = splitMode) {
 function startVeyl() {
   portraits(true); endSplit(); splitMode = 'veyl'; splitVs = false; setWanted(); STORY.charter = -1; initAudio(); setVolume(vol); setMusic(mus); hush(); hud.reset();
   reroll(); CAREER.ctx = ctxNow(); const m = split = new LocalMatch(playMap, diffI, 1, 'veyl'), old = game;
-  game = new Game(pipe, hud, DIFFS[diffI], playMap, null, m.seats[0], true); if (RULES.cover) placeCover(game); game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; old.dispose(); ended = false; (window as any).__ore.game = game;
+  game = new Game(pipe, hud, DIFFS[diffI], playMap, null, m.seats[0], true); if (RULES.cover) placeCover(game); game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; if (OPT.count) holdMatch(game); old.dispose(); ended = false; (window as any).__ore.game = game;
   $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); resize(); lock();
 }
 /** A story job played from the outpost end: the job's script runs on a hidden local host, and this screen is its one seat. */
 function startStory(mi: Mission) {
   CAREER.ctx = null; setRules([]); endSplit(); splitMode = 'veyl'; splitVs = false; want(); initAudio(); setVolume(vol); setMusic(mus); hush(); hud.reset();
   STORY.on = true; const m = split = new LocalMatch(mi.map, mi.diff, 1, 'veyl', mi), old = game;
-  game = new Game(pipe, hud, DIFFS[mi.diff], mi.map, null, m.seats[0], true); STORY.on = false; game.story = mi; game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; old.dispose(); ended = false; (window as any).__ore.game = game;
+  game = new Game(pipe, hud, DIFFS[mi.diff], mi.map, null, m.seats[0], true); STORY.on = false; game.story = mi; game.sens = sens; game.names = m.names; game.teams = m.teams; game.myTeam = SIDE.out; game.phase = 'play'; game.introT = 1.8; if (OPT.count) holdMatch(game); old.dispose(); ended = false; (window as any).__ore.game = game;
   $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); resize(); lock();
 }
 // ---- cut scenes
@@ -854,10 +854,10 @@ function frame(now: number) {
     hud.edge = freeMouse && !touchOn ? (ex ? 2 : 1) : 0; }   // slim HUD (stage 7): the HUD shows the screen-edge note briefly, only when it applies
   if (freeMouse !== freeShown) { freeShown = freeMouse; $('freeNote').hidden = !freeMouse; }
   if (split && game2) {
-    if (game.phase !== 'paused') split.frame(dt);
+    if (game.phase !== 'paused' && !holding(game, 0)) split.frame(dt);
     padPoll(dt);
     audioSeat(.65, 0); game.update(dt); audioSeat(.65, 1); game2.update(dt); audioSeat(1, 0);
-  } else { if (split && game.phase !== 'paused') split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
+  } else { if (split && game.phase !== 'paused' && !holding(game, 0)) split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
   lootRack(game); if (game2) lootRack(game2); bringIn(); rangeFrame(game);
   subsFrame(dt, live() && !game.cmd.on ? subsEl : null); if (!live() || game.cmd.on) subsEl.hidden = true;
   pingHud(game.net, live());   // online: the delay to the server and lost packets, and the warning line (src/netping.ts)

@@ -84,7 +84,7 @@ import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, 
 import { kitView } from './kitshow';
 import { KIT, NEW } from './kit';
 import { fixedKeys, useId } from './keys';
-import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput } from './flow';
+import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput, holding } from './flow';
 import { bestFrame } from './flowshow';
 import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
@@ -727,6 +727,8 @@ export class Game {
     this.pipe.time += dtReal;
     if (this.phase === 'card') { this.cardT -= dtReal; if (this.cardT <= 0) { this.phase = 'play'; this.hud.titleCard('', '', ''); } }
     if (this.phase === 'play') {
+      // the 3-2-1 at the start of a person's match (src/flow.ts holdMatch): nothing ticks, the screen is drawn
+      if (holding(this, dtReal)) { if (!this.noRender) this.render(dtReal); P.clear(); this.mdx = this.mdy = 0; this.wheel = 0; return; }
       this.cmd.update(dtReal, P);
       let tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
       // Fixed keys: a tap of Tab is the last body; the wheel opens once Tab has been held for KIT_TAB seconds (src/keys.ts)

@@ -16,6 +16,7 @@ import type { Command } from '../command';
 import { UNIT, Unit } from '../data';
 import { SW } from './switch';
 import { lift } from './air';
+import { ENV } from '../light';
 
 export { lift };
 (() => { if (SW.hits === undefined) SW.hits = 1; })();
@@ -52,5 +53,6 @@ export function flashFor(obj: THREE.Object3D, dur: number): number {
   let u = bodyOf.get(obj); if (u === undefined) { u = G!.units.find(o => o.obj === obj) || null; if (u) bodyOf.set(obj, u); }
   if (u && (u.air || UNIT[u.kind].air || UNIT[u.kind].rad >= TOPV.big)) return 0;
   const t = now(), l = lockTo.get(obj); if (l !== undefined && t < l && t > l - 5) return 0;
+  if (ENV.stars > .4) return 0;   // by night an unlit body's white frame and its glow read as a white column on the dark ground
   lockTo.set(obj, t + TOPV.flash + TOPV.lock); return Math.min(dur, TOPV.flash);
 }

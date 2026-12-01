@@ -12,6 +12,12 @@
 //
 // Nothing here is read by the rules, and nothing is made here: it writes numbers into SHARED.uTopS (gfx.ts), which exists from load.
 // Box3 and Vector3 draw no dice. Bench key: __oreTop.see (0 off).
+//
+// Stage T (strategy-arpg/gap-round5.md): a big flier hangs close to the camera and is drawn a third again its size, so a Lyre or a Hopper
+// over the crew hides the bodies under it. After the bodies a building hides, the same list takes the bodies a flier hides, with the
+// strength's sign turned (w < 0), and the shader dots the flier's own patch over that body (its kept dots keep their tone). The test is
+// the shader's own on the flier's shape points (air.ts eachPoint): the line from the camera through a point, taken down to the body's
+// middle height, lands on the body. Bench key: __oreTop.over (0 off).
 import * as THREE from 'three';
 import type { Game } from '../game';
 import type { Command } from '../command';
@@ -21,11 +27,13 @@ import { SHARED } from '../gfx';
 import { isEnemy } from '../core/sides';
 import { isWorker } from '../data';
 import { SW } from './switch';
-(() => { if (SW.see === undefined) SW.see = 1; })();
+import { eachPoint } from './air';
+(() => { if (SW.see === undefined) SW.see = 1; if (SW.over === undefined) SW.over = 1; })();
 
 const N = 8, EASE = 1 / .15;
-type Slot = { id: number; x: number; z: number; r: number; w: number };
-const SLOT: Slot[] = Array.from({ length: N }, () => ({ id: -1, x: 0, z: 0, r: 1.4, w: 0 }));
+type Slot = { id: number; x: number; z: number; r: number; w: number; neg: boolean; gy: number; my: number };
+const SLOT: Slot[] = Array.from({ length: N }, () => ({ id: -1, x: 0, z: 0, r: 1.4, w: 0, neg: false, gy: 0, my: 0 }));
+const radOf = (u: Unit) => Math.max(1.4, (UNIT[u.kind]?.rad ?? .5) * 2 + .5);
 
 // ---------------------------------------------------------------- each building's box, from its model, kept a couple of seconds
 type Bx = { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number; t: number };
@@ -65,7 +73,27 @@ function hidden(g: Game, u: Unit, cam: THREE.Vector3) {
   return false;
 }
 
-const WANT: Unit[] = [];
+// ---------------------------------------------------------------- stage T: a body under a flier
+/** The numbers: fliers this big or bigger are tested; a flier point must be this far over the body's ground; a body this tall or more is
+ *  never listed (it stands up through any flier); how far past the patch a body may stand, of its own radius. */
+export const OVER = { rad: 1.0, up: 3.4, tall: 3.2, near: .6 };
+const FLY: Unit[] = [];
+function under(u: Unit, cam: THREE.Vector3) {
+  const st = UNIT[u.kind]; if (!st || st.headY >= OVER.tall) return false;
+  const gy = u.pos.y || 0, my = gy + st.bodyY, r = st.rad * OVER.near, ux = u.pos.x, uz = u.pos.z;
+  for (const f of FLY) {
+    if (Math.abs(f.pos.x - ux) > 16 || Math.abs(f.pos.z - uz) > 16) continue;
+    // the flier's shape points taken down the camera's line to the body's middle height: the body is listed when it stands inside the
+    // patch they cover (their box there, a little widened). The points are sparse on a big hull, so a near miss of one point is no test;
+    // the shader then dots only what really lies over the body.
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    eachPoint(f, (x, y, z) => { if (y < gy + OVER.up || cam.y <= y) return; const t = (y - my) / (cam.y - y), qx = x + (x - cam.x) * t, qz = z + (z - cam.z) * t; if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qz < z0) z0 = qz; if (qz > z1) z1 = qz; });
+    if (ux > x0 - r && ux < x1 + r && uz > z0 - r && uz < z1 + r) return true;
+  }
+  return false;
+}
+
+const WANT: Unit[] = [], COVER: Unit[] = [];
 /** Each drawn frame from above, from look(): which bodies a building hides, into SHARED.uTopS (x, z, radius, strength). */
 export function see(g: Game, C: Command, dt: number) {
   WANT.length = 0;
@@ -77,22 +105,40 @@ export function see(g: Game, C: Command, dt: number) {
     if (WANT.length < N) for (const u of g.units) { if (WANT.length >= N) break; if (u.team !== T || !C.mine(u)) continue; const t = u.target as any; if (g.time - u.lastHit < 2.5 || (t && t.alive && !isWorker(u.kind))) add(u); }
     if (WANT.length < N) { const f = (C as any).unitAt?.(false) as Unit | null; if (f && isEnemy(f.team, T) && g.fog.sees(f.pos.x, f.pos.z)) add(f); }
   }
-  const k = Math.min(1, dt * EASE), used = new Set<Slot>();
-  for (const u of WANT) {
-    let s = SLOT.find(q => q.id === u.id && !used.has(q));
-    if (!s) s = SLOT.find(q => !used.has(q) && q.w <= 0) || null;
-    if (!s) continue;
-    if (s.id !== u.id) { s.id = u.id; s.w = 0; }
-    used.add(s); s.x = u.pos.x; s.z = u.pos.z; s.r = Math.max(1.4, (UNIT[u.kind]?.rad ?? .5) * 2 + .5); s.w = Math.min(1, s.w + k);
+  COVER.length = 0; FLY.length = 0;
+  if (SW.over && WANT.length < N) {
+    const cam = g.cam.position, T = g.myTeam, fx = C.focus.x, fz = C.focus.z, reach = C.h * 3 + 20;
+    for (const f of g.units) if (f.alive && f.air && (f.alt || 0) > .5 && f.obj.visible && (UNIT[f.kind]?.rad ?? 0) >= OVER.rad && Math.abs(f.pos.x - fx) < reach && Math.abs(f.pos.z - fz) < reach) FLY.push(f);
+    if (FLY.length) {
+      const room = () => WANT.length + COVER.length < N;
+      const ok = (u: Unit) => u.alive && !u.inside && u.obj.visible && !u.air && !((u.alt || 0) > .5) && Math.abs(u.pos.x - fx) < reach && Math.abs(u.pos.z - fz) < reach && !WANT.includes(u) && !COVER.includes(u);
+      const add = (u: Unit) => { if (room() && ok(u) && under(u, cam)) COVER.push(u); };
+      for (const u of C.sel) add(u);
+      if (room()) for (const u of g.units) { if (!room()) break; if (u.team !== T || !C.mine(u)) continue; const t = u.target as any; if (g.time - u.lastHit < 2.5 || (t && t.alive && !isWorker(u.kind))) add(u); }
+      if (room()) { const f = (C as any).unitAt?.(false) as Unit | null; if (f && isEnemy(f.team, T) && g.fog.sees(f.pos.x, f.pos.z)) add(f); }
+      // the foes our crew is fighting (they carry bars too)
+      if (room()) for (const u of g.units) { if (!room()) break; const t = u.target as any; if (u.team !== T || !C.mine(u) || !t || !t.alive || t.team === T || !(t as Unit).pos || (t as Unit).kind === undefined || !UNIT[(t as Unit).kind]) continue; if (g.fog.sees(t.pos.x, t.pos.z)) add(t as Unit); }
+    }
   }
+  const k = Math.min(1, dt * EASE), used = new Set<Slot>();
+  const put = (u: Unit, neg: boolean) => {
+    let s = SLOT.find(q => q.id === u.id && q.neg === neg && !used.has(q));
+    if (!s) s = SLOT.find(q => !used.has(q) && q.w <= 0) || null;
+    if (!s) return;
+    if (s.id !== u.id || s.neg !== neg) { s.id = u.id; s.w = 0; s.neg = neg; }
+    used.add(s); s.x = u.pos.x; s.z = u.pos.z; s.r = radOf(u); s.w = Math.min(1, s.w + k); s.gy = u.pos.y || 0; s.my = s.gy + (UNIT[u.kind]?.bodyY ?? .9);
+  };
+  for (const u of WANT) put(u, false);
+  for (const u of COVER) put(u, true);
   for (const s of SLOT) if (!used.has(s)) { s.w = Math.max(0, s.w - k); if (s.w <= 0) s.id = -1; else { const u = g.units.find(q => q.id === s.id); if (u && u.alive) { s.x = u.pos.x; s.z = u.pos.z; } } }
-  SHARED.uTopS.value.forEach((v, i) => { const s = SLOT[i]; v.set(s.x, s.z, s.r, s.w); });
+  const SY = SHARED.uTopSY.value;
+  SHARED.uTopS.value.forEach((v, i) => { const s = SLOT[i]; v.set(s.x, s.z, s.r, s.neg ? -s.w : s.w); SY[i].set(s.gy, s.my); });
 }
 /** The plain picture back for a draw look() did not prepare (first person, the menu, the portraits and icons drawn after the view): the
  *  uniform is cleared, the list itself is kept, so the easing goes on from where it was on the next frame from above. */
 export function unsee() { for (const v of SHARED.uTopS.value) v.w = 0; }
 /** Bench: the listed bodies now (id, strength), for the capture script. */
-(globalThis as any).__oreSee = () => SLOT.filter(s => s.w > 0).map(s => [s.id, +s.w.toFixed(2)]);
+(globalThis as any).__oreSee = () => SLOT.filter(s => s.w > 0).map(s => [s.id, +(s.neg ? -s.w : s.w).toFixed(2)]);
 /** Bench: why a body is or is not listed. */
 (globalThis as any).__oreSeeWhy = (g: Game, u: Unit) => ({ vis: u.obj.visible, inside: !!u.inside, air: !!u.air, alt: u.alt || 0, hid: hidden(g, u, g.cam.position), cam: g.cam.position.toArray().map(v => +v.toFixed(1)),
   boxes: g.buildings.filter(b => b.alive && Math.abs(b.pos.x - u.pos.x) < 40 && Math.abs(b.pos.z - u.pos.z) < 40).map(b => [b.kind, b.obj.visible, boxOf(b, g.pipe.time)]) });

@@ -298,6 +298,10 @@ body.cb{--grn:#4da3ff;--mag:#ff9d1a}
 .binds h4{grid-column:1/-1;margin:10px 0 0;font-family:var(--cond);font-weight:700;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--yel)}
 #pOpts .lbl{font-family:var(--cond);font-weight:700;letter-spacing:.1em;text-transform:uppercase;align-self:center}
 #pOpts{display:flex;flex-direction:column;gap:14px}#pOpts[hidden]{display:none}
+#ping{position:fixed;left:8px;bottom:32px;z-index:50;display:flex;align-items:center;gap:6px;font:700 13px var(--cond);letter-spacing:.08em;color:var(--paper);background:rgba(14,13,20,.8);padding:2px 8px;pointer-events:none}
+#ping.bad span{color:#ffb347}
+#ping canvas{width:80px;height:22px}
+#pingWarn{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:50;font:700 14px var(--cond);letter-spacing:.06em;color:#ffcf8a;background:rgba(14,13,20,.85);padding:4px 12px;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
 #fps{position:fixed;left:8px;bottom:6px;z-index:50;font:700 13px var(--cond);letter-spacing:.08em;color:var(--paper);background:rgba(14,13,20,.8);padding:2px 8px;pointer-events:none}
 
 /* split screen */

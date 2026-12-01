@@ -97,10 +97,11 @@ export function hearBody(g: Game, u: Unit, t: number, x: number, z: number, yaw:
 }
 /** Every frame, for a body somebody else moves: put it where its track says at the view time. Returns false when it has no track yet (an
  *  older server sends no stamp), so the old easing runs instead. */
-export function smoothBody(g: Game, u: Unit, dt: number) {
+export function smoothBody(g: Game, u: Unit, dt: number, place = true) {
   const tr = TRACK.get(u), vt = viewTime(g); if (!tr || !tr.s.length || !isFinite(vt)) return false;
-  const p = at(tr, vt)!, k = Math.max(0, 1 - dt / REWIND.ease); tr.ox *= k; tr.oz *= k; if (Math.abs(tr.ox) < .005) tr.ox = 0; if (Math.abs(tr.oz) < .005) tr.oz = 0;
-  u.pos.x = p.x + tr.ox; u.pos.z = p.z + tr.oz; u.yaw = p.yaw;
+  // `place` false (a replay in the page): only the pose, from the newest snapshot; the body is moved by the old easing
+  const p = place ? at(tr, vt)! : tr.s[tr.s.length - 1], k = Math.max(0, 1 - dt / REWIND.ease); tr.ox *= k; tr.oz *= k; if (Math.abs(tr.ox) < .005) tr.ox = 0; if (Math.abs(tr.oz) < .005) tr.oz = 0;
+  if (place) { u.pos.x = p.x + tr.ox; u.pos.z = p.z + tr.oz; u.yaw = p.yaw; }
   // the pose: the crouch eases in and out as the driver's does; a seat leans with its turning the way its driver's view does (src/seats.ts)
   const m = unpackMove(p.mv), want = m.bits & (MV.crouch | MV.slide) ? 1 : 0, ct = MOVE.crouchT; tr.ck += Math.max(-dt / ct, Math.min(dt / ct, want - tr.ck));
   const S = SEAT[u.kind]; if (S && S.lean) { let dy = u.yaw - tr.lastYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const w = dt > 0 ? dy / dt : 0, l = Math.max(-S.leanMax, Math.min(S.leanMax, -w * S.lean)); tr.lean += (l - tr.lean) * Math.min(1, dt * 8); }

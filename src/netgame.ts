@@ -21,6 +21,7 @@ import { sfx, babble } from './audio';
 import { logHit } from './feel';
 import { takeMoves, moveCode, hearClock, hearBody, smoothBody, hearDriver, fixDriver, resetDriver, moveReport } from './netmove';
 import { rewindFor, aimMeets, REWOUND } from './rewind';
+import { pingTick } from './netping';
 
 const KINDS = Object.keys(UNIT) as Kind[], BKINDS = Object.keys(BLD) as BKind[], UPS: UpKey[] = UPGRADES.map(u => u.key), ORD = ['guard', 'amove', 'follow', 'raid'] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -349,7 +350,7 @@ function follow(g: Game, w: WatchView) {
   const pilot = u.pilot; u.pilot = 0; g.myTeam = u.team; g.possess(u, true); u.pilot = pilot; g.staticT = 0; g.net!.out = [];
 }
 export function netTick(g: Game, dt: number) {
-  const net = g.net!;
+  const net = g.net!; pingTick(net);   // the delay to the server, for the corner read-out (src/netping.ts)
   for (const m of net.inbox) {
     if (m.t === 's') applySnap(g, m);
     else if (m.t === 'yo') net.unit = m.unit;
@@ -368,7 +369,7 @@ export function netTick(g: Game, dt: number) {
     const dx = u.nx - u.pos.x, dz = u.nz - u.pos.z, d2 = dx * dx + dz * dz;
     // drawn a fixed moment behind the host, between the two snapshots either side (src/netmove.ts); an older server's snapshots carry no
     // time stamp, and the body eases toward the newest as it always did
-    if (!smoothBody(g, u, dt)) { if (d2 > 200) { u.pos.x = u.nx; u.pos.z = u.nz; } else { const k = Math.min(1, dt * 11); u.pos.x += dx * k; u.pos.z += dz * k; } }
+    if (!smoothBody(g, u, dt, net.smooth) || !net.smooth) { if (d2 > 200) { u.pos.x = u.nx; u.pos.z = u.nz; } else { const k = Math.min(1, dt * 11); u.pos.x += dx * k; u.pos.z += dz * k; } }
     u.moving = !!(f & F_MOVE) || d2 > .25; u.target = f & F_TGT ? u : null; u.state = f & F_WORK ? 'mining' : 'idle'; u.brace = !!(f & F_BRACE);
     u.order.type = ORD[(f >> 5) & 3]; if (u.rig.pack) u.rig.pack.visible = !!(f & F_CARRY);
     if (f & F_FIRE) { u.swing = Math.max(u.swing, .9); u.flashT = .05; }

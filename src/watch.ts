@@ -44,7 +44,7 @@ export function playReplay(rec: Replay) {
   if (!rec || !rec.setup || !Array.isArray(rec.log)) { H.err('That file is not an Ore Else replay.'); return; }
   let worker: Worker;
   try { worker = new Worker(new URL('replay-worker.js', location.href)); } catch (e) { H.err('Replays play only when the game is opened from its server or web address, not from a file on disk.'); return; }
-  const net = new Net(); net.open = true; net.close = () => { net.open = false; };
+  const net = new Net(); net.open = true; net.smooth = false; net.close = () => { net.open = false; };
   const p: Playing = rp = { worker, net, rec, tick: 0, last: rec.end?.tick ?? 0, speed: 1, paused: false, drift: -1, on: false };
   worker.onmessage = e => {
     let m: any; try { m = JSON.parse(String(e.data)); } catch (x) { return; }

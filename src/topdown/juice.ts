@@ -21,6 +21,7 @@ import { unitRule } from '../core/registry';
 import { isEnemy } from '../core/sides';
 import { SW } from './switch';
 import { bump } from './cam';
+import { fallen } from './fallen';
 
 let G: Game | null = null, C: Command | null = null, on = false, frameT = -1;
 const TMP = V3(), S2 = [0, 0];
@@ -167,7 +168,7 @@ function attach(g: Game) {
   const fx = g.fx as any, hit = fx.hit.bind(fx), kill = fx.kill.bind(fx), G2 = g as any, ex = G2.explode.bind(g), kb = G2.killBuilding.bind(g);
   // ours runs inside offDice: the HUD's floating words jitter with Math.random, and a first flash makes a white copy of a material
   fx.hit = (u: Unit, amt: number, from: any, crit = false, sh = false) => { hit(u, amt, from, crit, sh); if (live()) offDice(() => onHit(u, amt, from, crit, sh)); };
-  fx.kill = (u: Unit, from: any) => { kill(u, from); if (live()) offDice(() => onKill(u)); };
+  fx.kill = (u: Unit, from: any) => { kill(u, from); if (live()) offDice(() => onKill(u)); if (on && !g.evq && g.cmd.on && !g.cmd.map) fallen(g, u); };
   G2.explode = (p: THREE.Vector3, team: number, dmg: number, radius: number, from: any, mode: any = false) => { ex(p, team, dmg, radius, from, mode); if (live()) offDice(() => onBlast(p, team, radius, mode)); };
   G2.killBuilding = (b: Building) => { const was = b.alive; kb(b); if (was && live()) offDice(() => onFall(b)); };
   // L1: a blast's smoke, burst, scorch and crater sized for the height (see upB above)

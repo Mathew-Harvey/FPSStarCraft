@@ -113,7 +113,7 @@ export function look(g: Game, C: Command, s: number) {
   // building rings and body discs (meshes.ts reads LOD.far) stay off through the mid stop (19.7 m) and are full by 42 m
   LOD.far = SW.look || SW.cam ? clamp((C.h - 16) / 26, 0, 1) : -1;
   if (s >= .5) levels(); else { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; }
-  SHARED.uTop.value = k;
+  SHARED.uTop.value = k; SHARED.uTopFogX.value.w = SW.seen ?? 1;   // stage K5: ground seen before greyed (bench key `seen`)
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back
   SHARED.uCloudK.value *= Math.max(0, 1 - k);

@@ -121,11 +121,11 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
-#define TOP_POOL 1.35
+#define TOP_POOL 1.15
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
-uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec3 uTopFogX;
+uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -373,7 +373,7 @@ void main(){
     vec3 tg=mix(col,vec3(tL),.5+.45*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
 #if defined(GROUND)
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
-    col=mix(col,mix(tg,col,.15*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.03,.98,.9)*TOP_POOL,tp*uTop);
+    col=mix(col,mix(tg,col,.05*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
     vec3 tc=mix(col,vec3(tL),.55+.35*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
@@ -386,7 +386,7 @@ void main(){
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
-    if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop;
+    if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
       col=mix(col,vec3(dot(col,vec3(.3,.59,.11)))*.68,.6*sb); }
   }
 #ifdef BLOOM
@@ -418,8 +418,9 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
-  /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres; 0 width is off). Set by Command.veil. */
-  uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector3() } };
+  /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
+   *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
+  uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {

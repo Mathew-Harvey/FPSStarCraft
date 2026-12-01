@@ -228,17 +228,31 @@ export function dpsOf(kind: string, worth: number): number { return KINDS[kind]?
 
 /** The meter. Full is 1. A player keeps one meter whatever body they are in. */
 export const METER = {
-  /** Seconds of steady fighting a full meter takes (a body dealing its whole dps the whole time). Scripted first person matches fill at about a
-   *  tenth of that rate (measured: 0.54 of a meter in 8 minutes at 90), so 45 gives about one charged move in an 8 minute match. */ full: 45,
-  /** Shares of the fill: from damage dealt (at the body's own dps), from damage taken (at `takeRef` of its most health a second), and from
-   *  time spent in a fight (a hit dealt or taken in the last `fightT` seconds). They add to 1 when a body deals its dps and takes its share. */
+  /** Seconds of steady fighting a full meter takes (a body dealing its whole dps the whole time), before `mul`. Stage 14 measured the pace in
+   *  matches with tools/fp.ts pace mode: a scripted driver that misses some shots (aim off by up to 0.08 rad), one body of each side and role,
+   *  10 minute skirmishes on map 0, seeds 1 to 4, the charged move used as soon as it is full. Minutes between full meters with the numbers
+   *  below (target 2.5 to 3):
+   *            Line  Flank  Heavy  Support  Air
+   *  Ironhold  2.5   3.0    2.5    2.9      4.9   (Linesman, Longshot, Breacher, Patch, Gadfly)
+   *  Veyl      2.3   4.2    2.9    2.8      5.0   (Lancer, Mute, Chord, Tuner, Prism)
+   *  Gloam     2.7   2.7    3.1    2.5      2.7   (Quillback, Snapper, Mulcher, Keeper, Gnatwing)
+   *  The scripted driver seldom gets the Gadfly, the Prism and the Mute into a fight, so their numbers stop at 4 (`mul`) rather than follow
+   *  the script up: a person fighting with them steadily would fill far faster than anyone else. */ full: 26,
+  /** Shares of the fill: from damage dealt (at the body's own dps), from damage taken (at `takeRef` of its most health and shield a second), and
+   *  from time spent in a fight (a hit dealt or taken in the last `fightT` seconds). They add to 1 when a body deals its dps and takes its share. */
   dealt: .6, took: .25, time: .15, takeRef: 1 / 30, fightT: 3,
-  /** Kept on a swap and on a death. */ swap: .75, death: .5,
+  /** Kept on a swap and on a death (a death kept half before stage 14; the scripted driver dies about once a minute, and lost most of each
+   *  meter that way). */ swap: .75, death: .75,
+  /** Every share of the fill is multiplied by the body's side and role number, so each side and role fills at about the same pace in a match
+   *  (set from the measured matches above, at most 4). */
+  mul: { 0: { Line: 1.2, Flank: 1.25, Heavy: 1.25, Support: 2, Air: 4 }, 1: { Line: 2.1, Flank: 4, Heavy: 3.2, Support: 2.95, Air: 4 }, 2: { Line: .95, Flank: 1.8, Heavy: 1.85, Support: .75, Air: 1.6 } } as Record<0 | 1 | 2, Record<Role, number>>,
 };
-/** How much of the meter one point of damage dealt (or taken) fills for this body. */
-export const fillDealt = (kind: string, worth: number) => METER.dealt / (METER.full * dpsOf(kind, worth));
-export const fillTook = (maxHp: number) => METER.took / (METER.full * Math.max(10, maxHp) * METER.takeRef);
-export const fillTime = () => METER.time / METER.full;
+/** The side and role multiplier of a body's fill (1 for a kind with no kit row). */
+export const fillMul = (kind: string) => { const r = KIT[kind]; return r ? METER.mul[r.side][r.role] : 1; };
+/** How much of the meter one point of damage dealt (or taken) fills for this body. `most` is the body's most health plus its most shield. */
+export const fillDealt = (kind: string, worth: number) => fillMul(kind) * METER.dealt / (METER.full * dpsOf(kind, worth));
+export const fillTook = (kind: string, most: number) => fillMul(kind) * METER.took / (METER.full * Math.max(10, most) * METER.takeRef);
+export const fillTime = (kind: string) => fillMul(kind) * METER.time / METER.full;
 
 // ---------------------------------------------------------------- the balance guard
 /** What a kit's two abilities used on their waits add over the body without them, worked out from the numbers (test/kit.ts also measures

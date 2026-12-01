@@ -21,6 +21,7 @@ import { SW } from './switch';
 import { see, unsee } from './see';
 // Stage M bench keys (see the uTopM uniform in gfx.ts)
 (() => { for (const [k, v] of Object.entries({ floor: 1, base: 1, baseQ: 1 })) if (SW[k] === undefined) SW[k] = v; })();
+if (SW.lightU === undefined) SW.lightU = 1;   // stage U bench key: lights that dim at night (uTopU in gfx.ts)
 
 /** The stage light from above: high, from the camera's side and a little to the left. */
 const STAGE = new THREE.Vector3(-.40, .80, .45).normalize();
@@ -118,6 +119,7 @@ export function look(g: Game, C: Command, s: number) {
   if (s >= .5) levels(); else { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; }
   SHARED.uTop.value = k; SHARED.uTopFogX.value.w = SW.seen ?? 1;   // stage K5: ground seen before greyed (bench key `seen`)
   SHARED.uTopM.value.set(SW.floor ?? 1, SW.base ?? 1); SHARED.uTopQ.value = SW.baseQ ?? 1;   // stage Q: bases under the crew (bench key `baseQ`)   // stage M bench keys: `floor` the grey floor under dark paint (M1), `base` creep and buildings quieted (M2, M3)
+  SHARED.uTopU.value = SW.lightU ?? 1;   // stage U: pad, roof and dome lights dim by night (bench key `lightU`)
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back
   SHARED.uCloudK.value *= Math.max(0, 1 - k);

@@ -48,7 +48,7 @@ try {
   // the round map frames what is known (a radius from 90 m up to the whole world); a spot on it still finds the right ground, at two radii
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, sw = globalThis.__oreTop || {}, M = __ore.MAP(), out = [];
     if (!document.querySelector('.td-round') || !C.miniPt) return null;
-    for (const fit of [1, 0]) { sw.fit = fit; step(8); const e = document.querySelector('.td-mini').getBoundingClientRect(), R0 = g.hud.root.getBoundingClientRect(), s = g.hud.scale || 1;
+    for (const fit of [1, 0]) { sw.fit = fit; g.hud.miniT = 0; step(8); const e = document.querySelector('.td-mini').getBoundingClientRect(), R0 = g.hud.root.getBoundingClientRect(), s = g.hud.scale || 1;
       const cx = (e.left - R0.left) / s + e.width / s / 2, cy = (e.top - R0.top) / s + e.height / s / 2, rad = e.width / s / 2 - 3;
       const f = fit ? globalThis.__oreMini : { ox: (M.mid || [0, 0])[0], oz: (M.mid || [0, 0])[1], R: (M.rad || 200) * 1.03 };
       let err = 0; for (const [x, z] of [[g.me.pos.x, g.me.pos.z], [f.ox + f.R * .3, f.oz - f.R * .2]]) { const q = C.miniPt(cx + (x - f.ox) / f.R * rad, cy + (z - f.oz) / f.R * rad); err = Math.max(err, q ? Math.hypot(q[0] - x, q[1] - z) : 99); }
@@ -115,7 +115,7 @@ try {
     window.key = k => { __ore.game.pressed.add(k); step(1); };
     const g = __ore.game; g.introT = 0; g.hourFix = 13; g.wxFix = 'clear'; g.truce = true; g.dir.raidIn = 9999; g.dir.auto = false; for (let i = 0; i < 3; i++) g.spawn('linesman', 0, -4 + i * 2.2, 14); step(20);
   });
-  const mid = () => { const g = __ore.game, C = g.cmd, hud = g.hud; if (C.map) { key(__ore.game.cmd.on ? __ore.keys.ck('map') : 'KeyM'); step(6); } key(__ore.game.cmd.on ? __ore.keys.ck('map') : 'KeyM'); step(12); const m = document.getElementById('bigmap'), pt = C.mapPt(hud.W / 2, parseFloat(m.style.top) + parseFloat(m.style.height) / 2); return pt; };
+  const mid = () => { const g = __ore.game, C = g.cmd, hud = g.hud; if (C.map) { key(__ore.game.cmd.on ? __ore.keys.ck('map') : 'KeyM'); step(6); } key(__ore.game.cmd.on ? __ore.keys.ck('map') : 'KeyM'); hud.miniT = 0; step(12); const m = document.getElementById('bigmap'), pt = C.mapPt(hud.W / 2, parseFloat(m.style.top) + parseFloat(m.style.height) / 2); return pt; };
   await p.evaluate(`window.mid = ${mid}`);
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hq = g.buildings.filter(b => b.alive && b.team !== g.myTeam).sort((a, b) => b.maxHp - a.maxHp)[0]; window.foeHq = hq; key('KeyN'); step(30); const pt = mid();
     return { hid: !!__ore.MAP().hid, size: Math.floor(__ore.MAP().code / 10) % 10, knows: g.intel.knows(g.myTeam), known: C.known(hq), vis: hq.obj.visible, d: pt ? Math.hypot(pt[0], pt[1]) : 999, far: Math.hypot(hq.pos.x, hq.pos.z) }; });

@@ -43,12 +43,12 @@ function kindOf(obj: THREE.Object3D) {
   return 'other';
 }
 function count(obj: THREE.Object3D) {
-  n++; if (!SW.calls) return;
+  n++; if (R!.getRenderTarget() === P.rtS) nS++; if (!SW.calls) return;
   const rt = R!.getRenderTarget(), pass = rt === P.rtS ? 'shadow' : rt === P.rtC ? 'colour' : rt === P.rtN ? 'normals' : 'post';
   byPass[pass] = (byPass[pass] || 0) + 1;
   if (pass === 'post') return;
-  const k = kindOf(obj); byKind[k] = (byKind[k] || 0) + 1;
-  const r = rootOf(obj), key = k + ' | ' + (r.name || r.type) + ' | ' + ((obj as THREE.Mesh).geometry?.type || '') + ' ' + (((obj as THREE.Mesh).material as any)?.type || '');
+  const k = kindOf(obj), kk = SW.calls === 2 ? pass + ' ' + k : k; byKind[kk] = (byKind[kk] || 0) + 1;   // calls 2: by pass and kind
+  const r = rootOf(obj), key = (SW.calls === 2 ? pass + ' ' : '') + k + ' | ' + (r.name || r.type) + ' | ' + ((obj as THREE.Mesh).geometry?.type || '') + ' ' + (((obj as THREE.Mesh).material as any)?.type || '');
   byRoot.set(key, (byRoot.get(key) || 0) + 1);
 }
 function hook(g: Game) {
@@ -57,7 +57,7 @@ function hook(g: Game) {
   r.renderBufferDirect = (camera: any, scene: any, geometry: any, material: any, object: THREE.Object3D, group: any) => { count(object); return rbd(camera, scene, geometry, material, object, group); };
 }
 function roll() {
-  last = n; n = 0;
+  last = n; n = 0; if (nS) { if (SHADOW_CUT.cut) sC = nS; else sU = nS; } nS = 0;
   if (SW.calls) {
     OUT.total = last; OUT.pass = byPass; OUT.kind = byKind; OUT.top = [...byRoot.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14); OUT.midPx = LOD.midPx; OUT.h = C ? +C.h.toFixed(1) : 0;
     byPass = {}; byKind = {}; byRoot = new Map();
@@ -78,7 +78,7 @@ PRE_DRAW.unshift((scene, cam, h) => {
   roll();
   const g = G, Cm = C!; upNow = !!SW.budget && !g.evq && g.cmd.on && !g.cmd.map && !!SW.lod;
   if (SW.calls && g.pipe.time - kindT > 2) { kindT = g.pipe.time; kinds(g); }
-  if (!upNow) { gov = -1; thin(g, null); return; }
+  if (!upNow) { gov = -1; thin(g, null); shadowCut(); return; }
   if (gov < 0) gov = clamp(LOD.midPx, 34, 90);
   else if (last > 950) gov = Math.min(90, gov + 6); else if (last < 750) gov = Math.max(34, gov - 6);
   LOD.midPx = gov;
@@ -86,37 +86,57 @@ PRE_DRAW.unshift((scene, cam, h) => {
   shadowCut();
 });
 
-// ---------------------------------------------------------------- 4. big fights: small bodies cast no shadow (round 3 stage N3, __oreTop.shad3)
-// With sixty bodies the shadow pass was still about half the frame's draws (1350 to 1750 against 1300). Above SHADOW_CUT.on calls in the
-// heaviest of the last two frames (one of them drew the shadow map), a body standing under SHADOW_CUT.px on screen is left out of the shadow
-// pass (its root hidden for that pass only, put back right after), and so is the far crowd. It comes back once the frame would be under
-// SHADOW_CUT.off with those draws put back (the draws left out are counted, so the line does not flick on and off every frame).
-// Nothing is made or changed outside the shadow pass; a body's own drawing is untouched.
-export const SHADOW_CUT = { on: 1300, off: 1100, px: 0 /* 0: LOD.midPx */, cut: false, left: 0 };
+// ---------------------------------------------------------------- 4. big fights: a lighter shadow pass (round 3 stage N3, __oreTop.shad3)
+// With sixty bodies the shadow pass was still about 600 to 700 draws (1350 to 1750 a frame on average against 1300). Above SHADOW_CUT.on
+// calls in the heavier of the last two frames (one of them drew the shadow map), for the shadow pass only (hidden, and put back right
+// after it):
+//  - a body standing under the middle model's pixel line (LOD.midPx) casts no shadow, and nor does the far crowd (the design's line);
+//  - nor does a body or a loose piece of set dressing whose shadow cannot reach the screen: the sun's square is drawn wider than the view,
+//    and the table showed about a third of the pass (285 body draws against 192 in colour, 254 set dressing against 165) is off screen.
+//    "Cannot reach" is its middle more than SHADOW_CUT.pad metres plus its own size outside the view, so nothing on screen changes.
+//    The design's line alone took 47 draws, since at the near stop nearly every body stands over it.
+//  - and the shadow map is drawn every fourth frame in place of every third (thin() below).
+// Measured in the sixty-body fight (stageN/log-n4.txt): the cut pass is about 100 draws lighter (535 to 625 against 600 to 720); the frame
+// average moves less than the fight's own noise, see the stage notes.
+// It comes back once the frame would be under SHADOW_CUT.off with the pass drawn in full (the shadow draws of the last full pass and of the
+// last cut one are kept, so the line does not flick on and off). Nothing is made; a body's own drawing is untouched.
+export const SHADOW_CUT = { on: 1300, off: 1100, pad: 12, cut: false, left: 0, full: 0, thin: 0 };
 (globalThis as any).__oreShadowCut = SHADOW_CUT;
-let ourDraw = false, camNow: THREE.Camera | null = null, hNow = 0, prev = 0, leftLast = 0;
-const HID: THREE.Object3D[] = [], WPS = new THREE.Vector3(), CPS = new THREE.Vector3();
+let ourDraw = false, camNow: THREE.Camera | null = null, hNow = 0, prev = 0, nS = 0, sU = 0, sC = 0;
+const HID: THREE.Object3D[] = [], WPS = new THREE.Vector3(), CPS = new THREE.Vector3(), NDC = new THREE.Vector3();
+let dress: THREE.Mesh[] = [], dressT = -1;
 function shadowCut() {
-  const peak = Math.max(last, prev); prev = last;
-  if (!upNow || SW.shad3 === 0) { SHADOW_CUT.cut = false; return; }
-  if (!SHADOW_CUT.cut) { if (peak > SHADOW_CUT.on) SHADOW_CUT.cut = true; }
-  else if (peak + leftLast < SHADOW_CUT.off) SHADOW_CUT.cut = false;
+  const peak = Math.max(last, prev); prev = last; SHADOW_CUT.full = sU; SHADOW_CUT.thin = sC;
+  if (!upNow || SW.shad3 === 0) SHADOW_CUT.cut = false;
+  else if (!SHADOW_CUT.cut) { if (peak > SHADOW_CUT.on) SHADOW_CUT.cut = true; }
+  else if (peak - sC + sU < SHADOW_CUT.off) SHADOW_CUT.cut = false;
 }
 SHADOW_SWAP.push(on => {
   if (!on) { for (const o of HID) o.visible = true; HID.length = 0; return; }
   if (!G || !ourDraw || !SHADOW_CUT.cut || !upNow || SW.shad3 === 0 || !camNow) return;
-  const cam = camNow, pe = cam.projectionMatrix.elements, ortho = (cam as any).isOrthographicCamera, line = SHADOW_CUT.px || LOD.midPx; cam.getWorldPosition(CPS);
-  let left = 0;
-  for (const o of G.scene.children) {
+  const g = G, cam = camNow, pe = cam.projectionMatrix.elements, ortho = !!(cam as any).isOrthographicCamera, line = LOD.midPx; cam.getWorldPosition(CPS);
+  // the middle of a thing more than pad + r metres outside the view
+  const off = (p: THREE.Vector3, r: number) => { NDC.copy(p).project(cam); if (NDC.z > 1) return true; const d = ortho ? 1 : Math.max(.1, p.distanceTo(CPS)), m = SHADOW_CUT.pad + r;
+    return Math.abs(NDC.x) > 1 + m * pe[0] / d || Math.abs(NDC.y) > 1 + m * pe[5] / d; };
+  let left = 0; const hide = (o: THREE.Object3D) => { o.visible = false; HID.push(o); o.traverse(m => { if ((m as THREE.Mesh).isMesh && m.visible) left++; }); };
+  for (const o of g.scene.children) {
     if (!o.visible) continue;
-    if ((o as THREE.InstancedMesh).isInstancedMesh && o.name.startsWith('crowd:')) { o.visible = false; HID.push(o); left++; continue; }
+    if ((o as THREE.InstancedMesh).isInstancedMesh && o.name.startsWith('crowd:')) { hide(o); continue; }
     if (!o.userData.lod) continue;
-    const size = (o.userData.lodH || 2) * o.scale.y;
-    const px = ortho ? size * pe[5] * hNow * .5 : (o.getWorldPosition(WPS), size * pe[5] * hNow * .5 / Math.max(.1, WPS.distanceTo(CPS)));
-    if (px >= line) continue;
-    o.visible = false; HID.push(o); o.traverse(m => { if ((m as THREE.Mesh).isMesh && m.visible) left++; });
+    const size = (o.userData.lodH || 2) * o.scale.y; o.getWorldPosition(WPS);
+    const px = size * pe[5] * hNow * .5 / (ortho ? 1 : Math.max(.1, WPS.distanceTo(CPS)));
+    if (px < line || off(WPS, size)) hide(o);
   }
-  leftLast = left; SHADOW_CUT.left = left;
+  // loose set dressing (as small() finds it), looked up twice a second
+  const t = g.pipe.time; if (t - dressT > .5 || t < dressT) { dressT = t; dress = [];
+    const look = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as any).isInstancedMesh || Array.isArray(m.material) || m.material === M.ground || !(m.layers.mask & 1)) return; const u = (m.material as THREE.ShaderMaterial).uniforms; if (!u || !u.uFig || u.uFig.value >= .25) return; dress.push(m); };
+    for (const o of g.scene.children) { look(o); if (o.type === 'Group' && !o.userData.lod && o.children.length > 20) for (const c of o.children) look(c); } }
+  for (const m of dress) {
+    if (!m.visible || !m.parent) continue; const geo = m.geometry; if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const bs = geo.boundingSphere!; WPS.copy(bs.center).applyMatrix4(m.matrixWorld); const r = bs.radius * Math.max(m.scale.x, m.scale.y, m.scale.z);
+    if (off(WPS, r)) hide(m);
+  }
+  SHADOW_CUT.left = left;
 });
 
 // ---------------------------------------------------------------- 3. what the table showed (see the stage notes for the numbers)
@@ -152,7 +172,7 @@ let shadowOwn = 0, shadowWas = 0;
 const DECAL_HID = new Set<{ m: THREE.Mesh; t: number }>(); let decalsFx = false;
 function thin(g: Game, Cm: Command | null) {
   // a) shadows
-  if (Cm) { const want = Cm.h >= 40 || (gov >= 90 && last > 950) ? 3 : 2; if (!shadowOwn) shadowWas = P.shadowEvery; if (P.shadowEvery === shadowOwn || !shadowOwn) { P.shadowEvery = Math.max(shadowWas, want); shadowOwn = P.shadowEvery; } }
+  if (Cm) { const want = SHADOW_CUT.cut ? 4 : Cm.h >= 40 || (gov >= 90 && last > 950) ? 3 : 2;  /* round 3 N3: every fourth frame in a big fight */ if (!shadowOwn) shadowWas = P.shadowEvery; if (P.shadowEvery === shadowOwn || !shadowOwn) { P.shadowEvery = Math.max(shadowWas, want); shadowOwn = P.shadowEvery; } }
   else if (shadowOwn) { if (P.shadowEvery === shadowOwn) P.shadowEvery = shadowWas; shadowOwn = 0; }
   // c) small set dressing high up
   small(g, Cm);

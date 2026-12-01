@@ -269,6 +269,7 @@ vec4 bloomAt(vec2 p, float e){
   return vec4(col,sp);
 }
 #endif
+uniform float uTopQ;   // [topdown] stage Q bench key: bases under the crew (src/topdown/look.ts, baseQ)
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
 #ifdef GROUND
@@ -397,7 +398,7 @@ void main(){
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
-    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-.18*nt*uTop*uTopM.y; }   // [topdown] (stage M3) a building: its pale roof or cap pulled down (darker walls are not), and by night most of its colour out (the post pass turns what is left electric)
+    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y*(1.-uTopQ)); col*=mix(1.,(.38+(bl2-.38)*.25)/max(bl2,.01),step(.38,bl2)*uTop*uTopM.y*uTopQ); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-mix(.18,mix(.18,.42,smoothstep(.2,.5,bl2)),uTopQ)*nt*uTop*uTopM.y; }   // [topdown] (stage M3, Q1, Q2) a building: paint over .38 bends to a quarter of its rise (a soft knee; darker walls are not touched), and by night some colour out and a bright cap loses 42% of its value, a dark wall 18%
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
     if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
@@ -409,9 +410,12 @@ void main(){
   float em=min(1.,uEmis+vEm);
   // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
   em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
-  em*=1.-.55*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3) a building's sacs, lamps and signs keep 45% of their glow, under the crew
+  em*=1.-mix(.55,.65,uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4) a building's sacs, lamps and signs keep 35% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
+#ifndef BLOOM
+  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,.4/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ; }   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
+#endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
   // The map view looks straight down through all of it from high up, so weather is kept from blotting it out.
@@ -432,6 +436,8 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** [topdown] stage Q bench key (src/topdown/look.ts `baseQ`). */
+  uTopQ: { value: 1 },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how

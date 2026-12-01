@@ -112,15 +112,19 @@ try {
   check(await p.evaluate(() => __ore.keys.KB.ab === 'fixed'), 'the Fixed ability keys are on by default');
   const picks = await p.evaluate(SKIP => { const K = __ore.kit.KIT, out = {}; for (const s of [0, 1, 2]) for (const r of ['Line', 'Flank', 'Heavy', 'Support', 'Air']) out[s + r] = Object.keys(K).find(k => K[k].side === s && K[k].role === r && !SKIP.includes(k)); return out; }, SKIP);
   console.log('bodies:', Object.entries(picks).map(([k, v]) => `${k}=${v}`).join(' '));
+  // `node test/kit.mjs 1` runs one side only (0 Ironhold, 1 Veyl, 2 Gloam): the whole file is too long for one run on the build machine
+  const ONE = process.argv[2] === undefined ? -1 : +process.argv[2];
   for (const foe of [1, 2]) {
+    if (ONE >= 0 && (ONE === 2) !== (foe === 2)) continue;
     await versus(foe);
     for (const [side, drv] of foe === 1 ? [[0, 0], [1, 1]] : [[2, 1]]) for (const role of ROLES) {
+      if (ONE >= 0 && side !== ONE) continue;
       const kind = picks[side + role]; if (!kind) { check(false, `${NAMES[side]} has a ${role} body`); continue; }
       const ok = await stage(drv, kind); check(ok, `${NAMES[side]} ${role}: ${kind} is made and driven in player ${drv + 1}'s half`); if (!ok) continue;
       for (const [slot, code] of [['c', 'KeyC'], ['e', 'KeyE']]) { const f = await fires(drv, slot, code, kind); check(f.ok, `${NAMES[side]} ${role} (${kind}): ${code.slice(3)} fires ${f.name || '?'} and its icon shows the wait${f.ok ? '' : ' · ' + f.why}`); }
       await charged(drv, kind, side, role);
     }
-    if (foe === 1) { // the radial: hold C on the Longshot (three abilities)
+    if (foe === 1 && ONE <= 0) { // the radial: hold C on the Longshot (three abilities)
       const ok = await stage(0, 'longshot');
       await p.evaluate(() => { __ore.game.keys.add('KeyC'); __ore.game.pressed.add('KeyC'); });
       const open = ok && await until(() => { const e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return e && !e.hidden && e.querySelectorAll('.kr').length >= 3; }, undefined, 40000);

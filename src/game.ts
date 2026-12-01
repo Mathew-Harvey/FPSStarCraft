@@ -84,6 +84,8 @@ import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, 
 import { kitView, slotLabel } from './kitshow';
 import { KIT, NEW } from './kit';
 import { fixedKeys, useId } from './keys';
+import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput } from './flow';
+import { bestFrame } from './flowshow';
 import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */
@@ -256,6 +258,8 @@ export class Game {
   /** Multiplayer server: things clients need to see or hear, queued until the next snapshot. */
   uById = new Map<number, Unit>(); bById = new Map<number, Building>();
   evq: any[] | null = null; coop = 1; applying = false; names: Record<number, string> = {}; feedTo = 0; score: Record<number, number[]> = {}; myTeam = SIDE.home; teams: Record<number, number> = {}; vWind = 0; vX = 0; vZ = 0; pings: { x: number; z: number; t: number; pid: number }[] = [];
+  /** A body's model with nothing behind it, for show (the best moment replay, src/flowshow.ts): never added to the match. */
+  ghostFigure(kind: string, team: number): THREE.Object3D { const md = unitRule(kind as Kind).figure?.() ?? figureOf(kind as Kind); tintMirror(md.obj, team); return md.obj; }
   spawn(kind: Kind, team: number, x: number, z: number, id = 0): Unit {
     const md = unitRule(kind).figure?.() ?? figureOf(kind); tintMirror(md.obj, team); const st = UNIT[kind], hp = st.hp * (fac(team) === 0 || this.eco ? this.armorMul(team, catOf(kind)) : 1), sh = st.shield * (fac(team) && this.eco ? this.armorMul(team, catOf(kind)) : 1);
     const rs = st.rad * 3.6, ring = mk(G.ringG, ringMat, [0, .08, 0], [rs, rs, 1], [-Math.PI / 2, 0, 0], md.obj); ring.layers.set(L_FX); ring.visible = false;
@@ -508,7 +512,7 @@ export class Game {
     let dealtSh = 0; if (u) { u.pop = 1; this.fx.hit(u, dealt, from, crit, shielded); if (u.shield > 0) { const a = Math.min(u.shield, amt); u.shield -= a; amt -= a; dealtSh = a; this.bubble(u); } }
     // A hit from a body somebody is driving lands with weight: the target is shoved back and loses a beat.
     if (u && !unitRule(u.kind).steady && !u.pilot && from && isUnit(from) && from.team !== u.team && (from === me || from.pilot) && dealt >= 5) { const sx = u.pos.x - from.pos.x, sz = u.pos.z - from.pos.z, sd = Math.hypot(sx, sz) || 1, k = unitRule(from.kind).shove ?? Math.min(10, dealt * .16); u.kx += sx / sd * k; u.kz += sz / sd * k; u.cd = Math.max(u.cd, Math.min(.5, dealt * .012)); }
-    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } }
+    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } flowDamage(this, t, took, from);   /* the scoreboard's tallies (src/flow.ts) */ }
     const kitTook = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); t.hp -= amt;
     if ((me && (from === me || t === me)) || (from && isUnit(from) && from.pilot) || (u && u.pilot)) kitFeed(this, t, kitTook, from);   // the charged-move meter (src/kitplay.ts)
     if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z), r1(Math.min(amt, t.hp + amt) + dealtSh), from.id, crit ? 1 : 0, from.kind]);   // what the hit took, who and what did it (the death card, stage 8b)
@@ -529,7 +533,7 @@ export class Game {
         for (const c of this.units) if (c.alive && c.team === t.team && !c.pilot && isFighter(c) && !c.inside && Math.hypot(c.pos.x - t.pos.x, c.pos.z - t.pos.z) < HUNT.r && canHit(c, from)) { c.target = from; c.order = { type: 'amove', x: from.pos.x, z: from.pos.z }; c.leashed = false; } } }
     if (!u && from && (this.eco || t.team === SIDE.home)) { const home = t.team === SIDE.home; if (this.time > (home ? this.alertT : this.vAlertT)) { if (home) this.alertT = this.time + 20; else this.vAlertT = this.time + 20; const f = fac(t.team); this.feed(f === 2 ? 'Rootwatch' : f ? 'Watcher' : 'Lookout', f === 0 ? `They're chewing on the ${BLD[(t as Building).kind].name}! Get back here.` : f === 2 ? `The ${BLD[(t as Building).kind].name} is bleeding sap. Something is chewing it.` : `The ${BLD[(t as Building).kind].name} is cracking. Come and sing it whole.`, 'al', t.team); if (f === 0 && t.team === this.myTeam) sfx.alarm(); } }
     if (!u && t.hp > 0) { const b = t as Building, st = b.hp < b.maxHp * .33 ? 2 : b.hp < b.maxHp * .66 ? 1 : 0; if (b.built && st > b.stage) this.crack(b, st); }
-    if (t.hp <= 0) u ? this.killUnit(u, from) : this.killBuilding(t as Building);
+    if (t.hp <= 0) { if (!u) flowBuilding(this, t as Building, from); u ? this.killUnit(u, from) : this.killBuilding(t as Building); }
   }
   quiet = false; vAlertT = 0; huntT: Record<number, number> = {};
   /** True for a body the game is driving that has one of its own side's players on the ground within reach. */
@@ -554,7 +558,7 @@ export class Game {
   vCd = 0; combo = 0; comboT = 0;
   killUnit(u: Unit, from: Unit | Building | null) {
     if (this.evq) { const e = ['ku', u.id, from ? from.id : 0]; this.evq.push(e); DEATHS.set(e, u);   /* its looks are added when it is sent (K, src/net-look.ts) */ const kp = from && (from as Unit).pilot; if (kp && u.team !== from!.team && this.score[kp]) this.score[kp][0]++; }
-    if (u.alive) lootKill(this, u, from);
+    if (u.alive) { lootKill(this, u, from); flowKill(this, u, from); }   // the scoreboard's tallies (src/flow.ts)
     if (u.alive) unitRule(u.kind).dying?.(this, u, from);
     if (u.cargo?.length) spill(this, u, from); if (u.inside) { const c = u.inside; c.cargo = (c.cargo || []).filter(x => x !== u); u.inside = null; }
     if (u.alive) this.loseV(u, from); u.alive = false; const away = u.team !== SIDE.home, v = this.vol(u.pos), st = UNIT[u.kind];
@@ -564,7 +568,7 @@ export class Game {
     u.ring.visible = false; if (u.rig.flash) u.rig.flash.visible = false; this.bodyLayer(u, false);
     R(-1, 1); R(-1, 1);   // two draws the old fall used: kept so the match's seeded random numbers run exactly as before
     this.fx.kill(u, from);
-    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; sfx.confirm(this.streak, weak, fac(this.me.team)); /* the kill ladder: a step up for each kill within 4 s (stage 8b) */ this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.fx.freeze(u, unitRule(u.kind).koStop || unitRule(this.me.kind).killStop ? FREEZE.big : weak ? FREEZE.weak : FREEZE.kill); this.tally.kills++; if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); } }
+    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; sfx.confirm(this.streak, weak, fac(this.me.team)); /* the kill ladder: a step up for each kill within 4 s (stage 8b) */ this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.fx.freeze(u, unitRule(u.kind).koStop || unitRule(this.me.kind).killStop ? FREEZE.big : weak ? FREEZE.weak : FREEZE.kill); this.tally.kills++; bestKill(this, u, weak); if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); } }
     if (away) { const kk = from ? from.kind : 'other'; this.stats.lostToV[kk] = (this.stats.lostToV[kk] || 0) + 1; }
     if (away) { this.stats.kills++; if (unitRule(u.kind).downed?.(this, u, v)) { /* the kind said its own line */ } else if (from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); if (this.eco && u !== this.me && isFighter(u) && Math.random() < .3) this.dir.bark(u, 'down'); }
     else { this.stats.lost++; { const kk = from ? from.kind : 'other'; this.stats.lostTo[kk] = (this.stats.lostTo[kk] || 0) + 1; } if (u !== this.me && isFighter(u) && Math.random() < .35) this.dir.bark(u, 'down'); if (this.eco && from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); }
@@ -737,7 +741,10 @@ export class Game {
       this.time += dt; if (this.me) { if (this.cmd.on) this.tally.aboveT += dt; else this.tally.bodyT += dt; } this.safeT = Math.max(0, this.safeT - dt); this.jumpCd = Math.max(0, this.jumpCd - dtReal);
       if (!this.net && this.fair && OVERTIME.limit > 0 && this.time >= OVERTIME.limit && this.endT <= 0 && this.phase === 'play') this.pointsWin();
       if (!this.net && !this.otSaid && this.overtime() > 0) { this.otSaid = true; this.feed('Signal', `Overtime. From here every building takes ${Math.round(OVERTIME.perMin * 100)}% more damage for each minute that passes, and every tower does that much less.`, 'al'); }
-      if (this.staticT > 0) { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); }
+      // the call-out wheel (stage 13, src/flow.ts): held, the mouse picks a line instead of turning the view
+      if (this.me && !this.evq) { wheelInput(this, this.keys.has('Digit5') && this.me.alive && this.staticT <= 0 && !this.cmd.on && !this.tab, this.mdx, this.mdy, dtReal); if (wheelOf(this).open) this.mdx = this.mdy = 0; }
+      // the body lost: the death card's "Swap to" pick is taken at once with the use key or Space (stage 13), else the nearest comes when the static clears
+      if (this.staticT > 0) { const pick = this.me && !this.cmd.on ? swapInput(this, P, useId()) : null; if (pick) { this.staticT = 0; this.jumpCd = 0; this.safeT = Math.max(this.safeT, DRIVE.safe); this.possess(pick, true); sfx.jump(); this.pipe.flash = .4; } else { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); } }
       else if (this.me?.alive && !this.tab && !this.cmd.on) this.updatePlayer(dt, P);
       // Who is leading from the ground this tick: this screen's own body offline, every driven body on a server.
       { const L = this.leads; L.length = 0; const me = this.me; if (LEAD.dmg !== 1 || LEAD.guard !== 1) { if (me && me.alive && !this.net && !this.cmd.on && this.staticT <= 0 && this.human[me.team]) L.push(me); for (const u of this.units) if (u.alive && u.pilot && !u.aloft && u !== me) L.push(u); } }
@@ -746,7 +753,7 @@ export class Game {
       if (this.loot) lootTick(this, dt);
       if (this.net) { netTick(this, dt); this.intel.update(dt); this.poseUnits(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.updateFx(dt); } else {
       if (this.mission && this.endT <= 0) { this.mission.tick?.(this, this.ms, dt); if (this.ms.lose) { this.endT = 2.4; this.endWon = false; this.pipe.flash = 1; } else if (this.mission.objectives.every(o => o.done(this))) { this.endT = 2.4; this.endWon = true; this.pipe.flash = 1; } }
-      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); if (this.cover) tickCover(this); tickContest(this, dt);
+      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); if (this.cover) tickCover(this); tickContest(this, dt); flowTick(this);
       this.updateFx(dt); }
     } else if (this.phase === 'cut') { const dt = Math.min(dtReal, .05); this.time += dt; if (this.cutSim) { this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); } this.updateFx(dt); }
     else { const live = !!this.net && (this.phase === 'paused' || this.phase === 'card'); /* an online match does not stop for a pause screen or a title card */ if (live) { netTick(this, dtReal); this.poseUnits(dtReal); this.updateProjs(dtReal); this.updateChunks(dtReal); this.updateWrecks(dtReal); } this.updateFx(this.phase === 'menu' || live ? dtReal : 0); }
@@ -774,7 +781,7 @@ export class Game {
   /** Puts a driven Rigger's pack on the books. Online the server does this and the replica only empties its own pack. */
   bank(u: Unit) {
     const n = u.carrying; u.carrying = 0; if (u.rig.pack) u.rig.pack.visible = false; if (n <= 0) return;
-    if (!this.net) { this.purse[u.team] += n * this.oreK(u.team); if (!atHome(u.team)) this.stats.minedV += n; else this.stats.mined += n; this.stats.bySide[u.team] = (this.stats.bySide[u.team] || 0) + n; if (u.pilot && this.score[u.pilot]) this.score[u.pilot][1] += n; }
+    if (!this.net) { this.purse[u.team] += n * this.oreK(u.team); if (!atHome(u.team)) this.stats.minedV += n; else this.stats.mined += n; this.stats.bySide[u.team] = (this.stats.bySide[u.team] || 0) + n; if (u.pilot && this.score[u.pilot]) this.score[u.pilot][1] += n; flowOre(this, u, n); }
     if (u === this.me) { sfx.bank(); this.hud.damage(V3(u.pos.x, 2.2, u.pos.z), `+${n} banked`, 'ore'); }
   }
   /** What this side has found of the map. */
@@ -826,7 +833,7 @@ export class Game {
     aimTick(this, dt); this.fireCd -= dt; this.recoil = Math.max(0, this.recoil - dt * 6); this.nadeCd = Math.max(0, this.nadeCd - dt); this.bashCd = Math.max(0, this.bashCd - dt); this.bashT = Math.max(0, this.bashT - dt);
     const eye = V3(me.pos.x, eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
     this.prompt = '';
-    if (this.net && P.has('KeyB')) { const pp = V3(); if (!this.groundPoint(pp, 400)) pp.set(me.pos.x + dir.x * 40, 0, me.pos.z + dir.z * 40); this.net.cmd('pg', Math.round(pp.x), Math.round(pp.z)); }
+    if (P.has('KeyB')) flowPing(this, eye, dir);   // a ping: what is under the crosshair, for the side (stage 13, src/flow.ts)
     if (!fixedKeys() && P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }   // Fixed keys: Q is the charged move, the last body a tap of Tab
     const look = this.ray(eye, dir, 70, -1, me);
     if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { const bw = fixedKeys() && useWins(this, me, eye, dir); this.prompt = bw ? '' : `<b>F</b> Swap into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF') && !bw) { this.possess(look.unit); return; } }   // Fixed keys: F is also the use key, and a pick-up or the rack in reach comes first
@@ -1293,6 +1300,7 @@ export class Game {
       pipe.sat = this.cutSat; const sh = this.shake * .05; cam.fov = this.shot.fov; cam.position.copy(this.shot.pos).add(TMP2.set(R(-sh, sh), R(-sh, sh), R(-sh, sh))); cam.lookAt(this.shot.look); if (me) this.bodyLayer(me, false);
       cam.near = .06; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(cam.position); pipe.draw(this.scene, cam, this.shot.look, 130); return;
     }
+    if (this.phase === 'over' && bestFrame(this, dt)) return;   // the best moment replay at the end (stage 13, src/flowshow.ts)
     if (this.tab && me) {
       const iso = this.iso, h = 30, w = h * pipe.w / pipe.h; iso.left = -w; iso.right = w; iso.top = h; iso.bottom = -h; iso.updateProjectionMatrix();
       const shift = w * .28; iso.position.set(me.pos.x + shift, 150, me.pos.z + 120); iso.lookAt(me.pos.x + shift, 0, me.pos.z); iso.updateMatrixWorld();
@@ -1324,6 +1332,7 @@ export class Game {
     const held = !up && me ? this.fx.holdApply(cam) : null;   // the kill freeze: the held pose is drawn, then this frame's put back (src/hitfx.ts)
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(above ? C.focus : cam.position);
     LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span); held?.();
+    if (!up) bestRecord(this, cam);   // the best moment's record of the camera and the bodies near (stage 13, src/flow.ts)
     this.hud.update(this, cam);
     // music follows how hot things are around the player
     if (me) { let hot = this.time - me.lastHit < 6 ? 1 : 0; if (!hot) for (const u of this.units) if (u.team !== this.myTeam && u.alive && Math.abs(u.pos.x - me.pos.x) < 45 && Math.abs(u.pos.z - me.pos.z) < 45) { hot = 1; break; } this.mood += (hot - this.mood) * Math.min(1, dt * (hot ? 2 : .4)); setTheme(fac(this.myTeam)); setMood(this.phase === 'play' ? .25 + this.mood * .75 : .15); }

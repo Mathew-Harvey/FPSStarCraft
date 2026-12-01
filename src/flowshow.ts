@@ -1,0 +1,131 @@
+// Match flow in first person (stage 13), the part that is drawn: the scoreboard while its key is held, ping marks in the world and on
+// the minimap, the call-out wheel, the "Swap to" choices under the death card, the 3-2-1 at the start, and the best moment replay at the
+// end. src/flow.ts works out what these say. All of it is for show: nothing here is made on a server or host (g.evq) or without a page,
+// nothing is made before it is first needed, and nothing here changes the match.
+import * as THREE from 'three';
+import type { Game } from './game';
+import { UNIT, FACTION, fac, type Unit } from './data';
+import { peerPing, pingOf } from './netping';
+import { colorSet, OPT } from './options';
+import { fk, keyText, useId } from './keys';
+import { sfx } from './audio';
+import { board, pingsNow, wheelOf, CALLS, callText, swapChoices, swapSel, bestOf, BEST, COUNT, shows, type Best, type Ping } from './flow';
+
+/** The keys, by the ids they are bound under (src/keys.ts FP_BINDS): hold for the scoreboard, tap for a ping, hold for the call-out wheel. */
+export const FLOW_KEYS = { board: 'CapsLock', ping: 'KeyB', wheel: 'Digit5' };
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const V = new THREE.Vector3();
+const SIDE_CLS = ['s0', 's1', 's2'];
+/** A short word for each kind of mark, drawn in its icon. */
+const ICON: Record<string, string> = { foe: '!', bld: '#', drop: '+', ground: 'v', ore: 'o' };
+
+/** One HUD's flow parts (split screen has two HUDs). */
+export class FlowShow {
+  private el = new Map<string, HTMLElement>(); private marks: HTMLElement[] = []; private cache = new Map<string, string>();
+  constructor(private root: HTMLElement) { }
+  private part(id: string, cls: string, parent: HTMLElement = this.root): HTMLElement { let e = this.el.get(id); if (!e) { e = document.createElement('div'); e.className = cls; e.dataset.flow = id; e.hidden = true; parent.appendChild(e); this.el.set(id, e); } return e; }
+  private html(e: HTMLElement, k: string, v: string) { if (this.cache.get(k) === v) return; this.cache.set(k, v); e.innerHTML = v; }
+  private show(e: HTMLElement | undefined, on: boolean) { if (e && e.hidden === on) e.hidden = !on; }
+  /** Each frame from Hud.update. `W` and `H` are the HUD's own size in its pixels. */
+  frame(g: Game, cam: THREE.Camera, W: number, H: number) {
+    if (!shows(g)) return; const me = g.me; if (!me) return;
+    const play = g.phase === 'play', cv = g.cmd.on;
+    // the scoreboard: while its key is held
+    const held = play && g.keys.has(FLOW_KEYS.board); if (held || this.el.has('board')) this.board(g, held);
+    // ping marks: in the world (first person) with a distance; the minimap draws its own (pingMap)
+    const list = play && !g.tab ? pingsNow(g) : [], anchors = this.root.querySelector('#anchors') as HTMLElement | null; let n = 0;
+    if (list.length && anchors && !cv) for (const p of list) { if (n >= 12) break; const y = p.kind === 'foe' ? (UNIT[(g.units.find(u => u.id === p.tid) as Unit | undefined)?.kind || 'linesman']?.headY ?? 2) + 1.4 : p.kind === 'bld' ? 6 : 1.6;
+      V.set(p.x, (g.units.find(u => u.id === p.tid)?.pos.y ?? 0) + y, p.z).project(cam); if (V.z > 1 || V.z < -1) continue; const x = (Math.max(-.96, Math.min(.96, V.x)) * .5 + .5) * W, yy = (-Math.max(-.92, Math.min(.92, V.y)) * .5 + .5) * H;
+      const e = this.marks[n] || (this.marks[n] = (() => { const d = document.createElement('div'); d.className = 'fping'; anchors.appendChild(d); return d; })()); n++;
+      const d = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z)), cls = `fping k-${p.kind}${p.danger ? ' danger' : ''}`; if (e.className !== cls) e.className = cls;
+      const CS = colorSet(), col = p.danger || p.kind === 'foe' ? CS.foe : CS.ping; e.style.setProperty('--pc', col); e.style.transform = `translate(${x.toFixed(1)}px,${yy.toFixed(1)}px)`;
+      this.html(e, 'm' + (n - 1), `<i>${p.danger ? '!!' : ICON[p.kind]}</i><span>${esc(p.danger ? 'Danger' : p.text.replace(/ \(squad sent\)$/, ''))} · ${d} m</span>`); e.hidden = false; }
+    for (let i = n; i < this.marks.length; i++) this.show(this.marks[i], false);
+    // the call-out wheel, while its key is held
+    const w = wheelOf(g); if (w.open || this.el.has('wheel')) this.wheel(g, w.open && play, w.sel);
+    // the next body, under the death card while the body is lost
+    const dead = play && !cv && g.staticT > 0; if (dead || this.el.has('swap')) this.swap(g, dead);
+    // the 3-2-1 at the start
+    const ct = play && !cv ? countOf(g) : null; if (ct || this.el.has('count')) this.count(g, ct);
+  }
+  private board(g: Game, on: boolean) {
+    const e = this.part('board', 'fboard'); this.show(e, on); if (!on) return;
+    const net = g.net, B = board(g, pid => { if (!net) return -1; const v = pid === net.id ? pingOf(net).ms : peerPing(net, pid); return typeof v === 'number' && v >= 0 ? Math.round(v) : -1; }), CS = colorSet();
+    const num = (n: number) => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n));
+    const rows = B.rows.map(r => `<tr class="${SIDE_CLS[r.side]}${r.me ? ' me' : ''}${r.bot ? ' bot' : ''}"><td class="nm"><i style="background:${r.me ? CS.mine : r.team === g.myTeam || !r.bot && g.teams?.[r.pid] === g.myTeam ? CS.ally : CS.foe}"></i>${esc(r.name)}</td><td>${esc(FACTION[r.team]?.short || '')}</td><td>${esc(r.body)}</td><td>${r.s.k}</td><td>${r.s.d}</td><td>${num(r.s.dmg)}</td><td>${num(r.s.heal)}</td><td>${num(r.s.ore)}</td><td>${r.s.bk}</td><td>${r.meter >= 0 ? `<b class="mtr"><u style="width:${r.meter}%;background:${CS.charged}"></u></b>${r.meter}%` : ''}</td><td>${r.ping >= 0 ? r.ping + ' ms' : ''}</td></tr>`).join('');
+    const sup = B.supply.map(s => `<span class="${SIDE_CLS[s.side]}">${esc(s.name)} supply <b>${s.used}/${s.cap}</b></span>`).join('');
+    this.html(e, 'board', `<h3 class="${SIDE_CLS[B.side]}">Scoreboard</h3><table><thead><tr><th>Player</th><th>Side</th><th>Body</th><th>Kills</th><th>Deaths</th><th>Damage</th><th>Healing</th><th>Ore</th><th>Buildings</th><th>Charged move</th><th>${g.net ? 'Delay' : ''}</th></tr></thead><tbody>${rows}</tbody></table>`
+      + `<div class="fbfoot"><span>Clock <b>${B.clock}</b></span>${sup}</div>${B.goal ? `<div class="fbgoal">${esc(B.goal)}</div>` : ''}`);
+    e.className = 'fboard ' + SIDE_CLS[B.side];
+  }
+  private wheel(g: Game, on: boolean, sel: number) {
+    const e = this.part('wheel', 'fwheel'); this.show(e, on); if (!on) return;
+    const items = CALLS.map((_, i) => { const a = i * Math.PI / 4, x = Math.sin(a) * 150, y = -Math.cos(a) * 112; return `<div class="fw${i === sel ? ' on' : ''}" style="transform:translate(${x.toFixed(0)}px,${y.toFixed(0)}px) translate(-50%,-50%)">${esc(callText(g, i))}</div>`; }).join('');
+    this.html(e, 'wheel', `${items}<div class="fwmid">${sel >= 0 ? 'Let go to send' : 'Move the mouse to pick'}</div>`); e.className = 'fwheel ' + SIDE_CLS[fac(g.myTeam)];
+  }
+  private swap(g: Game, on: boolean) {
+    const e = this.part('swap', 'fswap'); const list = on ? swapChoices(g) : []; this.show(e, on && list.length > 0); if (!on || !list.length) return;
+    const me = g.me!, sel = swapSel(g), use = keyText(fk(useId()));
+    this.html(e, 'swap', `<b>Swap to</b>${list.map((u, i) => `<div class="${i === sel ? 'on' : ''}"><span class="k">${i + 1}</span>${esc(UNIT[u.kind]?.name || u.kind)} <small>${Math.round(u.pos.distanceTo(me.pos))} m · ${Math.round(u.hp / u.maxHp * 100)}%</small></div>`).join('')}<p><span class="k">${esc(use)}</span> or <span class="k">Space</span> take it now · wheel or number picks</p>`);
+    e.className = 'fswap ' + SIDE_CLS[fac(g.myTeam)];
+  }
+  private count(g: Game, c: { n: number; k: number } | null) {
+    const e = this.part('count', 'fcount'); this.show(e, !!c); if (!c) return;
+    const t = c.n > 0 ? String(c.n) : 'Go'; if (this.cache.get('cn') !== t) { this.cache.set('cn', t); e.textContent = t; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; sfx.count(c.n, fac(g.myTeam)); }
+    e.className = 'fcount ' + SIDE_CLS[fac(g.myTeam)];
+  }
+}
+/** The 3-2-1: the number showing (3, 2, 1, then 0 for "Go") in the first seconds of a match, else null. Off in Options (OPT.count). */
+export function countOf(g: Game): { n: number; k: number } | null {
+  if (!OPT.count) return null; const t = g.time, end = 3 * COUNT.step + COUNT.go; if (t >= end || t < 0) return null;
+  const n = t < 3 * COUNT.step ? 3 - Math.floor(t / COUNT.step) : 0; return { n, k: t % COUNT.step };
+}
+/** The minimap's marks (Hud.drawMap): a ring for each ping, the enemy ones in the enemy colour. */
+export function pingMap(g: Game, c: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number) {
+  if (!shows(g)) return; const list = pingsNow(g); if (!list.length) return; const CS = colorSet(), t = g.pipe.time;
+  for (const p of list) { c.strokeStyle = p.danger || p.kind === 'foe' ? CS.foe : CS.ping; c.lineWidth = p.danger ? 3.2 : 2.4; c.beginPath(); c.arc(X(p.x), Z(p.z), 4 + (t - p.at) % 1 * 7, 0, 7); c.stroke(); c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(X(p.x), Z(p.z), 2.4, 0, 7); c.fill(); }
+}
+
+// ---------------------------------------------------------------- the best moment replay
+interface Play { g: Game; best: Best; t: number; ghosts: Map<number, THREE.Object3D>; hidden: THREE.Object3D[]; el: HTMLElement; done: () => void; kills: number }
+const PLAY = new WeakMap<Game, Play>();
+/** True while the best moment replay is showing for this game. */
+export const replaying = (g: Game) => PLAY.has(g);
+/** At the end of a match with a person in it: plays the best moment if there is one and Options allows (OPT.best). `done` is called when it
+ *  ends or is skipped, at once when there is nothing to play. Returns true when it started. */
+export function playBest(g: Game, host: HTMLElement, done: () => void): boolean {
+  const b = OPT.best && shows(g) ? bestOf(g) : null; if (!b || b.frames.length < 2) { done(); return false; }
+  const el = document.createElement('div'); el.className = 'fbest ' + SIDE_CLS[b.side]; el.id = 'bestPlay';
+  const name = UNIT[b.kind]?.name || 'Your body', what = b.what || '';
+  el.innerHTML = `<div class="fbcard"><small>Best moment</small><b>${esc(name)}</b><span>${esc(what)}${b.kills ? ` · ${b.kills} kill${b.kills > 1 ? 's' : ''}` : ''}</span></div><div class="fbk" id="bestKills"></div><div class="fbbar"><u></u></div><button type="button" class="mini-btn fbskip" id="bestSkip">Skip (Space)</button>`;
+  host.appendChild(el);
+  const p: Play = { g, best: b, t: 0, ghosts: new Map(), hidden: [], el, done, kills: 0 };
+  for (const u of g.units) if (u.obj.visible) { u.obj.visible = false; p.hidden.push(u.obj); }
+  PLAY.set(g, p); (el.querySelector('#bestSkip') as HTMLElement).onclick = () => stopBest(g); return true;
+}
+/** Ends the replay (skipped or run out): the ghost bodies go, the real ones come back, and the caller's `done` runs. */
+export function stopBest(g: Game) {
+  const p = PLAY.get(g); if (!p) return; PLAY.delete(g);
+  for (const o of p.ghosts.values()) g.scene.remove(o); for (const o of p.hidden) o.visible = true; p.el.remove(); p.done();
+}
+/** Each frame while the replay shows (from Game.render): moves the camera and the ghost bodies to the recorded frame and draws. */
+export function bestFrame(g: Game, dt: number): boolean {
+  const p = PLAY.get(g); if (!p) return false; const F = p.best.frames, t0 = F[0].t, len = F[F.length - 1].t - t0; p.t += dt;
+  if (p.t >= len || p.t >= BEST.len + 1) { stopBest(g); return false; }
+  const at = t0 + p.t; let i = 0; while (i < F.length - 2 && F[i + 1].t < at) i++; const a = F[i], b = F[i + 1], k = Math.max(0, Math.min(1, (at - a.t) / Math.max(1e-3, b.t - a.t)));
+  const cam = g.cam; cam.position.set(a.p[0] + (b.p[0] - a.p[0]) * k, a.p[1] + (b.p[1] - a.p[1]) * k, a.p[2] + (b.p[2] - a.p[2]) * k);
+  cam.quaternion.set(a.q[0], a.q[1], a.q[2], a.q[3]).slerp(new THREE.Quaternion(b.q[0], b.q[1], b.q[2], b.q[3]), k); cam.fov = a.fov + (b.fov - a.fov) * k; cam.near = .06;
+  // bodies: each one in this frame, slid toward its place in the next; one missing from the next frame falls over (it died or left)
+  const seen = new Set<number>(), nb = new Map(b.b.map(x => [x[0], x]));
+  for (const q of a.b) {
+    seen.add(q[0]); let o = p.ghosts.get(q[0]); if (!o) { try { o = g.ghostFigure(q[1], q[2]); } catch { continue; } o.traverse(m => { m.frustumCulled = false; }); g.scene.add(o); p.ghosts.set(q[0], o); }
+    const n = nb.get(q[0]); o.visible = true;
+    if (n) { o.position.set(q[3] + (n[3] - q[3]) * k, q[4] + (n[4] - q[4]) * k, q[5] + (n[5] - q[5]) * k); o.rotation.set(0, q[6] + Math.atan2(Math.sin(n[6] - q[6]), Math.cos(n[6] - q[6])) * k, 0); }
+    else { o.position.set(q[3], q[4] - k * .4, q[5]); o.rotation.set(0, q[6], k * 1.3); }
+  }
+  for (const [id, o] of p.ghosts) if (!seen.has(id)) o.visible = false;
+  // the kills counted up as they come (bodies that drop out of the record in front of the camera)
+  const bar = p.el.querySelector('.fbbar u') as HTMLElement | null; if (bar) bar.style.width = (p.t / len * 100).toFixed(1) + '%';
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld(); V.set(0, 0, -20).applyQuaternion(cam.quaternion).add(cam.position);
+  g.pipe.static = 0; g.pipe.sat = 1; g.pipe.draw(g.scene, cam, V.clone(), 130); return true;
+}

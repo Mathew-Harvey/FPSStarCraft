@@ -42,6 +42,8 @@ import { defineAbilities, abilitiesOf, abilityOf, useAbility, whyNot } from './c
 import { artGate, artSoon } from './artgate';
 import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
+import { board, bestOf } from './flow';
+import { playBest, stopBest, replaying } from './flowshow';
 import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, KEYS_VER, fpBinds, fpMap, fixedKeys, CLASSIC_CHARGE, type Layout, type AbKeys } from './keys';
 import { FOV } from './gunplay';
 import { pingHud, pingOf } from './netping';
@@ -277,6 +279,7 @@ const chatClose = () => { chat.hidden = true; chat.value = ''; chat.blur(); };
 chat.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = chat.value.trim(); if (t && game.net) game.net.cmd('ch', t); chatClose(); } else if (e.key === 'Escape') { e.preventDefault(); chatClose(); } });
 chat.addEventListener('keyup', e => e.stopPropagation()); chat.addEventListener('blur', () => { chat.hidden = true; });
 addEventListener('keydown', e => {
+  if (replaying(game) && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) { e.preventDefault(); stopBest(game); return; }   // the best moment replay is skipped (stage 13)
   // Each view has its own set of keys: first person reads its bindings as the actions they are for, the command view reads the key
   // itself and looks its bindings up (src/keys.ts), so the set in use switches when the view does.
   const code = game.cmd.on ? e.code : logical(e.code);
@@ -813,6 +816,16 @@ function showBring() {
   $('mBring').innerHTML = !l || !l.code ? '' : bringStrip(net?.rack as any ?? null, l.ranked ? 'Ranked: no racked guns come in.' : vs && !l.guns ? 'Versus with Brought guns off: none come in.' : net?.rack ? '' : 'The server keeps no rack for your name yet.');
   { const n = rackSave?.rack.items.length ?? 0, b = rackSave?.rack.bring.length ?? 0; const e = $('plRack'); if (e) e.textContent = n ? `${n} racked, bringing ${b}` : 'Your guns, and the two you bring'; }
 }
+/** The end of a match, stage 13: the result card gets the player's own numbers from the scoreboard and the Rack line (the two guns the
+ *  next match brings, and a way to the Rack), and the best moment replay plays first, with the result card hidden for at most its length. */
+function endFlow(g: Game) {
+  const fe = $('endFlow'), fr = $('endRack'), r = g.me || g.net ? board(g).rows.find(x => x.me) : null;
+  fe.hidden = !r; if (r) fe.innerHTML = [[r.s.k, 'kills'], [r.s.d, 'deaths'], [Math.round(r.s.dmg), 'damage dealt'], [Math.round(r.s.heal), 'healing'], [Math.round(r.s.ore), 'ore mined'], [r.s.bk, 'buildings broken']].map(([n, w]) => `<span><b>${n}</b>${w}</span>`).join('') + (bestOf(g) && !game2 ? '<button type="button" class="mini-btn" id="endBest">Watch your best moment</button>' : '');
+  const rk = rackSave?.rack ?? null; fr.hidden = !rk; if (rk) fr.innerHTML = bringStrip(rk, '', fac(g.myTeam)) + '<button type="button" class="mini-btn" id="endToRack">Change on the Rack</button>';
+  const eb = document.getElementById('endBest'); if (eb) eb.onclick = () => { if (!replaying(g)) { $('end').hidden = true; playBest(g, document.body, () => { if (game === g && g.phase === 'over') $('end').hidden = false; }); } };
+  const er = document.getElementById('endToRack'); if (er) er.onclick = () => { toMenu(); rackTab = true; optsOpen = false; showMode(); showRack(); };
+  if (game2 || !g.me) return; $('end').hidden = true; playBest(g, document.body, () => { if (game === g && g.phase === 'over') $('end').hidden = false; });
+}
 function frame(now: number) {
   // The first frame's time stamp can be earlier than the moment this script set `last` (a long boot), which made dt about -18 s:
   // the screen flash and shake then grew instead of fading (to about 46) and whitened the first frames of a match.
@@ -841,6 +854,7 @@ function frame(now: number) {
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl' && GL) { $('endTitle').textContent = game.won ? 'The Gloam take the valley' : 'The swarm withers'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is chewed to scrap. The Bloom runs to the horizon.' : 'The last Mother Cap is mulch. The crew are already burning the carpet.'; }
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl') { $('endTitle').textContent = game.won ? 'The Veyl take the valley' : 'The Chorus falls silent'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is down. The Ironhold dig somewhere else now.' : 'The last Choir Stone broke. The crew are already pricing the glass.'; }
   if (game.phase === 'over' && !ended && split && classic && splitVs && game2 && !game.story) { $('endTitle').textContent = game.won ? 'Ironhold holds the valley' : GL ? 'The Gloam take the valley' : 'The Veyl take the valley'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? (GL ? 'Player one squashed every Mother Cap. Player two, the Bloom is drying out.' : 'Player one broke every Choir Stone. Player two, the singing has stopped.') : 'Player two broke the Headframe. Player one, the Charter will be billing your next of kin.'; }
+  if (game.phase === 'over' && !ended) endFlow(game);   // stage 13: the player's numbers, the Rack line, then the best moment replay before the results (src/flowshow.ts)
   if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); void rackEnd(game); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
   // Auto picture quality (stage 10, src/options.ts AUTO): a step down a level when the 95th percentile frame time has stayed over 20 ms for 3 s,
   // a step up when it has stayed under 12 ms for 10 s; not in a match's first 5 s, at most one step per 5 s. Only while a match is being played.

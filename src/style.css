@@ -903,3 +903,45 @@ body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abi
 /* the kit row's names, at 15 px, are wider than their 40 px squares: every second one sits a line higher so neighbours do not overlap */
 .hud .abil.kit div.kc:nth-child(even) b{bottom:64px}
 .edge,.hud.slim .edge{font-size:15px}
+/* ---- stage 13: match flow in first person (src/flowshow.ts). Each part takes its side's look: Ironhold skewed plate in yellow, Veyl thin
+   glass in cyan, Gloam soft green. The scoreboard and the call-out wheel show only while their keys are held. */
+.hud .s0{--sc:var(--yel)} .hud .s1{--sc:var(--cyan)} .hud .s2{--sc:#b8f04a}
+.fboard{left:50%;top:50%;transform:translate(-50%,-50%);min-width:980px;max-width:94%;padding:14px 20px 14px;background:rgba(14,13,20,.92);border:4px solid var(--ink);border-top:8px solid var(--sc);box-shadow:6px 6px 0 var(--ink);z-index:6}
+.fboard.s0{transform:translate(-50%,-50%) skewX(-4deg)} .fboard.s1{border-radius:14px;border:2px solid var(--sc);box-shadow:0 0 26px rgba(126,240,255,.35)} .fboard.s2{border-radius:28px 10px 28px 10px;border:3px solid var(--sc)}
+.fboard h3{margin:0 0 8px;font-family:var(--display);font-weight:400;font-size:30px;letter-spacing:.04em;text-transform:uppercase;color:var(--sc)}
+.fboard table{width:100%;border-collapse:collapse;font-size:19px}
+.fboard th{font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:#bdb4a0;text-align:left;padding:2px 8px 4px;border-bottom:2px solid rgba(255,255,255,.18)}
+.fboard td{padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.08);white-space:nowrap}
+.fboard tr.me td{background:rgba(255,194,26,.14);font-weight:700} .fboard tr.bot td{color:#c9c0ad}
+.fboard tr.s0 td:first-child{border-left:5px solid var(--yel)} .fboard tr.s1 td:first-child{border-left:5px solid var(--cyan)} .fboard tr.s2 td:first-child{border-left:5px solid #b8f04a}
+.fboard td.nm i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:1px}
+.fboard .mtr{display:inline-block;width:60px;height:9px;margin-right:6px;background:rgba(255,255,255,.14);vertical-align:1px} .fboard .mtr u{display:block;height:100%}
+.fbfoot{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px;font-size:18px;color:#d9cfb8} .fbfoot b{color:var(--paper);font-family:var(--display);font-weight:400;font-size:22px;margin-left:4px}
+.fbfoot span.s0 b{color:var(--yel)} .fbfoot span.s1 b{color:var(--cyan)} .fbfoot span.s2 b{color:#b8f04a}
+.fbgoal{margin-top:6px;font-size:18px;color:var(--paper);border-left:5px solid var(--sc);padding-left:10px}
+.fping{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform;pointer-events:none}
+.fping i,.fping span{position:absolute;left:0;font-style:normal}
+.fping i{top:-34px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--pc);color:var(--ink);font-family:var(--display);font-size:18px;line-height:26px;text-align:center;border:3px solid var(--ink);box-shadow:0 0 0 2px var(--pc)}
+.fping.k-foe i{border-radius:4px;transform:rotate(45deg)} .fping.k-bld i{border-radius:3px} .fping.danger i{animation:fpd .5s infinite alternate}
+.fping span{top:-4px;transform:translateX(-50%);font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pc);text-shadow:0 2px 0 var(--ink),0 0 4px var(--ink)}
+@keyframes fpd{to{transform:scale(1.25)}}
+.fwheel{left:50%;top:50%;width:0;height:0;z-index:6}
+.fwheel .fw{position:absolute;left:0;top:0;padding:6px 14px 7px;background:rgba(14,13,20,.9);border:3px solid var(--ink);border-left:6px solid var(--sc);font-size:19px;font-weight:700;white-space:nowrap;color:var(--paper)}
+.fwheel .fw.on{background:var(--sc);color:var(--ink)} .fwheel.s1 .fw{border-radius:12px;border:2px solid var(--sc)} .fwheel.s2 .fw{border-radius:18px 6px}
+.fwheel .fwmid{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:#d9cfb8;text-shadow:0 2px 0 var(--ink);white-space:nowrap}
+.fswap{left:calc(21% + 430px);top:64%;width:300px;padding:7px 12px 8px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--sc);font-size:17px;color:var(--paper)}
+.fswap b{display:block;font-family:var(--display);font-weight:400;font-size:20px;text-transform:uppercase;color:var(--sc)} .fswap div{padding:2px 4px} .fswap div.on{background:var(--sc);color:var(--ink)}
+.fswap div .k{font-size:13px;padding:0 5px;margin-right:6px} .fswap small{opacity:.8} .fswap p{margin:5px 0 0;font-size:14px;color:#d9cfb8} .fswap p .k{font-size:12px;padding:0 4px}
+.hud.cmdv .fswap,.hud.cmdv .fwheel{display:none!important}
+.fcount{left:50%;top:9%;transform:translateX(-50%);font-family:var(--display);font-size:96px;line-height:1;color:var(--sc);text-shadow:4px 4px 0 var(--ink),-3px -3px 0 var(--ink);animation:fcn .5s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes fcn{from{transform:translateX(-50%) scale(1.8);opacity:0}}
+.feed div.pg{border-left-color:var(--ping,var(--yel))} .feed div.co{border-left-color:var(--teal)}
+.fbest{position:fixed;inset:0;pointer-events:none;z-index:30;--sc:var(--yel)} .fbest.s1{--sc:var(--cyan)} .fbest.s2{--sc:#b8f04a}
+.fbcard{position:absolute;left:4%;bottom:12%;padding:10px 22px 12px;background:var(--sc);color:var(--ink);border:5px solid var(--ink);box-shadow:8px 8px 0 var(--ink);transform:skewX(-7deg);animation:slam .3s cubic-bezier(.2,1.6,.4,1)}
+.fbest.s1 .fbcard{transform:none;border-radius:16px;background:rgba(14,13,20,.86);color:var(--sc);border:2px solid var(--sc);box-shadow:0 0 30px rgba(126,240,255,.4)} .fbest.s2 .fbcard{transform:none;border-radius:34px 10px;background:#22301a;color:var(--sc);border:3px solid var(--sc)}
+.fbcard small{display:block;font-size:14px;letter-spacing:.16em;text-transform:uppercase;font-weight:700} .fbcard b{display:block;font-family:var(--display);font-weight:400;font-size:46px;line-height:1;text-transform:uppercase} .fbcard span{font-size:20px;font-weight:700}
+.fbbar{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(0,0,0,.5)} .fbbar u{display:block;height:100%;background:var(--sc);width:0}
+.fbskip{position:absolute;right:3%;bottom:4%;pointer-events:auto}
+.fbest::before{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 10px rgba(14,13,20,.7)}
+.fend{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline;margin:8px 0 4px;font-size:17px} .fend b{font-family:var(--display);font-weight:400;font-size:28px;color:var(--yel);margin-right:4px}
+.fendrack{margin:6px 0 2px} .fendrack .mini-btn{margin-left:8px}

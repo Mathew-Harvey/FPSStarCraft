@@ -15,7 +15,7 @@ export const FP_BINDS: Bind[] = ([
   ['Tab', 'Swap wheel'], ['KeyF', 'Swap into target'],
   ['KeyQ', 'Last body'], ['KeyE', 'Use or train'], ['KeyR', 'Reload or rotate'], ['KeyC', 'Grenade or ability'], ['Digit1', 'Drill, or own gun'], ['Digit2', 'Build, or found gun 1'], ['Digit3', 'Found gun 2'], ['Digit4', 'Rack at the barracks'],
   ['KeyI', 'Inspect found gun'],
-  ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping'],
+  ['KeyG', 'Quartermaster or raid'], ['KeyZ', 'Yes to the squad'], ['KeyX', 'Hold'], ['KeyV', 'Follow me'], ['KeyH', 'Send a scout'], ['KeyB', 'Ping (tap twice: danger)'], ['Digit5', 'Call-out wheel (hold)'], ['CapsLock', 'Scoreboard (hold)'],
   ['KeyN', 'Command view'], ['KeyM', 'Map'], ['KeyU', 'Show the whole HUD (hold)'], ['F1', 'Idle worker (from above)'], ['F2', 'Whole army (from above)'], ['Enter', 'Chat'],
 ] as [string, string][]).map(([id, label]) => ({ id, label, def: id, grp: 'First person' }));
 
@@ -106,8 +106,8 @@ export function rebind(set: 'fp' | 'cmd', id: string, code: string) {
 }
 /** Which key set a save was made with: 2 put the jump on Space, the dash on Left Alt and crouch on Left Ctrl; 3 moved the rack from L to 4
  *  (L and the arrows are player two's in split screen); 4 added the found gun's inspect on I; 5 added the Fixed ability keys (`fx`,
- *  src/kit.ts) and the Classic charged move on the backquote key. */
-export const KEYS_VER = 5;
+ *  src/kit.ts) and the Classic charged move on the backquote key; 6 added the call-out wheel on 5 and the scoreboard on Caps Lock (stage 13). */
+export const KEYS_VER = 6;
 /** Reads saved bindings, keeping only ones for actions that still exist. A save from before key set 2 had the dash under the id 'Space': that
  *  binding moves to the dash's new id, and an action that had taken Space in a swap with the dash takes Left Alt instead (the dash's new
  *  key), so every key still does one thing and Space is the jump. */
@@ -136,6 +136,9 @@ export function loadKeys(fp: any, cmd: any, layout: any, ver?: any, fx?: any, ab
     for (const id of ['KeyE', 'KeyQ']) { const u = used(); if (id === 'KeyQ') u.add(keyOf('KeyE')); if (u.has(id)) o[id] = freeKey(u); }
     KB.fx = o;
   } else if (fx && typeof fx === 'object') { for (const b of FP_BINDS) if (typeof fx[b.id] === 'string' && fx[b.id] !== b.def) KB.fx[b.id] = fx[b.id]; }
+  // Key set 6 added the call-out wheel (5) and the scoreboard (Caps Lock). A save that had already moved something onto one of them keeps
+  // it there, and the new action takes the first free key instead, in each set, so no key does two things.
+  if (!(ver >= 6)) for (const map of [KB.fp, KB.fx]) for (const id of ['Digit5', 'CapsLock']) { const used = new Set(FP_BINDS.map(b => map[b.id] || b.id).concat(map === KB.fp ? [KB.fp[CLASSIC_CHARGE] || CLASSIC_CHARGE] : [])); if (Object.entries(map).some(([k, v]) => v === id && k !== id)) map[id] = freeKey(used); }
   if (ab === 'classic' || ab === 'fixed') KB.ab = ab;
   if (cmd && typeof cmd === 'object') for (const b of CMD_BINDS) if (typeof cmd[b.id] === 'string' && cmd[b.id] !== b.def) KB.cmd[b.id] = cmd[b.id];
   if (layout === 'grid' || layout === 'name') KB.layout = layout;

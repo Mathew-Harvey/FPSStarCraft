@@ -314,12 +314,19 @@ void main(){
 #endif
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
+#ifdef BODY
+  // sharp: a pale paint (bone, cream, light steel) takes less of the highlight step, or in full sun it burns out to a white patch
+  col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat)*(1.-.65*uBody.x*smoothstep(.5,.92,max(base.r,max(base.g,base.b)))));
+#else
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
+#endif
   // Inside each flat tone the form still turns a little, the way their painters grade a panel by hand, and hard things take a
   // streak of shine where the sun glances off them.
   { float soft=smoothstep(-.55,.95,t);
 #ifdef BODY
-    col*=mix(1.,mix(.66,.86,uBody.x)+mix(.46,.2,uBody.x)*soft,uGrit*(1.-uFlat));
+    // sharp: the fill lifts the shade side only. On the lit side the form keeps its full turn from dark to light, or a body in
+    // full sun goes flat and pale.
+    { float bf=uBody.x*(1.-lit); col*=mix(1.,mix(.66,.86,bf)+mix(.46,.2,bf)*soft,uGrit*(1.-uFlat)); }
 #else
     col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat));
 #endif

@@ -5,10 +5,11 @@ that reads as hand drawn. From seven metres out a screen dot covers three or fou
 the many near-black strokes average the whole body down to a dark smudge, and against a shadow the figure is gone.
 
 This pass works from the shipped files alone (art/kit/refit.py), part by part:
-  - the paint of each part is sorted into its few real colours (a base tone, its light and dark step, any painted marking such as a
-    chevron or a number), and each becomes one flat field with a smooth edge: the fine strokes inside it go;
-  - a base tone is taken back toward the skin's designed colour, which the first paint had dulled (yellow plate had come out khaki);
-  - only ink lines wide enough to survive at range are kept, and they are redrawn solid;
+  - each part's base tone is taken back to the skin's own colour, which the first paint had dulled (yellow plate had come out khaki),
+    and the old paint's light and dark is kept only as a gentle rise and fall of it: stains and dust flatten out;
+  - a painted marking of another colour (a chevron, a number, a gold crack) keeps its colour, lightened;
+  - a wide pool of baked shadow becomes a deep step of the part's colour, a wide ink line stays solid, and the thin strokes of
+    hatching stay at half strength, so the pen work is there up close and does not add up to mud from far off;
   - the gaps between the pieces of the picture are filled with the nearest piece's colour, so the smaller copies of the picture the
     graphics card makes for far-off figures do not pull black in from the gaps.
 
@@ -27,10 +28,12 @@ LUM = np.array([.299, .587, .114], F)
 HERE = os.path.dirname(__file__)
 FIRST = os.path.join(HERE, '..', 'out', 'first')
 INK = np.array([.07, .062, .095], F)
-# The dials of the repaint: the dark and light step of a part's base colour, how wide (in dots of a 1024 picture) the smoothing of a
-# field's edge is, how wide a dark patch must be to count as a pool of shadow and not a line, how dark a pool is (a share of the base
-# colour), and how strong a kept line is.
-STEP, FIELD, POOL, DEEP, LINE = (.84, 1.1), 2.2, 3.0, .5, .9
+# The dials of the repaint. GAIN: how light the new base colour is against the table below. TONE: how much of the old paint's own
+# light and dark is kept (0 flat, 1 all of it), within STEP (darkest, lightest). SMOOTH: how far that light and dark is smoothed,
+# in dots of a 1024 picture. MARK: how far a dot's colour must be from the base to count as a marking. POOL: how wide a dark patch
+# must be to count as a pool of shadow and not a line. DEEP: how dark a pool is (a share of the base colour). LINE and THIN: how
+# strong a wide ink line and a thin stroke of hatching are kept.
+GAIN, TONE, STEP, SMOOTH, MARK, POOL, DEEP, LINE, THIN = .9, .45, (.76, 1.12), 1.6, .3, 3.0, .5, .95, .5
 
 
 def hexc(h):
@@ -51,15 +54,15 @@ def flats():
 # The hues follow the game's own skins (src/skins.ts and the sides' look files), which is what the first paint was sampled from.
 PALETTE = {
     # Ironhold
-    'fab': '#5a6ea8', 'fabT': '#c08a56', 'fabG': '#8a9a5c', 'fabR': '#d2452f', 'lea': '#8c5a3a', 'leaB': '#8c5a3a', 'leaN': '#8c5a3a',
+    'fab': '#5a6ea8', 'fabT': '#c08a56', 'fabG': '#7c8658', 'fabR': '#d2452f', 'lea': '#8c5a3a', 'leaB': '#8c5a3a', 'leaN': '#8c5a3a',
     'nS': '#aab4c6', 'bS': '#aab4c6', 'pS': '#aab4c6', 'nD': '#5d6680', 'bD': '#5d6680', 'pD': '#5d6680', 'gunm': '#4a4f62', 'gunB': '#4a4f62',
     'rib': '#3a3c4c', 'sole': '#3a3440', 'rubber': '#3a3c4c', 'helm': '#f0ead6', 'helmD': '#5d6680', 'chest': '#ffc21a', 'pY': '#ffc21a', 'nY': '#ffc21a', 'bY': '#ffc21a', 'cY': '#ffc21a',
     'chestO': '#f58a1e', 'nO': '#f58a1e', 'pO': '#f58a1e', 'bO': '#f58a1e', 'helmO': '#f58a1e', 'chestR': '#f0ead6', 'pR': '#d2452f', 'tankT': '#3aa8a0',
     'haz': '#ffc21a', 'hazB': '#ffc21a', 'hazC': '#ffc21a', 'hard': '#ffc21a', 'tank': '#e2502f', 'skinF': '#f0b48a', 'skinD': '#b0734c', 'shield': '#aab4c6', 'drill': '#b4bccb',
     # Veyl
-    'vD': '#5a48cc', 'vDp': '#5a48cc', 'vI': '#8470f2', 'vIp': '#8470f2', 'vL': '#e8e2fa', 'vG': '#f6c850',
+    'vD': '#5646cc', 'vDp': '#5646cc', 'vI': '#7a66f0', 'vIp': '#7a66f0', 'vL': '#eae4fa', 'vG': '#f6c850',
     # Gloam
-    'gH': '#86ac3e', 'gHn': '#86ac3e', 'gHp': '#86ac3e', 'gD': '#567a2e', 'gDn': '#567a2e', 'gV': '#dfe6a4', 'gB': '#f0e6cc', 'gBn': '#f0e6cc', 'gBc': '#f0e6cc', 'gBp': '#f0e6cc',
+    'gH': '#789a38', 'gHn': '#789a38', 'gHp': '#789a38', 'gD': '#4c6c2a', 'gDn': '#4c6c2a', 'gV': '#d2da9a', 'gB': '#eadfc0', 'gBn': '#eadfc0', 'gBc': '#eadfc0', 'gBp': '#eadfc0',
     'gC': '#3a968c', 'gCn': '#3a968c', 'gCb': '#3a968c', 'gMaw': '#5a1c2c',
 }
 # skins that glow keep their paint as it is
@@ -93,21 +96,6 @@ def lift(c):
     return np.clip(v2 * (1 - sat * (1 - hue)), 0, 1)
 
 
-def mode_filter(lab, k, r, mask):
-    """Each dot takes the label most common round it (a soft-edged vote), which smooths the edge between two fields and removes specks."""
-    best, out = None, lab.copy()
-    for j in range(k):
-        v = ndimage.gaussian_filter(((lab == j) & mask).astype(F), r)
-        if best is None:
-            best = v
-            out[:] = 0
-        else:
-            m = v > best
-            out[m] = j
-            best = np.maximum(best, v)
-    return out
-
-
 def clean(kind, log=print, res_out=None, quality=88):
     path = os.path.join(refit.MESH, kind + '.webp')
     first = os.path.join(FIRST, kind + '.webp')
@@ -134,66 +122,53 @@ def clean(kind, log=print, res_out=None, quality=88):
         mat = p['mat']
         if mat in GLOW or (p.get('glow') or 0) > .3:
             continue
-        px, lp = old[m], L[m]
-        # what is ink: far darker than the part's own paint
-        ref = np.percentile(lp, 70)
-        dark = lp < max(.42 * ref, .05) if ref > .16 else lp < .5 * ref
-        if dark.all() or (~dark).sum() < 8:
-            base = px.mean(0)
-            cols, lab_p = base[None], np.zeros(n, int)
-        else:
-            k = 3 if n > 400 else 2
-            cols, lab_np = kmeans(px[~dark], k)
-            lab_p = np.zeros(n, int)
-            lab_p[~dark] = lab_np
-            # ink dots vote with their neighbours below (they are not a field of their own)
-        # the base tone is the lightest big field; the others are steps of it or markings
-        share = np.bincount(lab_p[~dark] if (~dark).any() else lab_p, minlength=len(cols)) / max(1, (~dark).sum())
-        Lc = cols @ LUM
-        big = share > .12
-        base_j = int(np.argmax(np.where(big, share, 0)))
-        want = pal.get(mat, flat.get(mat))
-        base = cols[base_j]
-        new = np.zeros_like(cols)
-        for j in range(len(cols)):
-            r = Lc[j] / max(Lc[base_j], 1e-3)
-            # same family of colour as the base (a light or dark step of it), or a marking of another colour
-            a, b = cols[j] / max(Lc[j], 1e-3), base / max(Lc[base_j], 1e-3)
-            hue_off = np.abs(a - b).max()
-            if want is not None and hue_off < .34:
-                step = 1.0 if abs(r - 1) < .13 else (STEP[0] if r < 1 else STEP[1])
-                new[j] = np.clip(want * step + (step > 1) * .03, 0, 1)
-            else:
-                new[j] = lift(cols[j])
-        deep = (want if want is not None else lift(base)) * DEEP + INK * (1 - DEEP) * .35
-        # fields with smooth edges, the fine strokes gone
-        lab_img = np.zeros((res, res), np.int32)
-        lab_img[m] = lab_p
         ys, xs = np.nonzero(m)
         y0, y1, x0, x1 = max(0, ys.min() - 6), min(res, ys.max() + 7), max(0, xs.min() - 6), min(res, xs.max() + 7)
-        sub_m = m[y0:y1, x0:x1]
-        sub_valid = sub_m.copy()
-        dk_img = np.zeros((res, res), bool)
-        dk_img[m] = dark
-        sub_valid &= ~dk_img[y0:y1, x0:x1]
-        lab2 = mode_filter(lab_img[y0:y1, x0:x1], len(cols), FIELD * S, sub_valid)
-        out[y0:y1, x0:x1][sub_m] = new[lab2[sub_m]]
-        # The dark dots are two things. A wide pool is baked shadow (a fold, an armpit, under a strap): it becomes a deep step of the
-        # part's own colour, so the part stays one colour from far off. A line that is wide enough to read at range stays ink. Thin
-        # strokes fall away (they were opened out) and take their neighbours' colour.
-        dsub = (dk_img[y0:y1, x0:x1] & sub_m).astype(F)
+        sub_m, px, lp = m[y0:y1, x0:x1], old[y0:y1, x0:x1], L[y0:y1, x0:x1]
+        # what is dark: far darker than the part's own paint
+        ref = np.percentile(lp[sub_m], 70)
+        thr = max(.42 * ref, .05) if ref > .16 else .5 * ref
+        dark = (lp < thr) & sub_m
+        lit = sub_m & ~dark
+        if lit.sum() < 8:
+            base, lit = px[sub_m].mean(0), sub_m
+        else:
+            # the base tone is the biggest of the part's few real colours
+            cols, lab = kmeans(px[lit], 3 if n > 400 else 2)
+            base = cols[int(np.argmax(np.bincount(lab, minlength=len(cols))))]
+        Lb = max(float(base @ LUM), 1e-3)
+        want = pal.get(mat, flat.get(mat))
+        target = want * GAIN if want is not None else lift(base)
+        # The paint's own light and dark is kept as a gentle rise and fall of the new colour (stains and dust flatten out, the big
+        # shapes of the brushwork stay), read from the lit dots only so a stroke of ink does not drag its surroundings down.
+        w = lit.astype(F)
+        ts = ndimage.gaussian_filter(lp / Lb * w, SMOOTH * S) / np.maximum(ndimage.gaussian_filter(w, SMOOTH * S), 1e-3)
+        ts = np.where(ndimage.gaussian_filter(w, SMOOTH * S) > .02, ts, 1.0)
+        g = np.clip(1 + TONE * (ts - 1), STEP[0], STEP[1])
+        new = target[None, None, :] * g[..., None]
+        # A marking is paint of another colour than the base (a chevron, a number, a gold crack, a glowing vein). It keeps its own
+        # colour, lightened, dot for dot, so thin drawn lines survive.
+        hue_off = np.abs(px / np.maximum(lp, 1e-3)[..., None] - base / Lb).max(-1)
+        mk = np.clip((hue_off - MARK) / .14, 0, 1) * lit * (lp > 1.3 * thr)
+        new = new * (1 - mk[..., None]) + lift(px) * mk[..., None]
+        # The dark dots are three things. A wide pool is baked shadow (a fold, an armpit, under a strap): it becomes a deep step of
+        # the part's own colour, so the part stays one colour from far off. A line wide enough to read at range stays solid ink. The
+        # thin strokes of hatching stay too, but lighter, so up close the pen work is there and from far off it does not add up to mud.
+        deep = target * DEEP + INK * (1 - DEEP) * .35
+        dsub = dark.astype(F)
         pool = ndimage.grey_opening(dsub, footprint=disc(POOL * S))
         pool = np.clip(ndimage.gaussian_filter(pool, .8 * S) * 1.4, 0, 1) * sub_m
-        line = ndimage.grey_opening(dsub, footprint=disc(1.25 * S)) * (pool < .5)
-        sub = out[y0:y1, x0:x1]
-        sub[sub_m] = (sub * (1 - pool[..., None]) + deep * pool[..., None])[sub_m]
-        ink_all[y0:y1, x0:x1] = np.maximum(ink_all[y0:y1, x0:x1], line * sub_m)
+        wide = ndimage.grey_opening(dsub, footprint=disc(1.25 * S)) * (pool < .5)
+        thin = dsub * (wide < .5) * (pool < .5)
+        new = new * (1 - pool[..., None]) + deep * pool[..., None]
+        out[y0:y1, x0:x1][sub_m] = new[sub_m]
+        ink_all[y0:y1, x0:x1] = np.maximum(ink_all[y0:y1, x0:x1], np.maximum(wide * LINE, thin * THIN) * sub_m)
     # ink goes on solid with a soft one-dot edge
-    ink = np.clip(ndimage.gaussian_filter(ink_all, .55 * S) * 1.5 - .12, 0, 1) * cover * LINE
+    ink = np.clip(ndimage.gaussian_filter(ink_all, .4 * S) * 1.25 - .05, 0, 1) * cover
     out = out * (1 - ink[..., None]) + INK * ink[..., None]
     # soften the stair-steps between fields a touch, inside the pieces only
     w = cover.astype(F)
-    sm = ndimage.gaussian_filter(out * w[..., None], (.5 * S, .5 * S, 0)) / np.maximum(ndimage.gaussian_filter(w, .5 * S), 1e-4)[..., None]
+    sm = ndimage.gaussian_filter(out * w[..., None], (.35 * S, .35 * S, 0)) / np.maximum(ndimage.gaussian_filter(w, .35 * S), 1e-4)[..., None]
     out = np.where(cover[..., None], sm, out)
     # the gaps take the colour of the nearest piece
     idx = ndimage.distance_transform_edt(~cover, return_distances=False, return_indices=True)
@@ -204,7 +179,7 @@ def clean(kind, log=print, res_out=None, quality=88):
     # no picture comes out heavier than the one it replaces (tools/artsize.mjs holds each figure to a size): flat fields with clean
     # edges stand a lower quality well
     budget = os.path.getsize(first) * 1.0
-    for q in (quality, 84, 80, 76, 72, 68, 64):
+    for q in (quality, 84, 80, 76, 72, 68, 64, 60, 56, 52):
         img.save(path, quality=q, method=6)
         if os.path.getsize(path) <= budget:
             break

@@ -76,6 +76,10 @@ import { KINDS, STYLE, MOVED } from './sides/table';
 import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
 import { driveFound } from './loot/fire';
 import { lootInput, rackHint } from './loot/input';
+import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, KIT_TAB } from './kitplay';
+import { kitView, slotLabel } from './kitshow';
+import { KIT, NEW } from './kit';
+import { fixedKeys, useId } from './keys';
 import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */
@@ -137,6 +141,9 @@ export class Game {
   vmSize = 1; vmBox: THREE.Group | null = null;
   // ---- end slim HUD
   ammo = 24; reloadT = 0; fireCd = 0; recoil = 0; ads = 0; brace = false; nadeCd = 0; bashCd = 0; bashT = 0; mineT = 0; bob = 0; prompt = ''; swayX = 0; swayY = 0; sens = 1;
+  /** How long Tab has been held (Fixed keys: a tap is the last body). */ tabHeld = 0;
+  /** Charged moves switched off for this match (a versus host's rule, Rules.charged). */ kitOff = false;
+  /** Set while a charged move's or a new ability's area hit lands (src/kitplay.ts hurtAround): it hits what the body's gun could not. */ kitHit = false;
   tab = false; tabSel = 0; tabList: { label: string; task: string; unit: Unit; hp: number; alert: boolean }[] = [];
   keys = new Set<string>(); pressed = new Set<string>(); mdx = 0; mdy = 0; lmb = false; rmb = false; /** The middle button is held: it slides the camera in the command view. */ mmb = false; wheel = 0;
   /** The command view and the map: the camera above the yard, what is picked, and the orders given from up there. */
@@ -341,7 +348,7 @@ export class Game {
   /** What a Veyl body's hit is worth: the shift on a bot side, and the songs the Chorus has learned. */
   vMul(team: number) { return this.foeK(team) * (this.eco ? this.gunMul(team) * this.vBoost.dmg : 1); }
   /** How much faster research makes this body walk. */
-  pace(u: Unit) { const k = (factionRule(u.team).pace?.(this, u) ?? 1); return u.status ? k * statusPace(u) : k; }
+  pace(u: Unit) { let k = (factionRule(u.team).pace?.(this, u) ?? 1); if ((u as any).kit) k *= kitPace(this, u); return u.status ? k * statusPace(u) : k; }
   /** The buildings still missing before this one can be staked out. */
   missing(k: BKind, team = 0) { return (BLD[k].needs || []).filter(n => !this.ownB(n, true, team).length); }
   ms: Record<string, number> = {};
@@ -475,7 +482,7 @@ export class Game {
       return;
     }
     if (t === this.me && this.safeT > 0) return;
-    if (!t.alive || amt <= 0) return; if (from && !canHit(from, t)) return; for (const f of HIT_FILTERS) { amt = f(this, t, amt, from); if (amt <= 0) return; } t.lastHit = this.time; if (from && from.team !== t.team) (t as any).lastBy = from.team;
+    if (!t.alive || amt <= 0) return; if (from && !canHit(from, t) && !this.kitHit) return; for (const f of HIT_FILTERS) { amt = f(this, t, amt, from); if (amt <= 0) return; } t.lastHit = this.time; if (from && from.team !== t.team) (t as any).lastBy = from.team;
     const u = isUnit(t) ? t : null, me = this.me;
     if (!u) amt *= 1 + this.overtime(); else if (from && !isUnit(from)) amt /= 1 + this.overtime();
     // A unit sheltering behind scenery: shots from the far side by anything but a player mostly chew up the scenery instead.
@@ -498,7 +505,8 @@ export class Game {
     // A hit from a body somebody is driving lands with weight: the target is shoved back and loses a beat.
     if (u && !unitRule(u.kind).steady && !u.pilot && from && isUnit(from) && from.team !== u.team && (from === me || from.pilot) && dealt >= 5) { const sx = u.pos.x - from.pos.x, sz = u.pos.z - from.pos.z, sd = Math.hypot(sx, sz) || 1, k = unitRule(from.kind).shove ?? Math.min(10, dealt * .16); u.kx += sx / sd * k; u.kz += sz / sd * k; u.cd = Math.max(u.cd, Math.min(.5, dealt * .012)); }
     { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } }
-    t.hp -= amt;
+    const kitTook = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); t.hp -= amt;
+    if ((me && (from === me || t === me)) || (from && isUnit(from) && from.pilot) || (u && u.pilot)) kitFeed(this, t, kitTook, from);   // the charged-move meter (src/kitplay.ts)
     if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z), r1(Math.min(amt, t.hp + amt) + dealtSh), from.id, crit ? 1 : 0, from.kind]);   // what the hit took, who and what did it (the death card, stage 8b)
     const head = V3(t.pos.x, u ? UNIT[u.kind].headY + .4 : (t as Building).h * .7, t.pos.z);
     if (from === me && me && !this.quiet) this.hud.damage(head, (crit ? 'CRIT ' : '') + Math.max(1, Math.round(lost)), crit ? 'crit' : shielded ? 'shield' : '');
@@ -680,7 +688,8 @@ export class Game {
   possess(u: Unit, force = false) {
     if (!u.alive || (u === this.me && !force)) return; if (!force && this.jumpCd > 0) { sfx.deny(); return; }
     if (this.net) { if (u.pilot && u.pilot !== this.net.id) { sfx.deny(); this.feed('Signal', `${this.names[u.pilot] || 'Someone'} is already in that body.`, 'al'); return; } this.net.cmd('bd', u.id); u.pilot = this.net.id; this.possT = this.time; if (this.me && this.me !== u) this.me.pilot = 0; }
-    const old = this.me; if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
+    const old = this.me; if (old && old.alive && old !== u && !force) kitSwap(this, pidOf(this, old));   // a quarter of the charged-move meter goes on a swap
+    if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
     this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this); resetSide(this);
     this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0; if (this.loot) lootPossess(this);
     if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle';
@@ -697,7 +706,7 @@ export class Game {
     if (hot) list.push({ label: UNIT[hot.kind].name + ' under attack', task: 'Jump in and save them', unit: hot, hp: hot.hp / hot.maxHp, alert: true });
     // One line for each kind, in the order the faction lists them (TRAINS order when it gives none): the nearest body of that kind and what it is doing.
     const kinds = F.tab || ([...new Set(Object.values(TRAINS).flat())] as Kind[]).filter(k => UNIT[k].team === fac(this.myTeam));
-    for (const k of kinds) { const all = this.mine(k), x = all.filter(u => u !== me && !u.pilot && u !== hot).sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0]; if (x) list.push({ label: `${UNIT[k].name} ×${all.length}`, task: unitRule(k).task?.(this, x) ?? F.task?.(this, x) ?? t, unit: x, hp: x.hp / x.maxHp, alert: false }); }
+    for (const k of kinds) { const all = this.mine(k), x = all.filter(u => u !== me && !u.pilot && u !== hot).sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0]; if (x) list.push({ label: `${UNIT[k].name} ×${all.length}${KIT[k] ? ' · ' + KIT[k].role : ''}`, task: unitRule(k).task?.(this, x) ?? F.task?.(this, x) ?? t, unit: x, hp: x.hp / x.maxHp, alert: false }); }
     if (this.lastBody && this.lastBody.alive && this.lastBody !== me && !list.some(e => e.unit === this.lastBody)) list.push({ label: 'Last body · ' + UNIT[this.lastBody.kind].name, task: 'Where you just were', unit: this.lastBody, hp: this.lastBody.hp / this.lastBody.maxHp, alert: false });
     this.tabList = list.slice(0, 5); if (this.tabSel >= this.tabList.length) this.tabSel = 0;
   }
@@ -711,7 +720,9 @@ export class Game {
     if (this.phase === 'card') { this.cardT -= dtReal; if (this.cardT <= 0) { this.phase = 'play'; this.hud.titleCard('', '', ''); } }
     if (this.phase === 'play') {
       this.cmd.update(dtReal, P);
-      const tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
+      let tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
+      // Fixed keys: a tap of Tab is the last body; the wheel opens once Tab has been held for KIT_TAB seconds (src/keys.ts)
+      if (fixedKeys() && !this.tab) { if (tabNow) { this.tabHeld += dtReal; if (this.tabHeld < KIT_TAB) tabNow = false; } else { if (this.tabHeld > 0 && this.tabHeld < KIT_TAB && this.lastBody?.alive && this.me?.alive && !this.cmd.on) this.possess(this.lastBody); this.tabHeld = 0; } } else if (!tabNow) this.tabHeld = 0;
       if (tabNow && !this.tab) { this.tabSel = 0; this.refreshTab(); sfx.open(); drillSound(false, false); }
       if (!tabNow && this.tab) { const e = this.tabList[this.tabSel]; if (e && e.unit.alive) this.possess(e.unit); }
       this.tab = tabNow;
@@ -786,7 +797,9 @@ export class Game {
     if (this.story?.noFire && !isWorker(me.kind)) { if (this.lmb && P.has('Mouse0')) this.feed(fac(this.myTeam) ? FACTION[this.myTeam].voice : 'Quartermaster', 'Weapons are locked for this job. Walk.', 'al'); this.lmb = false; P.delete('Mouse0'); P.delete('KeyC'); K.delete('KeyC'); }
     // a driven Veyl or Gloam fighter whose right mouse focuses or braces (src/sides/table.ts) aims like a gun; one whose right mouse lunges or pounces does not
     const arm = !isWorker(me.kind) && !(found && found.kind === 'gun') && KINDS[me.kind] ? STYLE[KINDS[me.kind].style] : null;
-    const aiming = (!!gun || (!!arm && (arm.rmb === 'focus' || arm.rmb === 'brace'))) && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
+    kitEarly(this, P, dt);   // Fixed keys: Left Alt for a body whose movement is not the dash, a flier's boost (src/kitplay.ts)
+    const kr = fixedKeys() ? KIT[me.kind] : null, peer = !!kr?.second.kit && NEW[kr.second.kit].verb === 'look';   // a body with nothing on right mouse looks further with it
+    const aiming = (!!gun || peer || (!!arm && (arm.rmb === 'focus' || arm.rmb === 'brace'))) && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
     adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
     const sens = .0023 * this.sens * (1 - this.ads * (unitRule(found ? viewKind(this) : me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
     { const p0 = this.pitch, y0 = this.yaw; this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens)); aimInput(this, this.pitch - p0, this.yaw - y0); }
@@ -809,9 +822,9 @@ export class Game {
     const eye = V3(me.pos.x, eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
     this.prompt = '';
     if (this.net && P.has('KeyB')) { const pp = V3(); if (!this.groundPoint(pp, 400)) pp.set(me.pos.x + dir.x * 40, 0, me.pos.z + dir.z * 40); this.net.cmd('pg', Math.round(pp.x), Math.round(pp.z)); }
-    if (P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }
+    if (!fixedKeys() && P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }   // Fixed keys: Q is the charged move, the last body a tap of Tab
     const look = this.ray(eye, dir, 70, -1, me);
-    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { this.prompt = `<b>F</b> Swap into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF')) { this.possess(look.unit); return; } }
+    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { const bw = fixedKeys() && useWins(this, me, eye, dir); this.prompt = bw ? '' : `<b>F</b> Swap into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF') && !bw) { this.possess(look.unit); return; } }   // Fixed keys: F is also the use key, and a pick-up or the rack in reach comes first
     this.dir.playerOrders(P, eye, dir, look ? look.dist : -1);
     // production buildings
     const side = me.team, voice = FACTION[side].voice, lb = look?.b && look.b.team === side && look.b.built && look.dist < 10 ? look.b : null;
@@ -821,13 +834,14 @@ export class Game {
     }
     { const rh = rackHint(this); if (rh) this.prompt = this.prompt ? this.prompt + '<br>' + rh : rh; }
     if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} · <b>${Math.ceil(q.hp / q.maxHp * 100)}%</b>`; }
+    kitKeys(this, P, this.keys, eye, dir, look);   // the charged move's key; Fixed keys: the C and E slots, the radial, the movement hand-over (src/kitplay.ts)
     if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look);
     else if (found && found.kind === 'gun') driveFound(this, dt, P, eye, dir, look, found);
     else if (arm) {
       // the Veyl or Gloam weapon (src/sides/drive.ts), then the kind's own drive for its other keys, with the mouse buttons kept from it
       const P2 = sideDrive(this, dt, P, eye, dir, look), l = this.lmb, r = this.rmb; this.lmb = false; if (arm.rmb !== 'charge') this.rmb = false;
       try { (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P2, eye, dir, look, gun || null); } finally { this.lmb = l; this.rmb = r; }
-      const mv = MOVED[me.kind]; if (mv && this.prompt) this.prompt = this.prompt.replace(mv.from === 'Mouse2' ? '<b>Right click</b>' : '<b>R</b>', `<b>${mv.label}</b>`);
+      const mv = MOVED[me.kind]; if (mv && this.prompt) this.prompt = this.prompt.replace(mv.from === 'Mouse2' ? '<b>Right click</b>' : '<b>R</b>', `<b>${slotLabel(me.kind, mv.to)}</b>`);
     }
     else { const before = this.fireCd; (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null); if (found) lootRate(this, before); }
   }
@@ -838,7 +852,7 @@ export class Game {
   shopAt(lb: Building, P: Set<string>): string {
     const side = lb.team, voice = FACTION[side].voice;
     // One key per thing on offer: units first, then the research this building sells that has not been bought.
-    const keys = 'ETYU', rows: string[] = [], notes: string[] = []; let i = 0;
+    const keys = (useId() === 'KeyF' ? 'F' : 'E') + 'TYU', rows: string[] = [], notes: string[] = []; let i = 0;
     for (const k of TRAINS[lb.kind] || []) {
       const nb = UNIT_NEEDS[k], gate = this.gated(side, k) || bldRule(lb.kind).trains?.(this, lb, k) || '', ok = (!nb || this.ownB(nb, true, side).length > 0) && !gate, key = keys[i++], two = !!unitRule(k).pair;
       if (ok) rows.push(`<b>${key}</b> ${UNIT[k].name}${two ? ' ×2' : ''} · ${UNIT[k].cost * (two ? 2 : 1)}`); else if (gate) { if (!notes.some(n => n.includes(gate))) notes.push(`<i>${UNIT[k].name} needs ${gate}</i>`); } else if (!notes.some(n => n.includes(BLD[nb!].name))) notes.push(`<i>${BLD[nb!].name} unlocks ${(TRAINS[lb.kind] || []).filter(x => UNIT_NEEDS[x] === nb).map(x => UNIT[x].name).join(' and ')}</i>`);
@@ -1121,7 +1135,7 @@ export class Game {
     this.poseUnits(dt);
   }
   /** The engine's shared systems for one frame (host): effects, energy and casts, fliers, ripening, riders. */
-  coreTick(dt: number) { if (this.net) { tickAbilities(this, dt); tickAir(this, dt); return; } tickStatus(this, dt); tickAbilities(this, dt); tickAir(this, dt); tickMorph(this, dt); tickCargo(this); }
+  coreTick(dt: number) { if (this.net) { tickAbilities(this, dt); tickAir(this, dt); kitTick(this, dt); return; } tickStatus(this, dt); tickAbilities(this, dt); kitTick(this, dt); tickAir(this, dt); tickMorph(this, dt); tickCargo(this); }
   /** Turns each unit's state into a pose: legs, arms, bob and muzzle flash. */
   poseUnits(dt: number) {
     const us = this.units, t = this.time; this.fx.pre(); this.stance.pre();
@@ -1257,7 +1271,7 @@ export class Game {
     const me = this.me, cam = this.cam, pipe = this.pipe, vm = this.vm; this.drawT = Math.max(0, this.drawT - dt);
     cam.aspect = pipe.w / pipe.h; this.lampDt = dt;
     { const fix = this.duskFix ?? this.story?.dusk, hour = this.hourFix ?? (fix !== undefined ? hourOf(fix) : matchHour(MAP.dusk, this.time)), wx: [string, number] = this.wxFix ? [this.wxFix, 1] : fix !== undefined || this.hourFix !== undefined ? ['clear', 0] : matchWeather(this.wxSalt, this.time, hour); pipe.setSky(hour, wx[0], wx[1]); }
-    tickSound(this, this.phase === 'play' || this.phase === 'cut'); tickFeel(this);   // the ear, steps, state cues and low health (src/feel.ts)
+    tickSound(this, this.phase === 'play' || this.phase === 'cut'); tickFeel(this); kitView(this, dt);   // the ear, steps, state cues and low health (src/feel.ts)
     const build = this.phase !== 'menu' && this.tool === 2 && !!me && isWorker(me.kind) && me.alive && !this.tab && this.staticT <= 0, blist = FACTION[me?.team || 0].builds;
     for (const k in this.ghost) { const on = build && blist[this.buildSel] === k; this.ghost[k].visible = on && this.placeOK; this.ghostBad[k].visible = on && !this.placeOK; if (on) { const g = this.placeOK ? this.ghost[k] : this.ghostBad[k]; g.position.copy(this.placePos); g.rotation.y = this.buildRot ? Math.PI / 2 : 0; } }
     holoOK.opacity = .2 + Math.sin(pipe.time * 3) * .05; warnMat.opacity = .6 + Math.sin(pipe.time * 30) * .3;

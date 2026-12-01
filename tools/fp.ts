@@ -11,6 +11,8 @@
 //   trial dials: set (UNIT/BLD fields), gnaw (Gloam bite on buildings), cg (CHOIR_GUN, the Choir Stone's bolt), gexp (BROOD_EXP, the Gloam's early Caps), VE, LEAD, HUNT, DRIVE;
 //   cover: true lays the cover kit (src/cover.ts) as a match a person plays in gets it; loot: true has the driven body walk to guns it
 //   dropped (when no foe is within 34 m), take them and draw a found gun its hands can hold that beats the family's stock gun.
+//   kit: true (stage 9a) presses C and E on their waits when the slot holds a new ability, and Q when the charged meter is full and a foe
+//   is within 20 m (Fixed keys), so a run with it and one without measure what the new kit adds. Each lead row then gives `q`, moves cast.
 //   Each lead row also gives `side`, the damage the whole side dealt, so dealt / side is the driven body's share.
 //   trace: n prints both sides every n x 15 s to stderr (ore, worker states, fighters by kind and order, buildings).
 //   node tools/run-ts.mjs tools/fp.ts sum rows.jsonl   win rate of the player's side by mode, and rush matches over by minute 6.
@@ -31,6 +33,8 @@ import { BROOD_EXP } from '../src/factions/gloam/brain';
 import { placeCover } from '../src/cover';
 import { lootOf, carryOf, myPid, pickUp, localDraw, itemOf, LOOT } from '../src/loot/play';
 import { canHold, dps as gunDps, STOCK } from '../src/loot/items';
+import { KIT } from '../src/kit';
+import { meterOf, pidOf } from '../src/kitplay';
 
 const NAMES = ['Ironhold', 'Veyl', 'Gloam'];
 if (process.argv[2] === 'sum') {
@@ -62,7 +66,7 @@ for (const seed0 of o.seeds || [1]) {
   const player = mode !== 'bot', drive = mode === 'lead' || mode === 'rush' || mode === 'harass' || mode === 'snipe';
   let tk = 0;
   g.human = g.human.map((_, t) => player && t === H); g.me = null;
-  let dealt = 0, side = 0, took = 0, deaths = 0, ledSum = 0, ledN = 0, last: any = null, stuck = 0, strafe = 0, px = 0, pz = 0;
+  let qs = 0, mx = 0, dealt = 0, side = 0, took = 0, deaths = 0, ledSum = 0, ledN = 0, last: any = null, stuck = 0, strafe = 0, px = 0, pz = 0;
   const was = Game.prototype.damage; (g as any).damage = function (t: any, amt: number, from: any, ...r: any[]) { const h0 = t.hp + (t.shield || 0); const res = (was as any).call(this, t, amt, from, ...r); const got = Math.max(0, h0 - (t.hp + (t.shield || 0))); if (from && from === g.me && t.team !== H) dealt += got; if (from && from.team === H && t.team !== H) side += got; return res; };
   const hq = () => g.buildings.find(b => b.alive && b.team === O && b.kind === FACTION[O].hq) || g.buildings.find(b => b.alive && b.team === O);
   const pick = () => { const lead = FACTION[H].lead; const free = g.units.filter(u => u.alive && u.team === H && isFighter(u) && !unitRule(u.kind).heavy);
@@ -109,6 +113,10 @@ for (const seed0 of o.seeds || [1]) {
     const G = T || goal; if (!G) return; const dx = G.pos.x - m.pos.x, dz = G.pos.z - m.pos.z, d = Math.hypot(dx, dz);
     g.yaw = Math.atan2(dx, dz);
     if (T) { g.pitch = Math.atan2(ty - (m.pos.y + ((m as any).alt || 0) + UNIT[m.kind].eye), d); g.lmb = true; g.pressed.add('Mouse0'); if (T && 'pilot' in T ? d > 22 : d > Math.max(BLD[T.kind]?.hx || 2, 2) + 14) g.keys.add('KeyW'); }
+    if (o.kit) mx = Math.max(mx, meterOf(g, pidOf(g, m)));
+    if (o.kit && T && tk % 15 === 0) { const r = KIT[m.kind];
+      if (r) for (const [k, sl] of [['KeyC', r.c], ['KeyE', r.e]] as const) if (sl.kit && !((m.abCd?.['k_' + sl.kit] ?? 0) > 0)) g.pressed.add(k);
+      if (meterOf(g, pidOf(g, m)) >= 1 && d < 20) { g.pressed.add('KeyQ'); qs++; } }
     else { g.pitch = 0; g.keys.add('KeyW'); if (d > 50) g.keys.add('ShiftLeft'); }
     if (g.keys.has('KeyW')) { if (Math.hypot(m.pos.x - px, m.pos.z - pz) < .02) stuck++; else stuck = 0; if (stuck > 20) { strafe = 25; stuck = 0; } if (strafe > 0) { strafe--; g.keys.add('KeyD'); } }
     px = m.pos.x; pz = m.pos.z; };
@@ -119,6 +127,6 @@ for (const seed0 of o.seeds || [1]) {
   const win = g.winners.length ? (g.winners.includes(H) ? 0 : 1) : g.phase === 'over' ? (g.won ? 0 : 1) : -1;
   if (o.debug) console.error("end", g.phase, g.won, g.hqs(H).length, g.hqs(O).length, g.units.filter(u => u.alive && u.team === H).length);
   console.log(JSON.stringify({ mode: o.tag || mode, me: o.me ?? 0, foe: o.foe ?? 1, map, seed: seed0, win, min: Math.round(g.time / 6) / 10, points: g.byPoints,
-    ...(drive ? { dealt: Math.round(dealt), side: Math.round(side), ...(o.loot ? { took } : {}), deaths, led: +(ledSum / Math.max(1, ledN)).toFixed(2) } : {}), secs: Math.round((Date.now() - t0) / 1000) }));
+    ...(drive ? { dealt: Math.round(dealt), side: Math.round(side), ...(o.loot ? { took } : {}), ...(o.kit ? { q: qs, mx: +mx.toFixed(2) } : {}), deaths, led: +(ledSum / Math.max(1, ledN)).toFixed(2) } : {}), secs: Math.round((Date.now() - t0) / 1000) }));
   g.dispose?.(); clearMatch();
 }

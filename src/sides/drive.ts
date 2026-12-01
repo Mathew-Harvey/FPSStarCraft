@@ -11,6 +11,7 @@ import { UNIT, type Unit, type Building, isUnit } from '../data';
 import type { Hit } from '../core/registry';
 import { isEnemy } from '../core/sides';
 import { canHit } from '../core/combat';
+import { slotLabel } from '../kitshow';
 import { KINDS, STYLE, RES, BEAM, BOLT, PULSE, CHAIN, LUNGE, POUNCE, SLAM, GLAND, THROW, MOVED, type Style } from './table';
 import { STOCK, sideStats, type TuneItem } from '../loot/items';
 import { heldItem } from '../loot/play';
@@ -365,6 +366,6 @@ export function sideLine(g: Game): { n: string; l: string } {
   const n = S.pool === 'heat' ? (s.lock > 0 ? '<small>Overheated</small>' : s.vent >= 0 ? '<small>Venting · R</small>' : `${Math.round(s.heat * 100)}<small>% heat</small>`)
     : S.pool === 'gland' ? (s.rest > 0 || s.dry ? '<small>Gland resting</small>' : `${Math.round(s.gland * 100)}<small>% gland</small>`) : s.leapOn ? '<small>Leaping</small>' : s.moveCd > 0 ? `<small>${rmb} ${s.moveCd.toFixed(1)}s</small>` : '<small>Ready</small>';
   const ab = moved ? abilitiesOf(me.kind).find(a => { const h = a.hotkey.startsWith('Mouse') || a.hotkey.startsWith('Key') ? a.hotkey : 'Key' + a.hotkey; return h === moved.from; }) : null;
-  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ' · <span class="k">R</span> Vent' : ''}${moved && ab ? ` · <span class="k">${moved.label}</span> ${ab.name}` : ''}`;
+  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ' · <span class="k">R</span> Vent' : ''}${moved && ab ? ` · <span class="k">${slotLabel(me.kind, moved.to)}</span> ${ab.name}` : ''}`;
   return { n, l };
 }

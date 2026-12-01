@@ -15,6 +15,7 @@ import { coverBetween } from './cover';
 import { KINDS } from './sides/table';
 import { LOW } from './hitfx';
 import { heldItem } from './loot/play';
+import { kitSeen } from './kitplay';
 
 /** The death card and its damage record: seconds of damage kept, the most hits kept, how long the card shows at most (s, it also goes
  *  when the next body is taken), and how long the line on the minimap from the body to its killer stays (s). */
@@ -70,6 +71,7 @@ export const meleeKind = (g: Game) => { const me = g.me, k = me ? KINDS[me.kind]
 /** Notes one hit for the death card: `out` true for damage the driven body dealt to `other`, false for damage it took from `other`
  *  (null when nothing is known of who). Fed from the same places the floating numbers come from, and online from the server's echo. */
 export function logHit(g: Game, out: boolean, other: Unit | Building | null, amt: number, weak = false, kind = '', what = '') {
+  kitSeen(g, out, amt);   // a client's own copy of the charged-move meter (src/kitplay.ts)
   if (off(g) || !(amt > 0)) return; const s = st(g), t = g.time;
   const name = other && isUnit(other) && other.pilot ? g.names?.[other.pilot] || '' : '';
   s.log.push({ t, out, amt, id: other ? other.id : 0, kind: other ? kindName(other) : kind || 'something', side: other ? sideOf(other) : -1, name, weak, what: what || attackOf(other, g.blastD > 0), x: other ? other.pos.x : 0, z: other ? other.pos.z : 0 });

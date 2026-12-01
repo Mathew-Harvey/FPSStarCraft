@@ -12,7 +12,8 @@ import { sfx } from '../audio';
 import { UNIT, isWorker, fac } from '../data';
 import { GRADES, STOCK, FAMILY_SIDE, describe, canHold, codeParts, gradeIndex, type Item, type GunItem, type Family, type StatLine } from './items';
 import { lootOf, itemOf, heldItem, myPid, LOOT, LOOT_SHOW, FAMILY_VM, KIND_FAMILY, familyWord, scrapPay, sideRack, type Drop, type LootState } from './play';
-import { PANEL, rackKeyText, refuseWords } from './input';
+import { PANEL, rackKeyText, refuseWords, takeKey } from './input';
+import { fk, keyText } from '../keys';
 // ---- Ironhold gun art (stage 6): every found gun drawn from its own code, in the hands, on the ground, on the card and the Rack
 import { figure } from '../meshes';
 import { gunIcon, gunRecipe, IRON_FAMS, type IronFam } from './gunkit';
@@ -235,7 +236,7 @@ function tickSlots(g: Game, L: LootState, S: Show) {
 }
 function tickRack(g: Game, L: LootState, S: Show) {
   if (!S.rack) { S.rack = el('lootrack'); S.rack?.addEventListener('pointerdown', ev => { const t = (ev.target as HTMLElement).closest('[data-i],[data-k]') as HTMLElement | null; if (!t) return; ev.preventDefault();
-    if (t.dataset.i !== undefined) { const L2 = g.loot; if (L2) { if (L2.rackSel === +t.dataset.i) g.pressed.add('KeyE'); else { L2.rackSel = +t.dataset.i; L2.scrapArm = ''; sfx.tick(); } } } else if (t.dataset.k) g.pressed.add(t.dataset.k); }); }
+    if (t.dataset.i !== undefined) { const L2 = g.loot; if (L2) { if (L2.rackSel === +t.dataset.i) g.pressed.add(takeKey()); else { L2.rackSel = +t.dataset.i; L2.scrapArm = ''; sfx.tick(); } } } else if (t.dataset.k) g.pressed.add(t.dataset.k); }); }
   const e = S.rack, me = g.me; if (!e) return;
   if (!L.rackOpen || !me) { if (!e.hidden) e.hidden = true; S.rackKey = ''; return; }
   const rack = L.rack, items = rack ? sideRack(g, rack.list()) : [], c = L.carry[myPid(g)] || { slots: [0, 0] }, cap = rack ? rack.cap : 24;
@@ -252,7 +253,7 @@ function tickRack(g: Game, L: LootState, S: Show) {
   const bringOk = g.lootRule === 'bring', back = L.rackSel < PANEL.held && !!(c as any).brought?.[L.rackSel];
   const act = L.rackSel < PANEL.held ? (sel ? (back ? 'Put it back' : 'Put it on the rack') : '') : sel && bringOk ? 'Take it down' : '';
   const detail = rackDetail(sel);
-  const keys = `${act ? `<span data-k="KeyE"><b>E</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel && bringOk ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap (+${scrapPay(sel)} ore)`}</span>` : ''}<span data-k="Digit4"><b>${esc(rackKeyText())}</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
+  const keys = `${act ? `<span data-k="${takeKey()}"><b>${keyText(fk(takeKey()))}</b> ${act}</span>` : ''}${L.rackSel >= PANEL.held && sel && bringOk ? `<span data-k="Backspace"><b>&#9003;</b> ${L.scrapArm ? 'Again to scrap' : `Scrap (+${scrapPay(sel)} ore)`}</span>` : ''}<span data-k="Digit4"><b>${esc(rackKeyText())}</b> Close</span><span class="hint2">Wheel or arrows pick</span>`;
   const rule = bringOk ? '' : `<div class="rw c">${esc(refuseWords(g.lootRule))}</div>`;
   const store = rack && !rack.persistent ? `<div class="rw c">Not saved: ${esc(rack.note || 'this rack only lasts while the page is open')}</div>` : '';
   e.innerHTML = `<div class="rh"><b class="d">The Rack</b><span class="c">${items.length} / ${cap} racked · ${['guns', 'Tunings', 'Grafts'][fac(me.team)]} kept between matches</span></div>`

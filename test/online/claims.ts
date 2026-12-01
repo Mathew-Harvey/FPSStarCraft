@@ -9,6 +9,8 @@ import { ARMS, SLACK, checkClaim, dropped } from '../../src/net-arms';
 import { Wire, serverCmd } from '../../src/netgame';
 import { SIGHT } from '../../src/fog';
 import { EYE_FAR } from '../../src/net-fog';
+import { kitState, meterOf } from '../../src/kitplay';
+import { CHARGED, KIT } from '../../src/kit';
 
 initHeadless();
 const fail: string[] = []; const check = (ok: boolean, what: string) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -106,5 +108,24 @@ const still = (u: Unit) => { u.order = { type: 'guard', x: u.pos.x, z: u.pos.z }
   // a death far away is not told to the side that could not see it
   g.evq!.push(['ku', far.id, 0]); wire.begin([H, O]); const s4 = wire.snap(H), s5 = wire.snap(O);
   check(!s4.e.some((e: any) => e[0] === 'ku' && e[1] === far.id) && s5.e.some((e: any) => e[0] === 'ku' && e[1] === far.id), 'a death is told to the side that saw the body, not the side that did not');
+}
+// ---------------------------------------------------------------- 3. the charged move (stage 9a): the server keeps the meter
+// The meter is filled on the server by the damage it has already let through, and the move goes only when the server's meter is full,
+// whatever a client says; its damage is dealt by the server's own run (an area hit), never claimed, so it needs no ARMS row.
+{
+  const g = match(), H = SIDE.home, O = SIDE.out; SIDE_OUT = [g.ownB(undefined, false, O)[0].pos.x, g.ownB(undefined, false, O)[0].pos.z];
+  const [x, z] = openGround(g, 20), me = g.spawn('linesman', H, x, z); still(me); me.pilot = 1; g.teams[1] = H; (g as any).truce = true;
+  const foe = g.spawn('tender', O, x, z + 9); still(foe); foe.hp = foe.maxHp = 1e5; me.yaw = 0;
+  const S = kitState(g); S.meter.set(1, 0);
+  serverCmd(g, 1, me, ['dm', foe.id, 12, 0]); serverCmd(g, 1, me, ['dm', foe.id, 12, 0]); step(g, .2);
+  const filled = meterOf(g, 1);
+  check(filled > 0 && filled < .2, `hits the server let through fill the player's meter on the server (${filled.toFixed(3)} after two)`);
+  S.meter.set(1, .5); const hp0 = foe.hp; serverCmd(g, 1, me, ['ab', me.id, 'q', me.pos.x, me.pos.z, 0]); step(g, 3);
+  check(!S.runs.length && foe.hp === hp0 && Math.abs(meterOf(g, 1) - .5) < .02, 'a charged move asked for at half a meter is refused on the server (the client cannot say its meter is full)');
+  S.meter.set(1, 1); serverCmd(g, 1, me, ['ab', me.id, 'q', me.pos.x, me.pos.z, 0]); const started = S.runs.length > 0; step(g, 3);
+  check(started && meterOf(g, 1) < .05 && foe.hp < hp0 && g.evq !== null, `at a full meter on the server it goes: ${CHARGED[KIT.linesman.side as 0][KIT.linesman.role].name} empties the meter and the server's own run hurts the body in front (${Math.round(hp0 - foe.hp)})`);
+  const bot = g.spawn('linesman', H, x + 3, z); still(bot); bot.pilot = 0; S.meter.set(0, 1); S.meter.set(1, 1); const n0 = S.runs.length;
+  serverCmd(g, 1, me, ['ab', bot.id, 'q', bot.pos.x, bot.pos.z, 0]);
+  check(S.runs.length === n0, 'a player cannot set off a charged move from a body nobody drives');
 }
 console.log(fail.length ? `\n${fail.length} FAILED` : '\nall online claim and fog checks passed'); process.exit(fail.length ? 1 : 0);

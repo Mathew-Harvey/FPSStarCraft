@@ -33,10 +33,11 @@ INK = np.array([.07, .062, .095], F)
 FIRST_REV, FIRST_AT = '4855637', {}
 # The dials of the repaint. GAIN: how light the new base colour is against the table below. TONE: how much of the old paint's own
 # light and dark is kept (0 flat, 1 all of it), within STEP (darkest, lightest). SMOOTH: how far that light and dark is smoothed,
-# in dots of a 1024 picture. MARK: how far a dot's colour must be from the base to count as a marking. POOL: how wide a dark patch
+# in dots of a 1024 picture. MARK: how far a dot's colour must be from the base to count as a marking, and LIGHT how many times
+# lighter than the base. POOL: how wide a dark patch
 # must be to count as a pool of shadow and not a line. DEEP: how dark a pool is (a share of the base colour). LINE and THIN: how
 # strong a wide ink line and a thin stroke of hatching are kept.
-GAIN, TONE, STEP, SMOOTH, MARK, POOL, DEEP, LINE, THIN = .9, .45, (.76, 1.12), 1.6, .3, 3.0, .5, .95, .5
+GAIN, TONE, STEP, SMOOTH, MARK, LIGHT, POOL, DEEP, LINE, THIN = .9, .45, (.76, 1.12), 1.6, .3, 1.6, 3.0, .5, .95, .5
 
 
 def hexc(h):
@@ -164,6 +165,8 @@ def clean(kind, log=print, res_out=None, quality=88):
         # colour, lightened, dot for dot, so thin drawn lines survive.
         hue_off = np.abs(px / np.maximum(lp, 1e-3)[..., None] - base / Lb).max(-1)
         mk = np.clip((hue_off - MARK) / .14, 0, 1) * lit * (lp > 1.3 * thr)
+        # so is paint far lighter than the base whatever its colour (the cream warts on a teal cap, a white stencil on dark plate)
+        mk = np.maximum(mk, np.clip((lp / Lb - LIGHT) / .35, 0, 1) * lit)
         new = new * (1 - mk[..., None]) + lift(px) * mk[..., None]
         # The dark dots are three things. A wide pool is baked shadow (a fold, an armpit, under a strap): it becomes a deep step of
         # the part's own colour, so the part stays one colour from far off. A line wide enough to read at range stays solid ink. The

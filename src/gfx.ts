@@ -317,7 +317,7 @@ void main(){
 #ifdef BODY
   // sharp: a pale paint (bone, cream, light steel) takes less of the highlight step, or in full sun it burns out to a white patch
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat)*(1.-.65*uBody.x*smoothstep(.5,.92,max(base.r,max(base.g,base.b)))));
-  // sharp: the repaint made every figure's paint about half again lighter so that it reads in shade. In full sun that much is too
+  // sharp: the repaint made the figures' paint about 40% lighter so that it reads in shade. In full sun that much is too
   // much (a pale body on pale sand), so the sunlit side gives a little back (uBody.w).
   col*=mix(1.,uBody.w,lit);
 #else

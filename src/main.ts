@@ -44,6 +44,9 @@ import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
 import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, KEYS_VER, fpBinds, fpMap, fixedKeys, CLASSIC_CHARGE, type Layout, type AbKeys } from './keys';
 import { FOV } from './gunplay';
+import { OPT, loadOpts, saveOpts, AutoQuality, cmPerTurn, colorSet, flashK, INPUT, PAD_GLYPH, stick, dz, padLook, slowNow, type Sec } from './options';
+import { buildOptions } from './optpage';
+import { startSubs, subsFrame, clearSubs } from './subs';
 import { PORTRAIT as VEYL_PORTRAIT } from './factions/veyl/look/figures';
 
 THREE.ColorManagement.enabled = false;
@@ -59,7 +62,12 @@ const hud = new Hud(), hud2 = new Hud(hudEl2);
 const view1 = new ViewPipe(pipe), view2 = new ViewPipe(pipe);
 /** Split screen: the match both halves are playing, and player two's copy of the game. */
 let split: LocalMatch | null = null, game2: Game | null = null, splitSide = true, splitVs = false;
-let quality = 1, slow = 0, fast = 0;
+/** The Options page's sections (src/optpage.ts), once built. */
+let optPage: { sync: () => void; open: (sec: Sec) => void } | null = null;
+/** Auto picture quality (stage 10): the level Auto is on now (1 Low, 2 Medium, 3 High) and its stepper (src/options.ts AutoQuality). */
+let autoLv = 2; const autoQ = new AutoQuality();
+/** The picture quality level in use: the one picked, or Auto's. */
+const lv = () => gfxI || autoLv;
 /** True when the browser would not lock the mouse, so the game runs with a free cursor instead. */
 let freeMouse = false;
 /** Touch controls: whether they are showing, and the player's choice (auto follows the device). */
@@ -69,7 +77,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   // Phones have tiny, dense screens and slow graphics chips: draw at no more than one pixel per CSS pixel there.
   // High draws every pixel of a sharp screen, up to 1440 lines. Auto stops at 1080 lines so it has room to hold its frame rate.
-  const top = gfxI === 3 && !touchOn, sc = Math.min(Math.min(window.devicePixelRatio || 1, touchOn ? 1 : top ? 2 : 1.5), (top ? 1440 : 1080) / h) * (gfxI === 1 ? .6 : gfxI === 2 ? .8 : gfxI === 3 ? 1 : quality);
+  const top = gfxI === 3 && !touchOn, sc = Math.min(Math.min(window.devicePixelRatio || 1, touchOn ? 1 : top ? 2 : 1.5), (top ? 1440 : 1080) / h) * (lv() === 1 ? .6 : lv() === 2 ? .8 : 1);
   if (split && game2) {
     const vw = splitSide ? w / 2 : w, vh = splitSide ? h : h / 2; pipe.resize(vw * sc, vh * sc, w * sc, h * sc);
     const W = pipe.w, H = pipe.h; view1.rect = splitSide ? [0, 0, W, H] : [0, pipe.ch - H, W, H]; view2.rect = splitSide ? [pipe.cw - W, 0, W, H] : [0, 0, W, H];
@@ -204,15 +212,15 @@ let net: Net | null = null;
 /** Rebindable actions: [what the game code listens for, label]. A player's choice is stored as action code to physical key. */
 /** The player's rack of guns (src/loot): see the loader near the game loop. */
 let rackSave: RackSave | null = null, rackWhy = '';
-let gfxI = 0, cbOn = false, optsOpen = false, rackTab = false, fpsOn = false, fpsN = 0, fpsT = 0, fpsWorst = 0;
+let gfxI = 0, cbOn = false, optsOpen = false, rackTab = false, fpsN = 0, fpsT = 0; const fpsQ = new AutoQuality();
 let vars: string[] = ['cover'];   // match variants switched on for skirmishes (src/career.ts); the cover kit is on until switched off
 let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, curX = .5, moved = false;
 /** Options: the field of view across a 16:9 screen, in degrees, and the mouse speed while aimed down the sights, as a multiple (src/gunplay.ts). */
 let fovH = FOV.def, adsSens = 1;
 /** slim HUD (stage 7): Options for the HUD's size (HUDSET in src/hud.ts) and the view model's size (0 small, 1 normal, 2 large; VMFOV in src/gunplay.ts). */
 let vmSize = 1, hudReady = false; const HINTS = ['always', 'first', 'never'] as const;
-try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (typeof o.mo === 'number' && o.mo >= 0 && o.mo <= 1) feelOpt.motion = o.mo; /* the motion setting (stage 8b dial; its slider comes later) */ if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; fpsOn = !!o.fps; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv, o.kx, o.ka); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; if (o.hs >= .7 && o.hs <= 1.3) HUDSET.scale = o.hs; if (o.sa >= 0 && o.sa <= .08) HUDSET.safe = o.sa; if (HINTS.includes(o.hm)) HUDSET.hints = o.hm; if (o.hn > 0) HUDSET.matches = o.hn | 0; if (o.vz >= 0 && o.vz <= 2) vmSize = o.vz | 0; if (o.ag >= 0 && o.ag < 3) ARC_OPT.mode = o.ag | 0; } catch (e) { /* storage is optional */ }
-const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ mo: feelOpt.motion, d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, fps: fpsOn, ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kx: KB.fx, ka: KB.ab, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref, hs: HUDSET.scale, sa: HUDSET.safe, hm: HUDSET.hints, hn: HUDSET.matches, vz: vmSize, ag: ARC_OPT.mode })); HUDSET.onCount = save; } catch (e) { /* storage is optional */ } };
+try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (typeof o.mo === 'number' && o.mo >= 0 && o.mo <= 1) feelOpt.motion = o.mo; /* the motion setting (stage 8b dial; its slider comes later) */ if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; loadOpts(o.op); if (o.fps && !(o.op && 'fps' in o.op)) OPT.fps = 1; if (cbOn && !(o.op && 'colors' in o.op)) OPT.colors = 1; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv, o.kx, o.ka); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; if (o.hs >= .7 && o.hs <= 1.3) HUDSET.scale = o.hs; if (o.sa >= 0 && o.sa <= .08) HUDSET.safe = o.sa; if (HINTS.includes(o.hm)) HUDSET.hints = o.hm; if (o.hn > 0) HUDSET.matches = o.hn | 0; if (o.vz >= 0 && o.vz <= 2) vmSize = o.vz | 0; if (o.ag >= 0 && o.ag < 3) ARC_OPT.mode = o.ag | 0; } catch (e) { /* storage is optional */ }
+const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ mo: feelOpt.motion, d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, op: saveOpts(), ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kx: KB.fx, ka: KB.ab, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref, hs: HUDSET.scale, sa: HUDSET.safe, hm: HUDSET.hints, hn: HUDSET.matches, vz: vmSize, ag: ARC_OPT.mode })); HUDSET.onCount = save; } catch (e) { /* storage is optional */ } };
 jobI = Math.min(camp, STORY_JOBS - 1);
 const jobOpen = (i: number) => i < STORY_JOBS ? i <= camp : camp >= (MISSIONS[i].opens || 0);
 const jobDone = (i: number) => i < STORY_JOBS ? i < camp : !!(sideDone & (1 << (i - STORY_JOBS)));
@@ -279,6 +287,7 @@ addEventListener('keydown', e => {
   // Left Ctrl is the crouch in first person: while it is held the browser's own Ctrl shortcuts are held back too (all but Ctrl+W, Ctrl+T and
   // Ctrl+N, which a page cannot stop; Options says so).
   const crouchCtrl = e.ctrlKey && !game.cmd.on && fk('ControlLeft') === 'ControlLeft';
+  keysUsed();
   if (live()) { if ((!e.ctrlKey && !e.metaKey && e.code !== 'Escape' && !/^F\d/.test(e.code)) || rts || crouchCtrl) e.preventDefault(); if (!e.repeat) game.pressed.add(code); game.keys.add(code); }
   if (e.code === 'Escape' && freeMouse) { if (game.phase === 'play' || game.phase === 'card') pause(); else if (game.phase === 'paused') resume(); }
 });
@@ -286,12 +295,15 @@ addEventListener('keyup', e => { const k = split && game2 && logical(e.code) ===
 addEventListener('blur', () => { game.keys.clear(); game.lmb = game.rmb = game.mmb = false; if (game2) { game2.keys.clear(); game2.lmb = game2.rmb = false; } look2.clear(); });
 canvas.addEventListener('mousedown', e => { if (!live()) return; e.preventDefault(); game.pressed.add('Mouse' + e.button); if (e.button >= 3 && !game.cmd.on) { const k = logical('Mouse' + e.button); game.keys.add(k); game.pressed.add(k); } if (e.button === 0) game.lmb = true; if (e.button === 2) game.rmb = true; if (e.button === 1) game.mmb = true; if (!locked() && !freeMouse) lock(); });
 addEventListener('mouseup', e => { if (e.button >= 3) { game.keys.delete(logical('Mouse' + e.button)); game.keys.delete('Mouse' + e.button); if (live()) e.preventDefault(); } if (e.button === 0) game.lmb = false; if (e.button === 2) game.rmb = false; if (e.button === 1) game.mmb = false; });
-addEventListener('mousemove', e => { curX = e.clientX / innerWidth; if (e.movementX || e.movementY) moved = true; if (live() && (locked() || freeMouse)) { game.mdx += e.movementX || 0; game.mdy += e.movementY || 0; } });
+addEventListener('mousemove', e => { curX = e.clientX / innerWidth; if (e.movementX || e.movementY) { moved = true; if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) keysUsed(); } if (live() && (locked() || freeMouse)) { game.mdx += e.movementX || 0; game.mdy += e.movementY || 0; } });
 addEventListener('wheel', e => { if (live()) { game.wheel = Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
 addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('auxclick', e => e.preventDefault());
 
-function lock() { if (touchOn) { phoneScreen(); return; } try { const p: any = (canvas as any).requestPointerLock(); if (p && p.catch) p.catch(() => { freeMouse = true; }); } catch (e) { freeMouse = true; } }
+// Raw mouse input (Options, Mouse): asks for unadjusted movement, where the browser has it; a browser that refuses it (or has no promise
+// from requestPointerLock, so cannot say) is asked again the plain way.
+function lock() { if (touchOn) { phoneScreen(); return; } const plain = () => { try { const p: any = (canvas as any).requestPointerLock(); if (p && p.catch) p.catch(() => { freeMouse = true; }); } catch (e) { freeMouse = true; } };
+  if (!OPT.raw) { plain(); return; } try { const p: any = (canvas as any).requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => plain()); else if (!p) { /* an older browser locked without the option */ } } catch (e) { plain(); } }
 /** On a phone, starting a match goes full screen and holds the screen sideways where the browser allows it. */
 function phoneScreen() {
   try { const el: any = $('game'); if (!document.fullscreenElement && el.requestFullscreen) { const p = el.requestFullscreen({ navigationUI: 'hide' }); if (p && p.then) p.then(() => { try { const o: any = screen.orientation; o?.lock?.('landscape')?.catch?.(() => { /* not every browser lets a page turn the screen */ }); } catch (e) { /* optional */ } }).catch(() => { /* optional */ }); } } catch (e) { /* optional */ }
@@ -312,7 +324,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pad
 document.addEventListener('pointerlockerror', () => { freeMouse = true; });
 document.addEventListener('pointerlockchange', () => { if (!locked() && live() && !freeMouse) pause(); });
 
-function fresh() { portraits(true); endSplit(); hush(); hud.reset(); reroll(); const w = want(); game.dispose(); game = new Game(pipe, hud, w.d, w.map, w.m, null, w.eco); game.sens = sens; ended = false; (window as any).__ore.game = game;
+function fresh() { clearSubs(); portraits(true); endSplit(); hush(); hud.reset(); reroll(); const w = want(); game.dispose(); game = new Game(pipe, hud, w.d, w.map, w.m, null, w.eco); game.sens = sens; ended = false; (window as any).__ore.game = game;
   artSoon(matchFacs(), () => { if (!$('menu').hidden && game.phase !== 'play' && !game.net && !split) fresh(); }); }   // the art for sides picked in the menu comes while the player looks
 function start() { if (!artGate(matchFacs(), () => { fresh(); start(); })) return; if (mode === 'skirm' && sideI) { startVeyl(); return; } if (mode !== 'skirm' && MISSIONS[jobI].out) { startStory(MISSIONS[jobI]); return; } if (sidesCode() !== wantCode() || builtTeam !== teamKey()) fresh(); initAudio(); setVolume(vol); setMusic(mus); { const w = want(); if (game.diff !== w.d || game.mapI !== w.map || game.mission !== w.m || game.time > 0) fresh(); } CAREER.ctx = mode === 'skirm' && !raidOn() ? ctxNow() : null; if (mode === 'skirm' && RULES.cover) placeCover(game); $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); game.phase = 'play'; game.introT = 1.8; lock(); }
 /** The pause screen shows the whole tech tree: what is standing, what can be built next and what each building sells. */
@@ -358,8 +370,12 @@ const padHeld: Set<string>[] = [new Set(), new Set()], padWas: boolean[][] = [[]
 function pads(): Gamepad[] { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(p => !!p && p.connected && p.buttons.length >= 10) as Gamepad[]; } catch (e) { padBlocked = true; return []; } }
 /** Turns one controller into the keys and mouse movement the game already understands. */
 function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
-  const ax = (i: number) => { const v = p.axes[i] || 0, a = Math.abs(v); return a < .18 ? 0 : Math.sign(v) * (a - .18) / .82; };
-  const was = padWas[slot], down = (i: number) => !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > .35), hit = (i: number) => down(i) && !was[i];
+  // Stage 10 (Options, Controller): each stick has its own round dead zone, the triggers theirs, and the right stick's look goes through the
+  // response curve, the look speeds and the aim slow-down (src/options.ts padLook, slowNow).
+  const [lx0, ly0] = stick(p.axes[0] || 0, p.axes[1] || 0, OPT.deadL), ax = (i: number) => i === 0 ? lx0 : i === 1 ? ly0 : dz(p.axes[i] || 0, OPT.deadR);
+  const trig = (i: number) => !!p.buttons[i] && Math.max(p.buttons[i].value, p.buttons[i].pressed && !p.buttons[i].value ? 1 : 0) > Math.max(.02, OPT.deadT);
+  const was = padWas[slot], down = (i: number) => i === 6 || i === 7 ? trig(i) : !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > .35), hit = (i: number) => down(i) && !was[i];
+  if (p.buttons.some(b => b.pressed || b.value > .5) || p.axes.some(a => Math.abs(a) > .5)) padUsed(g);
   const mine = padHeld[slot], hold = (code: string, on: boolean) => { if (on) { if (!mine.has(code)) { mine.add(code); g.keys.add(code); g.pressed.add(code); } } else if (mine.has(code)) { mine.delete(code); g.keys.delete(code); } };
   const tap = (i: number, code: string) => { if (hit(i)) g.pressed.add(code); };
   // Holding View (button 8) for under half a second is the squad's follow order, as before; holding it longer lifts the player into the
@@ -384,10 +400,10 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     const lx = ax(0), ly = ax(1), rx = ax(2), ry = ax(3);
     hold('KeyW', ly < -.3); hold('KeyS', ly > .3); hold('KeyA', lx < -.3); hold('KeyD', lx > .3);
     if (hit(10)) padRun[slot] = true; if (ly > -.5) padRun[slot] = false; hold('ShiftLeft', padRun[slot]);
-    g.mdx += rx * (.35 + .65 * Math.abs(rx)) * 1500 * dt; g.mdy += ry * (.35 + .65 * Math.abs(ry)) * 1000 * dt;
+    { const [mx, my] = padLook(p.axes[2] || 0, p.axes[3] || 0, dt, g.ads, slowNow(g, INPUT.pad)); g.mdx += mx; g.mdy += my; void rx; void ry; }   // the mouse's vertical multiplier and invert Y apply as well (game.ts)
     const f = padFire[slot], rt = down(7), lt = down(6);
     if (rt !== f[0]) { f[0] = rt; g.lmb = rt; if (rt) g.pressed.add('Mouse0'); } if (lt !== f[1]) { f[1] = lt; g.rmb = lt; if (lt) g.pressed.add('Mouse2'); }
-    if (hit(0)) { const now = g.time; g.pressed.add(now - padA[slot] < .3 ? 'AltLeft' : 'Space'); padA[slot] = now; } tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); tap(11, 'Mouse1'); if (g.net && hit(11)) g.pressed.add('KeyB');
+    if (hit(0)) { const now = g.time; g.pressed.add(now - padA[slot] < .3 ? 'AltLeft' : 'Space'); padA[slot] = now; } tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); hold('ControlLeft', down(11));   /* R3 held: crouch (the squad's send-there order stays on the middle mouse button) */
     hold('Tab', down(4));
     // the D-pad does whatever the screen is offering
     // Guns from kills (src/loot): Y takes a drop (it is E), the D-pad's left and right swap guns, and at a barracks D-pad down opens the rack;
@@ -400,9 +416,26 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
   } else if (game.phase === 'paused' && hit(9)) resume(true);
   for (let i = 0; i < p.buttons.length; i++) was[i] = down(i);
 }
+/** A controller was used: prompts switch to its button names, and the aim slow-down may apply. */
+function padUsed(g: Game) { INPUT.padT = g.time; if (!INPUT.pad) { INPUT.pad = true; relabel(); } }
+/** Keyboard or mouse was used: prompts go back to key names. */
+function keysUsed() { if (INPUT.pad) { INPUT.pad = false; relabel(); } }
+/** Rumble (Options, Controller): a short buzz of strength OPT.rumble on the first controller, where the browser gives one. */
+function rumble(ms: number, strong: number, weak: number) {
+  if (OPT.rumble <= 0 || !INPUT.pad) return; const p: any = pads()[0], a = p?.vibrationActuator; if (!a || !a.playEffect) return;
+  try { void a.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strong * OPT.rumble), weakMagnitude: Math.min(1, weak * OPT.rumble) })?.catch?.(() => { /* optional */ }); } catch (e) { /* optional */ }
+}
+/** What rumble watches from frame to frame: the driven body, its health, the gun's shots and the charged meter. */
+const RUMS = new WeakMap<Game, { id: number; hp: number; ammo: number; cd: number; meter: number }>();
+function rumbleWatch(g: Game) {
+  let RUM = RUMS.get(g); if (!RUM) RUMS.set(g, RUM = { id: 0, hp: 0, ammo: 0, cd: 0, meter: 0 });
+  const me = g.me; if (!me || g.phase !== 'play') { RUM.id = 0; return; } const m = meterOf(g, pidOf(g, me));
+  if (RUM.id === me.id) { if (me.hp < RUM.hp - .5) rumble(140, .7, .4); if ((g.lmb && (g.ammo < RUM.ammo || g.fireCd > RUM.cd + .01))) rumble(50, .15, .45); if (m < RUM.meter - .5) rumble(320, 1, .8); }
+  RUM.id = me.id; RUM.hp = me.hp; RUM.ammo = g.ammo; RUM.cd = g.fireCd; RUM.meter = m;
+}
 function padPoll(dt: number) {
   // Playing alone, the first controller drives player one (keyboard and mouse keep working too).
-  if (!game2) { const p = pads()[0]; if (p) padDrive(game, p, 0, dt); return; }
+  if (!game2) { const p = pads()[0]; if (p) { padDrive(game, p, 0, dt); rumbleWatch(game); } return; }
   const ps = pads();
   // One controller belongs to player two. With two, player one may use the first and keep the keyboard as well.
   const two = ps.length > 1 ? ps[1] : ps[0], one = ps.length > 1 ? ps[0] : null;
@@ -653,15 +686,17 @@ sensEl.addEventListener('input', () => { sens = +sensEl.value; game.sens = sens;
 volEl.addEventListener('input', () => { vol = +volEl.value; setVolume(vol); save(); });
 const musEl = $('mus') as HTMLInputElement; musEl.checked = mus; musEl.addEventListener('change', () => { mus = musEl.checked; setMusic(mus); save(); syncOpts(); });
 // ---- options tab
-const sens2 = $('sens2') as HTMLInputElement, vol2 = $('vol2') as HTMLInputElement, mus2 = $('mus2') as HTMLInputElement, cbEl = $('cb') as HTMLInputElement, gfxB = Array.from($('gfx').querySelectorAll('button')) as HTMLButtonElement[];
+const sens2 = $('sens2') as HTMLInputElement, vol2 = $('vol2') as HTMLInputElement, mus2 = $('mus2') as HTMLInputElement, gfxB = Array.from($('gfx').querySelectorAll('button')) as HTMLButtonElement[];
 // Edge smoothing is the first thing to go when Auto has had to drop the resolution.
-const aoFor = () => gfxI === 1 || (gfxI === 0 && quality < .75) ? 0 : 1;
-const glowFor = () => gfxI === 1 || (gfxI === 0 && quality < .6) ? 0 : 1;
-const aaFor = () => gfxI === 1 || (gfxI === 0 && quality < 1) ? 0 : 4;
-function applyOpts() { document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; pipe.shadowEvery = gfxI === 1 ? 3 : 1; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; pipe.w = 0; hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : Object.keys(fpMap()).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); resize(); }
+const aoFor = () => lv() === 1 ? 0 : 1;
+const glowFor = () => lv() === 1 ? 0 : 1;
+const aaFor = () => lv() === 1 ? 0 : 4;
+function applyOpts() { cbOn = OPT.colors > 0; document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; stageOpts(); pipe.shadowEvery = lv() === 1 ? 3 : 1; pipe.setShadowSize(lv() === 1 ? 1024 : 2048);   /* stage 10: Low draws a quarter of the shadow map (tools/perfbench.mjs) */ pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = lv() !== 1; pipe.w = 0; relabel(); resize(); }
+/** The names the HUD prints for keys: touch buttons, a controller's buttons when one was used last (src/options.ts PAD_GLYPH), else keys. */
+function relabel() { hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : INPUT.pad ? k => PAD_GLYPH[k] ?? k : Object.keys(fpMap()).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); }
 /** On a touch screen the HUD names the on-screen buttons instead of keys. */
 const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Swap', Tab: 'Swap', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
-function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; syncHud(); adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
+function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; syncHud(); adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); if (document.activeElement !== sensN) sensN.value = sens.toFixed(2); $('cm360').textContent = cmPerTurn(sens, OPT.dpi).toFixed(1) + ' cm / turn at ' + OPT.dpi + ' DPI'; optPage?.sync(); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
 /** Which set of keys Options is showing: first person, or the command view. */
 let keySet: 'fp' | 'cmd' = 'cmd';
 const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid'];
@@ -691,9 +726,28 @@ function syncHud() { if (!hudReady) return; hudSEl.value = String(Math.round(HUD
 hudSEl.addEventListener('input', () => { HUDSET.scale = +hudSEl.value / 100; save(); syncHud(); resize(); }); hudAEl.addEventListener('input', () => { HUDSET.safe = +hudAEl.value / 100; save(); syncHud(); resize(); });
 hintB.forEach((b, i) => b.addEventListener('click', () => { HUDSET.hints = HINTS[i]; save(); syncHud(); })); vmB.forEach((b, i) => b.addEventListener('click', () => { vmSize = i; save(); syncHud(); })); arcB.forEach((b, i) => b.addEventListener('click', () => { ARC_OPT.mode = i; save(); syncHud(); }));   /* Arc guides: On, Braced only, Off (src/arc.ts) */
 // ---- end slim HUD adsEl.addEventListener('input', () => { adsSens = +adsEl.value; save(); syncOpts(); });
-cbEl.addEventListener('change', () => { cbOn = cbEl.checked; save(); applyOpts(); });
-const fpsEl = $('fpsOn') as HTMLInputElement; fpsEl.checked = fpsOn; $('fps').hidden = !fpsOn; fpsEl.addEventListener('change', () => { fpsOn = fpsEl.checked; $('fps').hidden = !fpsOn; save(); });
-gfxB.forEach((b, i) => b.addEventListener('click', () => { gfxI = i; quality = 1; save(); syncOpts(); applyOpts(); }));
+// ---- stage 10: the Options page's sections and the settings in src/options.ts
+/** Hands the Options settings to the parts of the game that read them: colour set (CSS variables for the HUD), screen flash, kill freeze,
+ *  the frame counter, subtitle look. Show only. */
+function stageOpts() {
+  const C = colorSet(), st = document.body.style; for (const [k, v] of [['--grn', C.mine], ['--mag', C.foe], ['--red', C.low], ['--teal', C.shield], ['--ping', C.ping], ['--ally', C.ally], ['--dmg', C.dmg], ['--crit', C.crit], ['--chg', C.charged]]) st.setProperty(k, v);
+  for (let i = 0; i < 4; i++) document.body.classList.toggle('cs' + i, OPT.colors === i);
+  pipe.flashOpt = flashK(); feelOpt.motion = flashK() < .5 ? .3 : 1; $('fps').hidden = !OPT.fps;
+  for (const e of document.querySelectorAll<HTMLElement>('.subs')) { e.style.setProperty('--sbg', String(OPT.subBg)); e.style.setProperty('--ssz', String(OPT.subSize)); }
+}
+/** "Reset this section" for the settings kept here rather than in src/options.ts. */
+function resetOld(sec: Sec) {
+  if (sec === 'mouse') { sens = 1; adsSens = 1; game.sens = sens; pad.sens = sens; }
+  if (sec === 'video') { gfxI = 0; autoLv = 2; autoQ.reset(); fovH = FOV.def; HUDSET.scale = 1; HUDSET.safe = 0; HUDSET.hints = 'first'; vmSize = 1; ARC_OPT.mode = 0; }
+  if (sec === 'sound') { vol = .5; mus = true; setVolume(vol); setMusic(mus); }
+  if (sec === 'keys') { for (const m of [KB.fp, KB.fx, KB.cmd]) for (const k of Object.keys(m)) delete m[k]; KB.layout = 'name'; KB.ab = 'fixed'; touchPref = 'auto'; showKeys(); showTouch(); setTouch(touchWanted()); }
+  save(); syncOpts(); syncHud(); resize();
+}
+startSubs(); const subsEl = $('hud').querySelector('#subs') as HTMLElement;   // player one's box (player two's HUD is a copy with the same ids)
+optPage = buildOptions($('pOpts'), { changed: () => { save(); applyOpts(); syncOpts(); }, resetOld });
+const sensN = $('sensN') as HTMLInputElement;
+sensN.addEventListener('change', () => { const v = Math.max(.1, Math.min(5, +sensN.value || 1)); sens = Math.round(v * 100) / 100; game.sens = sens; pad.sens = sens; save(); syncOpts(); });
+gfxB.forEach((b, i) => b.addEventListener('click', () => { gfxI = i; autoLv = 2; autoQ.reset(); save(); syncOpts(); applyOpts(); }));
 $('keys').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b) return; const a = keySet + ':' + (b.dataset.a || ''); rebinding = rebinding === a ? '' : a; showKeys(); });
 $('keysReset').addEventListener('click', () => { const m = keySet === 'fp' ? fpMap() : KB.cmd; for (const k of Object.keys(m)) delete m[k]; if (keySet === 'cmd') KB.layout = 'name'; rebinding = ''; save(); showKeys(); applyOpts(); });
 // A first-person binding can also be given one of the mouse's side buttons.
@@ -773,7 +827,9 @@ function frame(now: number) {
     audioSeat(.65, 0); game.update(dt); audioSeat(.65, 1); game2.update(dt); audioSeat(1, 0);
   } else { if (split && game.phase !== 'paused') split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
   lootRack(game); if (game2) lootRack(game2); bringIn();
-  if (fpsOn) { fpsN++; fpsT += dt; fpsWorst = Math.max(fpsWorst, dt); if (fpsT >= .5) { const info = pipe.renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsT)} fps · worst ${Math.round(fpsWorst * 1000)} ms · ${pipe.w | 0}×${pipe.h | 0} · ${game.units.length} units`; fpsN = 0; fpsT = 0; fpsWorst = 0; void info; } }
+  subsFrame(dt, live() && !game.cmd.on ? subsEl : null); if (!live() || game.cmd.on) subsEl.hidden = true;
+  // The frame counter (Options, Video: Show frame rate): frames a second, and with frame time the median and 95th percentile over the last second.
+  if (OPT.fps) { fpsQ.frame(Math.min(1000, dt * 1000), now / 1000, 0, false, false); fpsN++; fpsT += dt; if (fpsT >= .5) { const f = Math.round(fpsN / fpsT); $('fps').textContent = OPT.fps === 2 ? `${f} fps · ${fpsQ.median().toFixed(1)} ms · 95% ${fpsQ.p95().toFixed(1)} ms${gfxI === 0 ? ' · Auto ' + ['', 'Low', 'Medium', 'High'][autoLv] : ''}` : `${f} fps`; fpsN = 0; fpsT = 0; } }
   const GL = SIDE.out === 2, classic = fac(SIDE.home) === 0 && fac(SIDE.out) !== 0, hqN = (t: number) => BLD[FACTION[t].hq].name;
   if (game.story) { /* a story job writes its own end screen */ }
   else if (game.phase === 'over' && !ended && !game.story && split && !classic && splitMode === 'veyl') { const mine = SIDE.out, foe = SIDE.home; $('endTitle').textContent = game.won ? `${FACTION[mine].name} take the valley` : `${FACTION[mine].name} lose the valley`; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? `Every ${hqN(foe)} at the yard is down.` : `The last ${hqN(mine)} at the outpost fell.`; }
@@ -783,17 +839,10 @@ function frame(now: number) {
   else if (game.phase === 'over' && !ended && !game.story && split && splitMode === 'veyl') { $('endTitle').textContent = game.won ? 'The Veyl take the valley' : 'The Chorus falls silent'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? 'Every Headframe is down. The Ironhold dig somewhere else now.' : 'The last Choir Stone broke. The crew are already pricing the glass.'; }
   if (game.phase === 'over' && !ended && split && classic && splitVs && game2 && !game.story) { $('endTitle').textContent = game.won ? 'Ironhold holds the valley' : GL ? 'The Gloam take the valley' : 'The Veyl take the valley'; $('endTitle').className = 'logo sm'; $('endLine').textContent = game.won ? (GL ? 'Player one squashed every Mother Cap. Player two, the Bloom is drying out.' : 'Player one broke every Choir Stone. Player two, the singing has stopped.') : 'Player two broke the Headframe. Player one, the Charter will be billing your next of kin.'; }
   if (game.phase === 'over' && !ended) { ended = true; if (!game.story && !game2 && (CAREER.ctx || !game.net)) hud.showYou(closeMatch(game, CAREER.ctx)); void rackEnd(game); const m = mode !== 'skirm' ? game.story : null; if (m && game.won) { const i = MISSIONS.indexOf(m); if (i < STORY_JOBS) { if (i >= camp) STORY.oreTotal += m.out ? game.stats.minedV : game.stats.mined; camp = Math.max(camp, i + 1); } else sideDone |= 1 << (i - STORY_JOBS); if (camp >= MP_AFTER) mpOpen = true; save(); } $('again').textContent = m ? (game.won ? (MISSIONS.indexOf(m) < STORY_JOBS - 1 ? 'Next job' : MISSIONS.indexOf(m) === STORY_JOBS - 1 ? 'Watch the ending' : 'Run it again') : 'Try that again') : split ? 'Another shift' : game.net ? 'Back to the lobby' : 'Another shift'; }
-  // Drop the render resolution if the machine can't keep up, and bring it back if it can.
-  // A machine that is far behind should not have to suffer fifty frames before the picture gets lighter, so very slow frames count for more.
-  if (dt > .034) { slow += dt > .15 ? 10 : dt > .07 ? 3 : 1; fast = 0; } else if (dt < .02) { fast++; slow = Math.max(0, slow - 1); }
-  if (gfxI === 0)
-  if (slow > 50 && quality > .5) { quality = Math.max(.5, quality * .85); slow = 0; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; resize(); }
-  // Resolution is the only thing the Auto setting gave up, but a phone that is still slow at half resolution is short of geometry, not pixels:
-  // the shadow pass draws the whole scene a third time. At the floor, Auto redraws shadows every third frame, the same as Low.
-  if (gfxI === 0) { const every = quality <= .5 ? 3 : 1; if (pipe.shadowEvery !== every && (every === 3 ? slow > 50 : fast > 900)) { pipe.shadowEvery = every; slow = fast = 0; } }
-  if (gfxI === 0)
-  if (fast > 900 && quality < 1) { quality = Math.min(1, quality / .85); fast = 0; pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = (gfxI as number) !== 1; resize(); }
+  // Auto picture quality (stage 10, src/options.ts AUTO): a step down a level when the 95th percentile frame time has stayed over 20 ms for 3 s,
+  // a step up when it has stayed under 12 ms for 10 s; not in a match's first 5 s, at most one step per 5 s. Only while a match is being played.
+  if (gfxI === 0 && live() && !still && !document.hidden) { const st = autoQ.frame(Math.min(1000, dt * 1000), now / 1000, game.time, autoLv > 1, autoLv < 3); if (st) { autoLv += st; applyOpts(); } }
   requestAnimationFrame(frame);
 }
-(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
+(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the stage 10 settings and their page */ opts: { OPT, open: (sec: Sec) => optPage?.open(sec), apply: () => { save(); applyOpts(); syncOpts(); }, INPUT, autoLv: () => autoLv }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
 requestAnimationFrame(frame);

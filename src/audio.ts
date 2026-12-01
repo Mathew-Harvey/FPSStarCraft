@@ -248,9 +248,11 @@ function walled(x: number, y: number, z: number) {
   if (wallMemo.size > 300) for (const [kk, mm] of wallMemo) if (now - mm.t > 1) wallMemo.delete(kk);
   wallMemo.set(k, { t: now, b }); return b;
 }
+/** Stage 10 subtitles: told of each placed world sound heard in first person, with its name and where it is (src/subs.ts). Browser only. */
+export const HEARD = { fn: null as null | ((name: string, p: Place) => void) };
 /** What the listener model makes of a source: `pan` -1..1, `gain` the level for distance, side and walls, `lp` the low pass corner,
  *  `db` the height shelf, and `d` the distance. */
-export interface Place { pan: number; gain: number; lp: number; db: number; d: number; wall: boolean }
+export interface Place { pan: number; gain: number; lp: number; db: number; d: number; wall: boolean; /** How far in front: 1 straight ahead, -1 straight behind. */ front?: number }
 export function where(x: number, y: number, z: number, cls: HearCls): Place {
   const dx = x - earX, dy = y - earY, dz = z - earZ, dh = Math.hypot(dx, dz), d = Math.hypot(dh, dy);
   // Left and right: the sine of the angle off the way the ear faces. A StereoPannerNode given a single channel pans it with equal power
@@ -264,7 +266,7 @@ export function where(x: number, y: number, z: number, cls: HearCls): Place {
   const h = Math.max(-1, Math.min(1, dy / HEAR.up)), db = h > 0 ? h * HEAR.upDb : -h * HEAR.downDb;
   // A wall: about 9 dB down and muffled.
   const wall = d > 2 && walled(x, y, z); if (wall) { gain *= HEAR.wall.gain; lp = Math.min(lp, HEAR.wall.lp); }
-  return { pan, gain, lp, db, d, wall };
+  return { pan, gain, lp, db, d, wall, front };
 }
 
 // ---- voices: each world sound plays through its own gain node, so the quietest can be let go when too many play at once
@@ -535,7 +537,7 @@ function play(k: string, f: (...a: any[]) => any, a: any[]) {
     spot = null;
     if (!earFP) { const pan = panOf(s.x, s.z); return inVoice(k, v < 0 ? .5 : v, null, () => withPan(v >= .999 ? 0 : pan, () => f(...a))); }   // the command view: as before
     if (v >= 0 && s.v0 <= 1e-4) return;   // the caller's own curve says nothing reaches here
-    const p = where(s.x, s.y, s.z, CLS[k] || 'world');
+    const p = where(s.x, s.y, s.z, CLS[k] || 'world'); HEARD.fn?.(k, p);   // subtitles (src/subs.ts)
     // The call's own level is a share of its caller's curve (v / v0); the listener's curve for its class takes that curve's place.
     if (v >= 0) p.gain *= Math.min(LIFT, levelAt(CLS[k] || 'world', p.d) / s.v0);
     const pri = p.gain * (v >= 0 ? v : .5); if (pri < .002) return;
@@ -553,7 +555,7 @@ export const sfx: typeof synth = new Proxy(synth, { get: (t, k: string) => {
  *  that distance; `f` is called with the level. In the command view only the old left-right place is used. */
 export function playAt(x: number, y: number, z: number, v0: number, f: (v: number) => void, cls: HearCls = 'world') {
   if (!ctx || !master || !level) return; if (!earFP) { const pan = panOf(x, z); inVoice('at', v0, null, () => withPan(pan, () => f(Math.min(1, v0)))); return; }
-  const p = where(x, y, z, cls); if (v0 > 1e-4) p.gain *= Math.min(LIFT, levelAt(cls, p.d) / v0); const pri = p.gain * Math.min(1, v0); if (pri < .002) return;
+  const p = where(x, y, z, cls); HEARD.fn?.('at:' + cls, p); if (v0 > 1e-4) p.gain *= Math.min(LIFT, levelAt(cls, p.d) / v0); const pri = p.gain * Math.min(1, v0); if (pri < .002) return;
   inVoice('at', pri, p, () => f(Math.min(1, v0)));
 }
 /** Plays `play` into an offline context and returns what it made: for checking sounds without ears (tools/sfx/render.mjs). */

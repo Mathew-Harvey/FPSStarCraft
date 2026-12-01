@@ -799,9 +799,11 @@ export class Pipeline {
   flashShown() {
     const dt = this.flashAt < 0 ? 0 : Math.max(0, Math.min(.1, this.time - this.flashAt)); this.flashAt = this.time;
     this.flashTired = Math.min(1, Math.max(0, this.flashTired - dt * .4) + this.flash * dt * 2.4);
-    return this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired);
+    return (this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired)) * this.flashOpt;
   }
 
+  /** Options: Screen flash, 0 to 1 (src/options.ts flashK). Scales the white flash drawn; the game's own flash value is unchanged. */
+  flashOpt = 1;
   renderer: THREE.WebGLRenderer;
   w = 1; h = 1; px = 1;
   private rtC: THREE.WebGLRenderTarget; private rtN: THREE.WebGLRenderTarget; private rtS: THREE.WebGLRenderTarget;
@@ -841,11 +843,7 @@ export class Pipeline {
     makeTextures(); makeMaterials();
     // What is hard and polished takes a sharp streak of shine; painted plate and leather a duller one; cloth, rock and skin stay matt.
     for (const k in M) { const u = (M[k] as THREE.ShaderMaterial).uniforms; if (!u || !u.uShine) continue; u.uShine.value = /^(gun|steel|tank|drill|lens|vis|bS|bD|pS|nS|nD|helm|hard|chest|shield|rib$)/.test(k) ? .62 : /^(lea|glove|sole|[pbcn][A-Z]$|haz|wall|door)/.test(k) ? .36 : /^(fab|straw|post|sign|wood|rock|mesa|ground|skin|stache|vest|conc|dust|soot|g[A-Z])/.test(k) ? .08 : u.uShine.value; }
-    const S = 2048;
-    this.rtS = new THREE.WebGLRenderTarget(S, S, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.rtS.depthTexture = new THREE.DepthTexture(S, S); this.rtS.depthTexture.type = THREE.UnsignedIntType;
-    this.rtS.depthTexture.minFilter = this.rtS.depthTexture.magFilter = THREE.NearestFilter;
-    SHARED.uShadow.value = this.rtS.depthTexture; SHARED.uShadowTex.value = 1 / S;
+    this.rtS = this.shadowTarget(2048);
     this.rtC = new THREE.WebGLRenderTarget(4, 4); this.rtN = new THREE.WebGLRenderTarget(4, 4);
     const nm = this.normalMat = new THREE.ShaderMaterial({ uniforms: { uFig: { value: 0 } }, side: THREE.DoubleSide,
       vertexShader: `#include <common>
@@ -872,6 +870,18 @@ vNrm=normalize(transformedNormal);
     setLight(12); this.light();
   }
 
+  /** How far the normal pass draws, in metres (0: as far as the camera). */
+  normFar = 0;
+  /** The shadow map's size in texels a side (stage 10: Low picture quality uses 1024, the others 2048). */
+  shadowSize = 2048;
+  private shadowTarget(S: number) {
+    const t = new THREE.WebGLRenderTarget(S, S, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    t.depthTexture = new THREE.DepthTexture(S, S); t.depthTexture.type = THREE.UnsignedIntType;
+    t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.NearestFilter;
+    SHARED.uShadow.value = t.depthTexture; SHARED.uShadowTex.value = 1 / S; this.shadowSize = S; return t;
+  }
+  /** Changes the shadow map's size; the next frame draws it afresh. */
+  setShadowSize(S: number) { if (S === this.shadowSize) return; this.rtS.depthTexture?.dispose(); this.rtS.dispose(); this.rtS = this.shadowTarget(S); this.frameN = 0; }
   /** `w` by `h` is the size of one view. `cw` by `ch` is the whole canvas, when that is bigger because the screen is split. */
   resize(w: number, h: number, cw = w, ch = h) {
     w = Math.max(2, Math.floor(w)); h = Math.max(2, Math.floor(h)); cw = Math.max(2, Math.floor(cw)); ch = Math.max(2, Math.floor(ch));
@@ -941,7 +951,11 @@ vNrm=normalize(transformedNormal);
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);
     r.setRenderTarget(this.rtC); r.setClearColor(0xffdc94, 1); r.clear(); r.render(scene, cam);
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
+    // The normal picture (for the ink lines inside a shape) can stop short of the colour picture's far end (normFar metres; 0 is no limit):
+    // past it, things are culled from this pass and the edges come from depth alone. Low picture quality uses this (stage 10).
+    const far0 = cam.far, nf = this.normFar > 0 && !(cam as any).isOrthographicCamera && this.normFar < far0; if (nf) { cam.far = this.normFar; cam.updateProjectionMatrix(); }
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
+    if (nf) { cam.far = far0; cam.updateProjectionMatrix(); }
 
     const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();

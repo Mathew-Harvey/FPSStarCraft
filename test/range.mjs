@@ -9,18 +9,22 @@ import { testPage } from './page.mjs';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const SHOTS = process.env.SHOTS || ''; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const fails = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fails.push(what); };
+const T0 = Date.now(), note = w => { if (process.env.VERBOSE) console.log(`.. ${((Date.now() - T0) / 1000).toFixed(0)}s ${w}`); };
 const NAMES = ['Ironhold', 'Veyl', 'Gloam'];
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
 const errs = [];
 try {
-  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(240000);
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(180000);
   p.on('pageerror', e => errs.push(e.message.slice(0, 300)));
   await p.goto(await testPage()); await p.waitForFunction('window.__ore && __ore.game');
   await p.evaluate(() => localStorage.setItem('ore-else', JSON.stringify({ q: 1, hn: 3 }))); await p.reload(); await p.waitForFunction('window.__ore && __ore.game');
-  await p.evaluate(() => { __ore.setFree(true); });
-  const snap = async name => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 85 }); };
+  // The page's own loop keeps running the match (and the range's panel, prompt and board key), but draws nothing between pictures: drawing
+  // with the software renderer here is what makes the match clock crawl.
+  await p.evaluate(() => { __ore.setFree(true); __ore.hold(true); });
+  const snap = async name => { if (!SHOTS) return; await p.evaluate(() => { __ore.hold(false); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))); });
+    await p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 85 }); await p.evaluate(() => __ore.hold(true)); };
   /** Waits until `fn` holds, for at most `secs` of match time (and a real-time cap far above it, for a hung page). */
-  const until = async (fn, arg, secs = 20) => { const t0 = await p.evaluate(() => __ore.game.time); try { await p.waitForFunction(([src, arg, t0, secs]) => { const g = __ore.game; return (0, eval)(src)(arg) || g.time - t0 > secs; }, [fn.toString(), arg, t0, secs], { timeout: 600000, polling: 100 }); } catch { /* the real-time cap */ } return p.evaluate(([src, arg]) => !!(0, eval)(src)(arg), [fn.toString(), arg]); };
+  const until = async (fn, arg, secs = 20) => { const t0 = await p.evaluate(() => __ore.game.time); try { await p.waitForFunction(([src, arg, t0, secs]) => { const g = __ore.game; return (0, eval)(src)(arg) || g.time - t0 > secs; }, [fn.toString(), arg, t0, secs], { timeout: 300000, polling: 100 }); } catch { /* the real-time cap */ } return p.evaluate(([src, arg]) => !!(0, eval)(src)(arg), [fn.toString(), arg]); };
   const settle = () => p.evaluate(() => { const g = __ore.game; g.hourFix = 15; g.wxFix = 'clear'; });
 
   // ---- 1. the menu: Home's first-time line and plate, the range screen
@@ -43,17 +47,21 @@ try {
     await p.evaluate(() => { const g = __ore.game, me = g.me, R = __ore.range.of(); me.pos.x = -2.6; me.pos.z = 1.5; g.yaw = -Math.PI / 2; g.pitch = 0; void R; });
     await until(() => !document.getElementById('rangePrompt').hidden, null, 5);
     await p.keyboard.down('KeyF'); await until(() => __ore.range.picking(), null, 5); await p.keyboard.up('KeyF');
-    const open = await p.evaluate(() => __ore.range.picking() && !document.getElementById('rangePick').hidden);
-    check(open, `${NAMES[side]}: F at the board opens the picker`);
+    note('board ' + side);
+    const open = await p.evaluate(() => { const g = __ore.game; return { ok: __ore.range.picking() && !document.getElementById('rangePick').hidden, why: { phase: g.phase, prompt: !document.getElementById('rangePrompt').hidden, at: [+g.me.pos.x.toFixed(1), +g.me.pos.z.toFixed(1)], keys: [...g.keys], focus: document.activeElement?.id || document.activeElement?.tagName, t: +g.time.toFixed(1) } }; });
+    check(open.ok, `${NAMES[side]}: F at the board opens the picker${open.ok ? '' : ' ' + JSON.stringify(open.why)}`);
     if (side === 0) await snap('range-picker');
+    note('pick ' + kind);
     await p.click(`#rangePick [data-s="${side}"]`); await p.click(`#rangePick [data-k="${kind}"]`);
     if (await p.evaluate(() => __ore.range.picking())) await p.click('#rangePick [data-a="close"]');
     await p.waitForFunction(k => __ore.range.of() && __ore.game.me && __ore.game.me.kind === k && __ore.game.phase === 'play', kind, { timeout: 600000 }); await settle();
     await until(() => __ore.game.time > .5, null, 5);
+    note('in ' + kind);
     // aim at the still dummy 10 m out and fire for a second of match time
-    await p.evaluate(() => { const g = __ore.game, me = g.me, d = __ore.range.of().dummies.find(x => x.move === 'still' && x.z === 10); me.pos.x = d.u.pos.x; me.pos.z = d.u.pos.z - 5; window.aimD = () => { const g = __ore.game, me = g.me, ex = d.u.pos.x - me.pos.x, ez = d.u.pos.z - me.pos.z; g.yaw = Math.atan2(ex, ez); g.pitch = Math.atan2(1.0 - 1.6, Math.hypot(ex, ez)) + (me.kind === 'quillback' ? .08 : 0); }; aimD(); window.aimT = setInterval(aimD, 30); });
+    await p.mouse.move(640, 360);   // the press lands on the game's canvas in the middle; the look this move makes is dropped below
+    await p.evaluate(() => { const g = __ore.game, me = g.me, d = __ore.range.of().dummies.find(x => x.move === 'still' && x.z === 10); me.pos.x = d.u.pos.x; me.pos.z = d.u.pos.z - 5; window.aimD = () => { const g = __ore.game, me = g.me, ex = d.u.pos.x - me.pos.x, ez = d.u.pos.z - me.pos.z; g.mdx = g.mdy = 0; g.yaw = Math.atan2(ex, ez); g.pitch = Math.atan2(1.0 - 1.6, Math.hypot(ex, ez)) + (me.kind === 'quillback' ? .08 : 0); }; aimD(); window.aimT = setInterval(aimD, 30); });
     const t0 = await p.evaluate(() => __ore.game.time);
-    for (let i = 0; i < 6; i++) { await p.mouse.down(); await until(t => __ore.game.time > t, t0 + .25 + i * .5, 3); await p.mouse.up(); await until(t => __ore.game.time > t, t0 + .5 + i * .5, 3); if (await p.evaluate(() => __ore.range.of().read.hits > 0)) break; }
+    for (let i = 0; i < 6; i++) { await p.mouse.down(); await until(t => __ore.game.time > t, t0 + .25 + i * .5, 3); await p.mouse.up(); await until(t => __ore.game.time > t, t0 + .5 + i * .5, 3); if (await p.evaluate(() => __ore.range.of().read.hits > 0)) break; note('no hit yet ' + JSON.stringify(await p.evaluate(() => ({ lmb: __ore.game.lmb, el: document.elementFromPoint(640, 360)?.id || document.elementFromPoint(640, 360)?.tagName, ammo: __ore.game.ammo, phase: __ore.game.phase })))); }
     await p.evaluate(() => clearInterval(window.aimT));
     const R = await p.evaluate(() => ({ read: __ore.range.of().read, panel: document.getElementById('rangeRead').textContent.replace(/\s+/g, ' ') }));
     check(R.read.hits > 0 && R.read.dps > 0 && /Damage per hit/.test(R.panel) && R.read.dist > 0, `${NAMES[side]}: the ${kind} hits a dummy and the read-out shows it (${R.read.hits} hits, ${R.read.dps.toFixed(1)} a second, ${R.read.dist.toFixed(1)} m under the crosshair)`);

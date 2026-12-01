@@ -9,6 +9,7 @@ import { sfx } from './audio';
 import { keyText, fk, fixedKeys, chargeId } from './keys';
 import { KIT, NEW, FAMILY, chargedOf, type Charged, type NewAbility, type Slot, type Verb } from './kit';
 import { abilitiesOf, type Target } from './core/ability';
+import { shownKey } from './sides/table';
 
 /** Dials: how long C is held before the radial opens (s); the icon size in the row (px); how far away the charged move's sound carries (m). */
 export const KITSHOW = { radialT: .25, icon: 40, iconQ: 54, hear: 160, column: 16,
@@ -153,6 +154,35 @@ function keyFor(kind: string, slot: 'c' | 'e' | 'move' | 'q', s: Slot | null): s
   if (slot === 'q') return keyText(fk(chargeId()));
   if (fixedKeys()) return keyText(fk(slot === 'c' ? 'KeyC' : slot === 'e' ? 'KeyE' : 'AltLeft'));
   const w = s?.was || ''; void kind; return w ? keyText(fk(w)) : '';
+}
+/** A key as the HUD writes it, with the two mouse buttons as Click and Right click. */
+const keyWords = (code: string) => code === 'Mouse0' ? 'Click' : code === 'Mouse2' || code === 'RMB' ? 'Right click' : keyText(fk(code));
+/** An ability's old hotkey ('C', 'KeyC', 'Mouse2', 'RMB') as a key code. */
+const codeOf = (hotkey: string) => hotkey === 'RMB' ? 'Mouse2' : hotkey.length === 1 ? 'Key' + hotkey : hotkey;
+/** The key the kit row shows for one of a body's abilities (`key`: its key in src/core/ability.ts; `hotkey`: the key it had before), in the
+ *  key set in use. Every prompt that names an ability's key reads it here, so the prompt and the row always name the same key: the slot's key
+ *  when a slot holds it (Click and Right click for the two mouse slots), "hold C" in Fixed for one on the hold-C radial, else its old key (where stage 5 moved it, src/sides/table.ts MOVED). */
+export function abilityKeyText(kind: string, key: string, hotkey: string): string {
+  const r = KIT[kind];
+  if (r) { if (r.main.ab === key) return 'Click'; if (r.second.ab === key) return 'Right click';
+    for (const slot of ['c', 'e', 'move'] as const) if (r[slot].ab === key) return keyFor(kind, slot, r[slot]) || keyWords(codeOf(hotkey));
+    if (fixedKeys()) return 'hold ' + keyText(fk('KeyC')); }
+  return keyWords(shownKey(kind, codeOf(hotkey)));
+}
+/** The words under the ammo count for the driven body's own weapon, built from its kit row (src/kit.ts) for every body: the main slot's name
+ *  (the body's weapon), then the right mouse slot with its name, and `rmbNow` (a few words on its state, such as a wait) after it. */
+export function kitLine(kind: string, rmbNow = '', extra = ''): string {
+  const r = KIT[kind]; if (!r) return '';
+  return `${r.main.name}${extra} · <span class="k">RMB</span> ${r.second.name}${rmbNow ? ' ' + rmbNow : ''}`;
+}
+/** The weapon line of an Ironhold body holding its own gun: the kit's words, with what the Breacher's shield, the Gantry's salvo and the
+ *  Rivet Pistol's mending add. */
+export function ironLine(g: Game): string {
+  const k = g.me?.kind || '';
+  if (k === 'breacher') return kitLine(k, g.brace ? 'raised: click to bash' : '') + (g.payback > .3 ? ' · <b style="color:var(--yel)">Payback ' + Math.round(g.payback * 80) + '%</b>' : '');
+  if (k === 'gantry') return kitLine(k, g.salvoCd > 0 ? Math.ceil(g.salvoCd) + 's' : 'ready');
+  if (k === 'patch') return kitLine(k, '', ' · shoot friends to mend them');
+  return kitLine(k);
 }
 /** The cells of the row for the driven body: ability one, ability two, the movement, the charged move. `cd` gives a key's wait now and its
  *  full wait; `why` says why a cast would be refused now ('' when it would go); `meter` is the charged move's fill. */

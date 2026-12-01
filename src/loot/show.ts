@@ -262,11 +262,10 @@ function tickRack(g: Game, L: LootState, S: Show) {
   e.hidden = false;
 }
 
-/** The words under the ammo count while a found gun is drawn: its name in its grade's colour, and the body's own C key. '' for the body's own gun. */
+/** The words under the ammo count while a found gun is drawn: its name in its grade's colour (the kit row shows the body's own keys). '' for the body's own gun. */
 export function foundLabel(g: Game): string {
   const it = g.loot ? heldItem(g) : null, me = g.me; if (!it || it.kind !== 'gun' || !me) return '';
-  const cd = g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready', c = me.kind === 'linesman' ? ` · <span class="k">C</span> Grenade ${cd}` : me.kind === 'patch' ? ` · <span class="k">C</span> Patch-up ${cd}` : '';
-  return `<b style="color:${colorOf(it.code)}">${esc(it.name)}</b>${it.burst > 1 ? ' · burst' : ''}${c}`;
+  return `<b style="color:${colorOf(it.code)}">${esc(it.name)}</b>${it.burst > 1 ? ' · burst' : ''}`;
 }
 // ---------------------------------------------------------------- a found gun in another body's hands
 /** Each Ironhold figure's own gun parts (assets/mesh/<kind>.bin): hidden while its body carries a found gun, which takes their place. */

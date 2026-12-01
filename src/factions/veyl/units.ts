@@ -20,6 +20,7 @@ import { canPay, pay } from '../../core/econ';
 import { V_TUNE as T } from './numbers';
 import { DRIVE_WEAK } from '../../weak';
 import { fieldsOn, setUnfolded, unfolded, quicken } from './fields';
+import { abilityKeyText } from '../../kitshow';
 
 // ---------------------------------------------------------------- shared helpers
 /** How hard a Veyl body hits: the shift and ground levels (g.vMul), and the air levels for a flier. */
@@ -390,7 +391,7 @@ export function driveNew(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3
   const aim = (): Target => { const d = look ? look.dist : 40, p = V3().copy(eye).addScaledVector(dir, Math.min(d, 60)); if (!look && dir.y < -.01) { const t = -eye.y / dir.y; p.copy(eye).addScaledVector(dir, Math.min(t, 60)); } const tgt = look?.unit || look?.b; return { x: p.x, z: p.z, id: tgt ? tgt.id : 0 }; };
   const tips: string[] = [];
   for (const a of abs) {
-    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim()); tips.push(`<b>${a.hotkey.replace('Mouse0', 'Click').replace('Mouse2', 'Right click')}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}${ready ? '' : ' <i>(not now)</i>'}`);
+    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim()); tips.push(`<b>${abilityKeyText(k, a.key, a.hotkey)}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}${ready ? '' : ' <i>(not now)</i>'}`);
     if (a.hotkey === 'Mouse0' && gun) continue;
     const pressed = a.hotkey === 'Mouse0' ? g.lmb && g.fireCd <= 0 : P.has(KEY(a.hotkey)); if (!pressed) continue;
     const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(), why = whyNot(g, me, a.key, t);

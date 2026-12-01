@@ -49,7 +49,7 @@ function setup() {
     if (u && u.alive) { u.pos.x = B.at[0]; u.pos.z = B.at[1]; u.nx = B.at[0]; u.nz = B.at[1]; u.cd = 9; u.moving = false; u.target = g.me; u.order = { type: 'guard', x: B.at[0], z: B.at[1] }; u.yaw = Math.atan2(B.cam[0] - B.at[0], B.cam[1] - B.at[1]); u.hp = u.maxHp; }
     const ex = B.at[0] - B.cam[0], ez = B.at[1] - B.cam[1]; g.yaw = Math.atan2(ex, ez); g.pitch = Math.atan2(B.midY - B.eyeY, Math.hypot(ex, ez));
     g.lmb = g.rmb = false; g.mdx = g.mdy = 0; for (const k in g.vm) g.vm[k].scale.setScalar(.0001);
-    return up0(Math.min(dt, 1 / 30)); };
+    return up0(Math.min(dt, B.dtMax || 1 / 30)); };
   const dm0 = g.damage.bind(g); g.damage = (t, a, f, c) => { if (t === g.me || t === B.body) return; return dm0(t, a, f, c); };
   // Spots: a body's spot is good when the 64 m line back to the camera and 8 m past the body are clear of props (scrub only right on the line),
   // the line stays off high ground (for the flat grounds), and no building stands within 35 m.
@@ -117,6 +117,10 @@ function shoot(d, hour, wx, keep, masks) {
   // so a body on the second ground was measured from further than `d`)
   B.frozen = false; g.noRender = true; { let last = null; for (let i = 0; i < 400; i++) { g.update(1 / 30); B.eyeY = g.cam.position.y; B.midY = u.pos.y + (u.alt || 0) + (__ore.reg.UNIT[u.kind].bodyY || 1);
     const c = g.cam.position, m = last ? Math.hypot(c.x - last[0], c.y - last[1], c.z - last[2]) : 1; last = [c.x, c.y, c.z]; if (i >= 12 && m < 1e-3) break; } }
+  // the first frame of a session: one drawn step long enough (0.1 s) for the camera's field of view to reach what it eases toward (it
+  // starts from the menu's), since it moves only on drawn steps and the bench draws one a frame (it was still narrower, so bodies
+  // larger, for the first several frames of a run)
+  if (!B.fovOk) { g.noRender = false; B.dtMax = .1; g.update(.1); B.dtMax = 0; B.fovOk = true; }
   tm.push(performance.now()); P.time = B.t0; g.noRender = false; P.must = true; g.update(1 / 60); B.frozen = true;
   const w = P.renderer.domElement.width, h = P.renderer.domElement.height;
   const BUF = B.buf && B.buf.n === w * h ? B.buf : (B.buf = { n: w * h, px: new Uint8Array(w * h * 4), mask: new Uint8Array(w * h * 4), L: new Float32Array(w * h), A: new Float32Array(w * h), B: new Float32Array(w * h), cls: new Uint8Array(w * h) });

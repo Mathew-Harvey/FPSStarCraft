@@ -5,8 +5,9 @@
 // uses to find a shape. Fails when a body's median edge |dL*| is under 20, or more than 15% of its outline is under 12, or the three
 // sides' medians are more than 5 apart.
 // KEEP=<dir> keeps the bench's table and pictures there.
-// Not in tools/test-all.mjs for now: on the 2026-11-30 build one check fails (the Lancer on rock ground in the day, 23% of its outline
-// under 12 against 15% allowed); it goes back in the list once that passes.
+// Not in tools/test-all.mjs for now: on the 2026-12-01 build two checks fail once the bench draws bodies at the
+// field of view a player has (the Lancer on rock ground in the day, 25.5% of its outline under 12 against 15% allowed; the sides' medians
+// 6.1 apart against 5); it goes back in the list once those pass.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

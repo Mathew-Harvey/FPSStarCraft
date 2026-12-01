@@ -14,9 +14,13 @@ import type { Unit } from '../data';
 import { offDice, PRE_DRAW } from '../gfx';
 import { SW } from './switch';
 
-const DIM_AFTER = .8, VALUE = .8, GREY = .6;   // the design said .45; from above that left a fallen Linesman a black hole (median 57 on ground 141), see stage notes
+const DIM_AFTER = .8, GREY = .6;   // the design said .45; from above that left a fallen Linesman a black hole (median 57 on ground 141), see stage notes
+// Round 3 (stage N2, __oreTop.fall3): .8 made the fallen darker than a scorch (36 on ground 74) and piled them into one black heap; .95
+// keeps them readable as bodies. The copies are kept per value, so the bench key can flip between the two.
+const VALUE_L = .8, VALUE3 = .95;
 let G: Game | null = null;
-const COPY = new Map<THREE.Material, THREE.Material>();
+const COPIES = [new Map<THREE.Material, THREE.Material>(), new Map<THREE.Material, THREE.Material>()];
+let COPY = COPIES[1], VALUE = VALUE3;
 const ORIG = new WeakMap<THREE.Object3D, [THREE.Mesh, THREE.Material][]>();
 const DOWN: { u: Unit; o: THREE.Object3D; t: number }[] = [];
 /** What fallen.ts did last frame, for the bench. */
@@ -52,6 +56,7 @@ function undim(g: Game | null, o: THREE.Object3D) {
 // Before each draw: dim what has lain .8 s, put back what has gone or stood up, and everything when the view is down.
 PRE_DRAW.push(() => {
   const g = G; if (!g || !DOWN.length) { STAT.down = STAT.dim = 0; return; }
+  { const k = SW.fall3 !== 0 ? 1 : 0; if (COPY !== COPIES[k]) { for (const d of DOWN) undim(g, d.o); COPY = COPIES[k]; VALUE = k ? VALUE3 : VALUE_L; } }
   const up = !!SW.fallen && !g.evq && g.cmd.on && !g.cmd.map, t = g.pipe.time; let n = 0;
   for (let i = DOWN.length - 1; i >= 0; i--) {
     const d = DOWN[i];
@@ -62,5 +67,5 @@ PRE_DRAW.push(() => {
   }
   // bodies that fell in an earlier look from above and lie on after the view landed: forget them once the view has been down a while
   if (!up && DOWN.length > 40) DOWN.splice(0, DOWN.length - 40);
-  STAT.down = DOWN.length; STAT.dim = n; STAT.copies = COPY.size;
+  STAT.down = DOWN.length; STAT.dim = n; STAT.copies = COPIES[0].size + COPIES[1].size;
 });

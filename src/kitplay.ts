@@ -44,10 +44,11 @@ export interface KitState {
   runs: Run[]; blasts: Blast[]; buffed: Set<Unit>;
   // this screen's own keys
   alt: boolean; boostT: number; bx: number; bz: number; cDown: number; rx: number; ry: number; pick: number; full: boolean; dead: boolean; flash: number;
+  /** The game time each slot (c, e, move, main, q) was last used on this screen: read by the practice range's lessons (src/range.ts). */ used: Record<string, number>;
 }
 const KS = new WeakMap<Game, KitState>();
 export function kitState(g: Game): KitState {
-  let s = KS.get(g); if (!s) KS.set(g, s = { meter: new Map(), fight: new Map(), runs: [], blasts: [], buffed: new Set(), alt: false, boostT: 0, bx: 0, bz: 0, cDown: -1, rx: 0, ry: 0, pick: -1, full: false, dead: false, flash: 0 });
+  let s = KS.get(g); if (!s) KS.set(g, s = { meter: new Map(), fight: new Map(), runs: [], blasts: [], buffed: new Set(), alt: false, boostT: 0, bx: 0, bz: 0, cDown: -1, rx: 0, ry: 0, pick: -1, full: false, dead: false, flash: 0, used: {} });
   return s;
 }
 /** Timed effects on a body from the kit: guard [until, share], mark [until, share, team], heal [until, per second], veil [until, share
@@ -195,7 +196,7 @@ export function kitEarly(g: Game, P: Set<string>, dt: number) {
  *  hand-over and a new main. `mdx`, `mdy`: this frame's mouse movement, for the radial. */
 export function kitKeys(g: Game, P: Set<string>, K: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null) {
   const me = g.me!, r = KIT[me.kind], s = kitState(g);
-  if (P.has(chargeId())) { P.delete(chargeId()); castCharged(g); }
+  if (P.has(chargeId())) { P.delete(chargeId()); if (castCharged(g)) s.used.q = g.time; }
   if (!fixedKeys() || !r) return;
   let c = P.has('KeyC'); const e = P.has('KeyE'); P.delete('KeyC'); P.delete('KeyE'); P.delete('KeyQ');
   for (const k of oldKeys(me.kind)) P.delete(k);
@@ -204,11 +205,11 @@ export function kitKeys(g: Game, P: Set<string>, K: Set<string>, eye: THREE.Vect
     if (c) { s.cDown = g.time; s.rx = s.ry = 0; s.pick = -1; c = false; }
     if (s.cDown >= 0) { const held = g.time - s.cDown, list = radialOf(me.kind);
       if (K.has('KeyC') && held >= KITSHOW.radialT) { s.rx += g.mdx; s.ry += g.mdy; const d = Math.hypot(s.rx, s.ry); s.pick = d > 24 ? Math.round(((Math.atan2(s.rx, -s.ry) / (Math.PI * 2)) + 1) % 1 * list.length) % list.length : -1; }
-      else if (!K.has('KeyC')) { const p = s.pick; s.cDown = -1; s.pick = -1; if (held < KITSHOW.radialT) c = true; else if (p >= 0) fireSlot(g, list[p], P, eye, dir, look); } } }
-  if (c) fireSlot(g, r.c, P, eye, dir, look);
-  if (e) fireSlot(g, r.e, P, eye, dir, look);
-  if (s.alt) { s.alt = false; fireSlot(g, r.move, P, eye, dir, look); }
-  if (r.main.kit && P.has('Mouse0')) { P.delete('Mouse0'); fireSlot(g, r.main, P, eye, dir, look); }
+      else if (!K.has('KeyC')) { const p = s.pick; s.cDown = -1; s.pick = -1; if (held < KITSHOW.radialT) c = true; else if (p >= 0 && fireSlot(g, list[p], P, eye, dir, look)) s.used[p === 0 ? 'c' : p === 1 ? 'e' : 'x'] = g.time; } } }
+  if (c && fireSlot(g, r.c, P, eye, dir, look)) s.used.c = g.time;
+  if (e && fireSlot(g, r.e, P, eye, dir, look)) s.used.e = g.time;
+  if (s.alt) { s.alt = false; if (fireSlot(g, r.move, P, eye, dir, look)) s.used.move = g.time; }
+  if (r.main.kit && P.has('Mouse0')) { P.delete('Mouse0'); if (fireSlot(g, r.main, P, eye, dir, look)) s.used.main = g.time; }
 }
 /** The radial's items: ability one, ability two, then the extras, as slots. */
 export function radialOf(kind: string): Slot[] { const r = KIT[kind]; if (!r) return []; return [r.c, r.e, ...(r.extra || []).map(k => ({ name: abilityOf(kind, k)?.name || k, ab: k, was: abilityOf(kind, k)?.hotkey || '' })), ...unslotted(kind)]; }
@@ -216,10 +217,10 @@ export function radialOf(kind: string): Slot[] { const r = KIT[kind]; if (!r) re
 export function radialNow(g: Game): { open: boolean; pick: number } { const s = KS.get(g); if (!s || s.cDown < 0 || !g.me || radialOf(g.me.kind).length < 3 || !g.keys.has('KeyC')) return { open: false, pick: -1 }; return { open: g.time - s.cDown >= KITSHOW.radialT, pick: s.pick }; }
 
 /** Presses one slot: hands its key to the drive code, or casts its ability. */
-function fireSlot(g: Game, sl: Slot, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null) {
+function fireSlot(g: Game, sl: Slot, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null): boolean {
   // an ability is cast here (a client then shows its wait at once); only a move the drive code runs itself (no ability) is handed its old key
-  if (sl.code && !sl.ab && !sl.kit && !/^Mouse/.test(sl.code)) { P.add(sl.code); return; }
-  const key = sl.kit ? 'k_' + sl.kit : sl.ab; if (!key) return; cast(g, key, eye, dir, look);
+  if (sl.code && !sl.ab && !sl.kit && !/^Mouse/.test(sl.code)) { P.add(sl.code); return true; }
+  const key = sl.kit ? 'k_' + sl.kit : sl.ab; if (!key) return false; return cast(g, key, eye, dir, look);
 }
 const WORDS: Record<string, string> = { energy: 'not enough energy yet', cooldown: 'not ready yet', range: 'too far', target: 'not a good target for that', refused: 'not here', busy: 'still busy', 'cannot act': 'not right now', aim: 'aim at the ground', inside: 'not from in here', dead: 'not now' };
 function cast(g: Game, key: string, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null) {
@@ -233,10 +234,10 @@ function cast(g: Game, key: string, eye: THREE.Vector3, dir: THREE.Vector3, look
   return true;
 }
 /** The charged move's key: casts it when the meter is full (on a client, this screen's copy; the server checks its own). */
-function castCharged(g: Game) {
-  const me = g.me!, c = chargedOf(me.kind); if (!c) return;
-  if (!chargedOn(g)) { sfx.deny(); g.feed('Signal', 'Charged moves are off in this match.', 'al'); return; }
-  const pid = pidOf(g, me); if (meterOf(g, pid) < 1) { sfx.deny(); g.hud.damage(new THREE.Vector3(me.pos.x, (me.pos.y || 0) + UNIT[me.kind].headY + .6, me.pos.z), `${c.name}: ${Math.floor(meterOf(g, pid) * 100)}%`, 'kobad'); return; }
-  if (g.net) { kitState(g).meter.set(pid, 0); useAbility(g, me, 'q'); return; }
-  if (!useAbility(g, me, 'q')) sfx.deny();
+function castCharged(g: Game): boolean {
+  const me = g.me!, c = chargedOf(me.kind); if (!c) return false;
+  if (!chargedOn(g)) { sfx.deny(); g.feed('Signal', 'Charged moves are off in this match.', 'al'); return false; }
+  const pid = pidOf(g, me); if (meterOf(g, pid) < 1) { sfx.deny(); g.hud.damage(new THREE.Vector3(me.pos.x, (me.pos.y || 0) + UNIT[me.kind].headY + .6, me.pos.z), `${c.name}: ${Math.floor(meterOf(g, pid) * 100)}%`, 'kobad'); return false; }
+  if (g.net) { kitState(g).meter.set(pid, 0); useAbility(g, me, 'q'); return true; }
+  if (!useAbility(g, me, 'q')) { sfx.deny(); return false; } return true;
 }

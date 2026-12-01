@@ -96,7 +96,7 @@ PRE_DRAW.unshift((scene, cam, h) => {
 //    "Cannot reach" is its middle more than SHADOW_CUT.pad metres plus its own size outside the view, so nothing on screen changes.
 //    The design's line alone took 47 draws, since at the near stop nearly every body stands over it.
 //  - and the shadow map is drawn every fourth frame in place of every third (thin() below).
-// Measured in the sixty-body fight (stageN/log-n4.txt): the cut pass is about 100 draws lighter (535 to 625 against 600 to 720); the frame
+// Measured in the sixty-body fight (stageN/log-n4.txt): the cut shadow pass is 498 to 540 draws against 535 to 720 uncut; the frame
 // average moves less than the fight's own noise, see the stage notes.
 // It comes back once the frame would be under SHADOW_CUT.off with the pass drawn in full (the shadow draws of the last full pass and of the
 // last cut one are kept, so the line does not flick on and off). Nothing is made; a body's own drawing is untouched.

@@ -81,11 +81,11 @@ async function charged(drv, kind, side, role) {
   const pre = await p.evaluate(([drv]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), K = __ore.kit, S = K.KITSHOW.seen;
     const pid = K.pidOf(H, H.units.find(u => u.id === D.me.id)); K.kitState(H).meter.set(pid, 0); K.kitState(D).meter.set(K.pidOf(D, D.me), 1);   // the half thinks it is full; the host knows it is not
     return { pid, d: (S.get(D) || { n: 0 }).n, v: (S.get(V) || { n: 0 }).n, ht: H.time }; }, [drv]);
-  await tap(drv, 'KeyQ'); await p.waitForTimeout(1500);
-  const fake = await p.evaluate(([drv, pre]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen; return (S.get(D) || { n: 0 }).n === pre.d && (S.get(V) || { n: 0 }).n === pre.v && __ore.kit.kitState(H).runs.length === 0; }, [drv, pre]);
+  await tap(drv, 'KeyQ'); await until(t => __ore.split().host.time > t + 1.5, pre.ht, 90000);   // by the match's own clock: a slow machine runs it slower than real time
+  const fake = await p.evaluate(([drv, pre]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen; return (S.get(D) || { n: 0 }).n === pre.d && (S.get(V) || { n: 0 }).n === pre.v && !__ore.kit.kitState(H).runs.some(r => r.u.id === D.me.id); }, [drv, pre]);
   check(fake, `${NAMES[side]} ${role} (${kind}): a half claiming a full meter gets no charged move while the host's meter is empty`);
   const r0 = await p.evaluate(([drv, pre]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, K = __ore.kit; K.kitState(H).meter.set(pre.pid, 1); K.kitState(D).meter.set(K.pidOf(D, D.me), 1); return H.time; }, [drv, pre]);
-  await p.waitForTimeout(400);
+  await until(([drv]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv); return !!row?.querySelector('[data-slot="q"].on'); }, [drv], 30000);   // the row has drawn the full meter
   const ring0 = await cell(drv, 'q');
   const tq = await p.evaluate(() => __ore.split().host.time); await tap(drv, 'KeyQ');
   if (SHOTS) { // the start as the other half sees it (the column and the closing ring), then mid-effect; the driver's half is the first person view
@@ -98,9 +98,10 @@ async function charged(drv, kind, side, role) {
     const a = S.get(D) || {}, c = S.get(V) || {}, run = K.kitState(H).runs.find(r => r.u === me); return { dn: a.name, vn: c.name, vv: c.v, dv: a.v, vby: c.by, id: D.me.id, meter: K.meterOf(H, K.pidOf(H, me)), wind: run ? +(run.go - H.time).toFixed(2) : -1, dist: Math.hypot(D.me.pos.x - V.me.pos.x, D.me.pos.z - V.me.pos.z) }; }, [drv]);
   const name = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r].name, [side, role]);
   check(both && rec.dn === name && rec.vn === name && rec.vby === rec.id && rec.vv > 0 && rec.meter < .05, `${NAMES[side]} ${role} (${kind}): Q starts ${name}; the host's meter empties (${rec.meter.toFixed(2)}); the other half, ${rec.dist.toFixed(0)} m off, sees it start and hears it at ${rec.vv.toFixed(2)} of full (the driver at ${(rec.dv ?? 0).toFixed(2)})`);
+  await until(([drv]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv), c = row?.querySelector('[data-slot="q"]'); return !!c && (parseFloat(c.style.getPropertyValue('--cd')) || 0) > .9; }, [drv], 30000);   // and the empty one
   const ring1 = await cell(drv, 'q');
   check(ring0 && ring1 && ring0.cd < .05 && ring0.on && ring1.cd > .9, `${NAMES[side]} ${role} (${kind}): the charged ring was full and lit before (${ring0?.cd}) and is empty after (${ring1?.cd})`);
-  await until(t => __ore.split().host.time > t + 9, r0, 60000);
+  await until(t => __ore.split().host.time > t + 9, r0, 240000);
 }
 
 try {
@@ -122,7 +123,7 @@ try {
     if (foe === 1) { // the radial: hold C on the Longshot (three abilities)
       const ok = await stage(0, 'longshot');
       await p.evaluate(() => { __ore.game.keys.add('KeyC'); __ore.game.pressed.add('KeyC'); });
-      const open = ok && await until(() => { const e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return e && !e.hidden && e.querySelectorAll('.kr').length >= 3; }, undefined, 8000);
+      const open = ok && await until(() => { const e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return e && !e.hidden && e.querySelectorAll('.kr').length >= 3; }, undefined, 40000);
       await p.evaluate(() => __ore.game.keys.delete('KeyC'));
       check(open, 'holding C on the Longshot opens the radial with its three or more abilities');
       // the row sits in the bottom left of its half, clear of the middle

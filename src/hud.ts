@@ -193,7 +193,9 @@ export class Hud {
     const lab = (p: THREE.Vector3, y: number, html: string) => { if (li >= this.labs.length) return; const q = new THREE.Vector3(p.x, y, p.z); if (!this.project(q, cam)) return; const l = this.labs[li]; l.hidden = false; const lx = Math.max(150, Math.min(this.W - 150, V.x)); l.style.transform = `translate(${lx.toFixed(1)}px,${Math.max(lx > this.W - 400 ? 400 : lx < 330 ? 240 : 130, V.y).toFixed(1)}px)`; const k = 'l' + li; if (this.cache.get(k) !== html) { this.cache.set(k, html); l.firstElementChild!.innerHTML = html; } li++; };
     if (g.seam) lab(V.set(g.seam.x, 0, g.seam.z).clone(), 3, `<div class="mark ping out">Rich seam · ${Math.round(Math.hypot(g.seam.x - me.pos.x, g.seam.z - me.pos.z))}m</div>`);
     for (const p of g.pings) lab(V.set(p.x, 0, p.z).clone(), 2.2, `<div class="mark ping out">${g.names[p.pid] || 'Ping'} · ${Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z))}m</div>`);
+    const plates = TOP.hud?.(g, cam, dt) === true;   // src/topdown/plates.ts: slim bars and names from above
     for (const u of g.units as Unit[]) {
+      if (plates) break;
       if (!u.alive || u === me && !tab && !cv || !u.obj.visible) continue; const d = u.pos.distanceTo(ref), sel = cv && C.sel.has(u);
       if (u.pilot && u !== me && g.names[u.pilot] && d < (u.team === g.myTeam ? 120 : 30)) lab(u.pos, UNIT[u.kind].headY + 1.25, `<div class="mark out" style="color:var(--yel)">${g.names[u.pilot]}</div>`);
       if (!tab && !sel && d > Math.max(70, cv ? C.h * 2.2 : 0)) continue;

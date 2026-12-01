@@ -18,6 +18,8 @@ import { bldRule } from './core/registry';
 import { costOf, canPay } from './core/econ';
 import { V3, L_FX, fogSheetMaterial } from './gfx';
 import { sfx, drillSound } from './audio';
+import { TOP } from './topdown';
+import { onBelt } from './topdown/belt';
 
 /** Leading in person. Fighters the game is driving, within `reach` metres of a body one of their own side's players is driving, deal `dmg`
  *  times their damage and take `guard` times what hits them. Set both to 1 to switch it off. */
@@ -80,6 +82,10 @@ export class Command {
   private lines: THREE.LineSegments | null = null; private ghosts: Record<string, THREE.Object3D[]> = {}; private pending: { k: BKind; x: number; z: number; t: number; ids: number[] }[] = []; private qT = 0;
   private drag: [number, number] | null = null; private wasL = false; private peekT = 0; private back = 0; private dive: Unit | null = null;
   private clickT = -9; private clickKind = ''; private ackT = 0; private hid = false;
+  /** The body of ours and the foe under the cursor this frame (src/topdown: rings, names), and the key that started an ability aim (hold to aim). */
+  hot: Unit | null = null; hotFoe: Unit | null = null; private aimKey = '';
+  /** Whether the cursor is on the HUD (the belt or the round map), so nothing on the ground is pointed at. */
+  overHud() { return !!this.miniPt?.(this.cx, this.cy) || onBelt(this.g.hud, this.cx, this.cy); }
   /** The kind whose abilities the card shows when more than one kind is picked (Tab steps through them); null shows them all. */
   sub: Kind | null = null;
   /** Saved camera spots (Ctrl and the camera key keeps one), and the next base the base key goes to. */
@@ -147,6 +153,8 @@ export class Command {
     // the cursor, or the ground sliding under it while the middle button is held
     if (g.mmb && !this.map) { this.focus.x -= g.mdx * k * mpp; this.focus.z -= g.mdy * k * mpp / Math.sin(this.pitch); }
     else { this.cx = clamp(this.cx + g.mdx * k, 0, W); this.cy = clamp(this.cy + g.mdy * k, 0, H); }
+    // what the cursor is on: with fighters picked a foe wins over one of ours, as a right click would
+    { const off = this.map || this.overHud(); this.hotFoe = off ? null : this.unitAt(false); const own = off ? null : this.unitAt(true); this.hot = own && !(this.hotFoe && [...this.sel].some(u => !isWorker(u.kind))) ? own : null; }
     if (!this.map) {
       // The command view pans with the arrow keys (by default) and the screen edge; W A S D are orders up here, the way the classic games have them.
       let px = 0, pz = 0; if (K.has(ck('panL')) || this.cx <= 1) px--; if (K.has(ck('panR')) || this.cx >= W - 1) px++; if (K.has(ck('panU')) || this.cy <= 1) pz--; if (K.has(ck('panD')) || this.cy >= H - 1) pz++;
@@ -197,9 +205,10 @@ export class Command {
         if (P.has('Mouse2')) { P.delete('Mouse2'); if (this.aim) { this.aim = null; sfx.cancel(); } else if (this.sel.size) this.order(p[0], p[1], null, shift); else if (this.selB) this.setRally(p[0], p[1], null); }
         this.drag = null; this.box = null; this.wasL = false; return;
       } }
-    // an order from the card waiting for a spot: a left click gives it, a right click drops it
+    // an order from the card waiting for a spot: a left click gives it, a right click drops it (or, holding to aim, letting go of its key)
     if (this.aim) {
       const on = this.ground(this.cx, this.cy, P3);
+      if (this.aim.k === 'ab' && this.aimKey && TOP.holdAim?.() && !K.has(this.aimKey) && on) { this.aimKey = ''; this.useAim(P3.x, P3.z, this.under(true), shift); this.drag = null; this.box = null; this.wasL = false; return; }
       if (this.aim.k === 'stake' && on) this.stakeHover(this.aim.b, P3);
       if (P.has('Mouse0') && on) { P.delete('Mouse0'); this.useAim(P3.x, P3.z, this.under(true), shift); }
       if (P.has('Mouse2')) { P.delete('Mouse2'); this.aim = null; sfx.cancel(); }
@@ -332,7 +341,7 @@ export class Command {
       // Smart cast: a self cast goes off on every picked body of that kind that can; an aimed one waits for a click, and then only
       // one caster goes (the nearest that can reach).
       if (ab.target === 'self') { for (const u of ready) g.useAbility(u, a.key); sfx.cast(); }
-      else { const same = this.aim && this.aim.k === 'ab' && this.aim.key === a.key && this.aim.kind === a.kind; this.aim = same ? null : { k: 'ab', kind: a.kind, key: a.key, name: ab.name }; sfx.tick(); }
+      else { const same = this.aim && this.aim.k === 'ab' && this.aim.key === a.key && this.aim.kind === a.kind; this.aim = same ? null : { k: 'ab', kind: a.kind, key: a.key, name: ab.name }; this.aimKey = same ? '' : b.key; sfx.tick(); }
     }
   }
   /** The card button a controller's D-pad has moved to (-1 for none); A presses it. */
@@ -365,7 +374,7 @@ export class Command {
     else if (aim.k === 'rally') this.setRally(x, z, on);
     else if (aim.k === 'stake') { if (!this.stake(aim.b, x, z)) keep = true; }
     else if (aim.k === 'board') { if (!this.board(x, z)) keep = true; }
-    else if (aim.k === 'ab') { if (!this.cast(aim.kind, aim.key, x, z, on && on.k !== 'o' ? on.id : 0)) keep = true; }
+    else if (aim.k === 'ab') { if (!this.cast(aim.kind, aim.key, x, z, on && on.k !== 'o' ? on.id : 0)) keep = true; else TOP.castFlash?.(); }
     if (!keep) this.aim = null;
   }
 
@@ -545,6 +554,7 @@ export class Command {
       const b = this.selB, r = b && this.rally.get(b); if (b && r) { const [x, z] = this.rallyAt(r); seg(b.pos.x, b.pos.z, x, z, STEP_COL.r); mark(x, z, STEP_COL.r); }
     }
     L.visible = n > 0; L.geometry.setDrawRange(0, n); pos.needsUpdate = col.needsUpdate = true;
+    TOP.ground?.(g, on);   // src/topdown: the rings under bodies and the aiming shapes
   }
   /** Where an attack order's target is now. */
   private where(s: Step): [number, number] { const g = this.g, t = g.units.find(o => o.alive && o.id === s.id) || g.buildings.find(o => o.alive && o.id === s.id); return t ? [t.pos.x, t.pos.z] : [s.x, s.z]; }

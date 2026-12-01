@@ -1,0 +1,55 @@
+// Rings under bodies from above (stage C of strategy-arpg/gap-round1.md), in place of the one flat green selection ring:
+//   - picked: four inked arcs (a 3 px colour band in a 2 px ink line), radius 1.35 body radii and never under 9 px, turning 20 degrees
+//     a second, popping from 1.35 times down to size in .12 s when picked; paper for fighters, green for workers;
+//   - pointed at, ours: one thin full ring, paper at 70%;
+//   - pointed at, a foe, with fighters picked: a pink ring with four ticks pointing in (a foe pointed at otherwise: a thin pink ring);
+//   - a picked building: the same four arcs as a rounded rectangle on its footprint, half-sizes hx + .8 by hz + .8;
+//   - a wind-up (u.cast running): an arc filling round the feet, ours yellow, foes pink.
+// The old ring (u.ring) is hidden while the view is up, from a PRE_DRAW hook, so game.ts is not edited.
+import type { Game } from '../game';
+import { UNIT, isWorker } from '../data';
+import { abilityOf } from '../core/ability';
+import { isEnemy } from '../core/sides';
+import { PRE_DRAW } from '../gfx';
+import { Marks, MK, makeMarks, rgb } from './marks';
+import { SW } from './prefs';
+
+export const RING = { r: 1.35, minPx: 9, turn: 20 * Math.PI / 180, pop: 1.35, popT: .12, pad: .8, hotA: .7, y: .07 };
+const PAPER = rgb(0xf4ead2), GRN = rgb(0x8be04e), MAG = rgb(0xff4f9a), YEL = rgb(0xffc21a);
+
+let M: Marks | null = null, G: Game | null = null, live = false;
+const since = new Map<number, number>();
+
+/** Draws the rings for this frame (called from Command.show while the view is up), or hides them. */
+export function rings(g: Game, on: boolean) {
+  G = g; const C = g.cmd; live = on && !C.map && !!SW.rings;
+  if (!live) { M?.hide(); if (!on) since.clear(); return; }
+  if (!M) { M = makeMarks(g.scene, 400, 3, true); PRE_DRAW.push(hideOld); }
+  const pxm = g.hud.H / (2 * C.h), mpp = 1 / pxm, now = g.pipe.time, spin = now * RING.turn, y = RING.y;
+  M.begin(mpp * 8);
+  // picked
+  for (const id of [...since.keys()]) if (![...C.sel].some(u => u.id === id)) since.delete(id);
+  for (const u of C.sel) {
+    if (!u.alive || u.inside || !u.obj.visible) continue; if (!since.has(u.id)) since.set(u.id, now);
+    const t = Math.min(1, (now - since.get(u.id)!) / RING.popT), pop = 1 + (RING.pop - 1) * (1 - t) * (1 - t);
+    const r = Math.max(RING.minPx * mpp, UNIT[u.kind].rad * RING.r) * pop;
+    M.add(MK.Sel, u.pos.x, y, u.pos.z, r, r, spin + u.id * .7, 0, isWorker(u.kind) ? GRN : PAPER);
+  }
+  if (C.selB && C.selB.alive) { const b = C.selB; M.add(MK.Rect, b.pos.x, y, b.pos.z, b.hx + RING.pad, b.hz + RING.pad, 0, 0, PAPER); }
+  // pointed at
+  const hot = C.hot, foe = C.hotFoe;
+  if (hot && !C.sel.has(hot)) { const r = Math.max(RING.minPx * mpp, UNIT[hot.kind].rad * RING.r); M.add(MK.Thin, hot.pos.x, y, hot.pos.z, r, r, 0, 0, PAPER, RING.hotA); }
+  if (foe && !hot) {
+    const r = Math.max(RING.minPx * mpp, UNIT[foe.kind].rad * RING.r) * 1.08, fighters = [...C.sel].some(u => !isWorker(u.kind));
+    if (fighters) M.add(MK.Tick, foe.pos.x, y, foe.pos.z, r, r, Math.PI / 4 - spin * .5, 0, MAG); else M.add(MK.Thin, foe.pos.x, y, foe.pos.z, r, r, 0, 0, MAG, RING.hotA);
+  }
+  // wind-ups, ours and the foes' that can be seen
+  for (const u of g.units) {
+    const c = u.cast; if (!c || !u.alive || u.inside || !u.obj.visible) continue; const a = abilityOf(u.kind, c.key); if (!a || a.cast <= 0) continue;
+    const f = Math.max(0, Math.min(1, 1 - c.t / a.cast)), r = Math.max((RING.minPx + 4) * mpp, UNIT[u.kind].rad * RING.r + 4 * mpp);
+    M.add(MK.Wind, u.pos.x, y, u.pos.z, r, r, 0, f, isEnemy(u.team, g.myTeam) ? MAG : YEL);
+  }
+  M.end();
+}
+/** While the new rings are up, the old flat green ones stay hidden. */
+function hideOld() { const g = G; if (!g || !live || !g.cmd.on) return; for (const u of g.units) if (u.ring.visible) u.ring.visible = false; }

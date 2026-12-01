@@ -176,6 +176,9 @@ function measure(h: HudIn, s: State) {
   s.dirty = false;
 }
 
+/** Whether a spot (HUD pixels) is on the belt, from the rectangles measured when it last changed. */
+export function onBelt(hud: Hud, x: number, y: number) { const s = ST.get(hud); if (!s || s.bar.hidden) return false; for (const r of s.rects) if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return true; return false; }
+
 /** The belt, called by the HUD's command view each frame. Returns true when it drew the bar, so the HUD skips the old panel and card. */
 export function belt(hud: Hud, g: Game): boolean {
   const h = hin(hud), C = g.cmd, s = state(hud), now = performance.now() / 1000;

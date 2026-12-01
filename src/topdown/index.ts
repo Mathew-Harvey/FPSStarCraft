@@ -15,6 +15,7 @@ import { belt } from './belt';
 import { mini } from './minimap';
 import { plates } from './plates';
 import { rings } from './rings';
+import { airFrame } from './air';
 import { aim, castFlash, holdAim } from './aim';
 import './prefs';
 import './swde';
@@ -71,6 +72,6 @@ export interface TopHooks {
 let lastT = 0;
 export const TOP: TopHooks = {
   look, fog: topFogMaterial, belt, mini, hud: plates, castFlash, holdAim,
-  ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; rings(g, on); aim(g, on, dt); },
+  ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; airFrame(g, on); rings(g, on); aim(g, on, dt); },
   mark, paths, cursor, pan, follow, lifted, kick, steer, juice,
 };

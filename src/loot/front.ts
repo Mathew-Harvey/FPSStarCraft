@@ -49,7 +49,7 @@ export function drawRack(host: HTMLElement, sources: RackSource[]) {
   const sel = items[S.sel], on = !!sel && bring.includes(sel.id);
   let grid = ''; for (let i = 0; i < RACK.cap; i++) { const it = items[i]; grid += rackCard(it?.code || 0, i, i === S.sel, it && bring.includes(it.id) ? `Bringing ${bring.indexOf(it.id) + 1}` : '', i === 0 && !items.length ? 'Empty' : ''); }
   const btns = sel ? `<div class="rk-b"><button type="button" class="go sm${on ? ' alt' : ''}" data-a="bring">${on ? 'Leave it behind' : bring.length >= RACK.bring ? `Bring it (instead of ${esc(itemOf(items.find(x => x.id === bring[bring.length - 1])!.code).name)})` : 'Bring it'}</button>`
-    + (src.canScrap ? `<button type="button" class="mini-btn${S.arm === sel.id ? ' arm' : ''}" data-a="scrap">${S.arm === sel.id ? 'Press again: scrap it for nothing' : 'Scrap'}</button>` : '') + `</div>` : '';
+    + (src.canScrap ? `<button type="button" class="mini-btn${S.arm === sel.id ? ' arm' : ''}" data-a="scrap">${S.arm === sel.id ? 'Press again: scrap it for nothing' : 'Scrap'}</button>` : '') + (RACK_TRY.fn ? `<button type="button" class="mini-btn" data-a="try" title="Opens the practice range with this one in your hands. Nothing you do there changes the rack.">Try it</button>` : '') + `</div>` : '';
   const c = r?.counts, found = c ? FOUND_KEYS.map((k, i) => `<i style="--gc:${GRADES[i].color}" title="${GRADES[i].name}">${c[k] || 0}</i>`).join('') : '';
   const got = r ? ACHIEVEMENTS.filter(a => r.ach.includes(a.id)) : [];
   const sides = `<div class="diff rk-side" role="group" aria-label="Which side">${RACK_SIDES.map((x, i) => `<button type="button" data-side="${i}" class="${i === S.side ? 'on' : ''}">${esc(x.name)} <small>${r ? r.items.filter(it => sideOfCode(it.code) === i).length : 0}</small></button>`).join('')}</div>`;
@@ -64,6 +64,8 @@ export function drawRack(host: HTMLElement, sources: RackSource[]) {
     + (S.note ? `<div class="rn c">${esc(S.note)}</div>` : '') + (src.note() ? `<div class="rw c">${esc(src.note())}</div>` : '') + `</div>`;
 }
 /** A click on the Rack screen. Returns true when it changed something (redraw). */
+/** The Rack's Try it button: set by the page (src/main.ts) to open the practice range (src/range.ts) with the picked gun in hand. */
+export const RACK_TRY: { fn?: (code: number) => void } = {};
 export function rackClick(t: HTMLElement, sources: RackSource[]): boolean {
   const src = sources.find(s => s.id === S.src) || sources[0]; if (!src) return false;
   const b = t.closest('[data-i],[data-a],[data-src],[data-side]') as HTMLElement | null; if (!b) return false;
@@ -76,6 +78,7 @@ export function rackClick(t: HTMLElement, sources: RackSource[]): boolean {
     const res = src.change(x => pickBring(x, ids, Date.now(), S.side)); S.note = res.ok ? (on ? `The ${itemOf(sel.code).name} stays behind.` : `Bringing the ${itemOf(sel.code).name}.`) : res.why || 'Refused.';
     return true;
   }
+  if (b.dataset.a === 'try') { RACK_TRY.fn?.(sel.code); return false; }
   if (b.dataset.a === 'scrap' && src.canScrap) {
     if (S.arm !== sel.id) { S.arm = sel.id; S.note = 'Scrapped between matches a gun pays nothing. Press again to scrap it.'; return true; }
     S.arm = ''; const res = src.change(x => scrap(x, sel.id, Date.now())); S.note = res.ok ? `Scrapped the ${itemOf(sel.code).name}.` : res.why || 'Refused.'; return true;

@@ -184,7 +184,7 @@ export const LOOT_SHOW: { landed?: (g: Game, d: Drop) => void; /** the server di
 /** The width a trick's line is drawn with: its own look for an Ironhold gun, else the plain line's. */
 const trickW = (it: Item, id: TrickId, plain: number) => LOOT_SHOW.trickW?.(it, id) || plain;
 
-function addDrop(g: Game, L: LootState, code: number, x: number, z: number, big: boolean): Drop {
+export function addDrop(g: Game, L: LootState, code: number, x: number, z: number, big: boolean): Drop {
   const d: Drop = { id: L.next++, code, x, z, t: big ? LOOT.deathLife : LOOT.life, big, at: g.time }; L.drops.push(d);
   const small = L.drops.filter(o => !o.big);
   if (small.length > LOOT.cap) { const old = small.reduce((a, b) => a.at <= b.at ? a : b); L.drops.splice(L.drops.indexOf(old), 1); }

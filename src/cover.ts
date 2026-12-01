@@ -575,6 +575,17 @@ export function placeCover(g: Game, seed = 0): Prop[] {
   }
   return st.list;
 }
+/** Lays pieces at given spots with no checks (the practice range, src/range.ts, builds its own small place in code): each is [kind, x, z,
+ *  heading in radians]. Works with or without cover already laid. Returns the new props. */
+export function placePieces(g: Game, list: [CoverKind, number, number, number][]): Prop[] {
+  const st: CoverState = g.cover || (g.cover = { list: [], lift: new WeakMap(), seed: 0 }), out: Prop[] = [];
+  list.forEach(([kind, x, z, yaw], slot) => {
+    const sh = partsOf(kind), pc: CoverPiece = { kind, x, z, yaw, c: Math.cos(yaw), s: Math.sin(yaw), gy: floor(sh, x, z, yaw), hu: sh.hu, hv: sh.hv, top: sh.top, parts: sh.parts, side: 0, slot: 900 + slot, stage: 0 };
+    const L = (COVER as any)[kind] as { hp: number }, p: Prop = { id: g.props.length, kind: PKIND[kind], name: NAME[kind], x, z, r: Math.hypot(pc.hu, pc.hv) + .05, y0: pc.gy, h: pc.gy + pc.top, hp: L.hp, maxHp: L.hp, alive: true, solid: false, stage: 0, stages: 0, ranges: [], link: [], cover: pc };
+    g.props.push(p); st.list.push(p); out.push(p); draw(g, pc, st.list.length);
+  });
+  return out;
+}
 /** The pieces as plain numbers, for tests and the notes: [kind, x, z, heading, copy]. */
 export const layout = (g: Game) => (g.cover?.list || []).map(p => [p.cover!.kind, +p.x.toFixed(2), +p.z.toFixed(2), +p.cover!.yaw.toFixed(3), p.cover!.side] as [CoverKind, number, number, number, number]);
 /** True when building ground at (x, z) with these half sizes would sit on a piece. */

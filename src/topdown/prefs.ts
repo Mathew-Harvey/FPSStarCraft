@@ -2,9 +2,9 @@
 // up (the slim belt or the classic word card) and how many times the view has been opened (the key hints show the first three times).
 // The Options screen gets its "Command bar" row from here, made from code so page.html is not touched.
 
-export const PREF = { bar: 'slim' as 'slim' | 'classic', opens: 0, /** hold an ability's key to aim, let go to cast */ hold: false };
+export const PREF = { bar: 'slim' as 'slim' | 'classic', opens: 0, /** hold an ability's key to aim, let go to cast */ hold: false, /** edge and arrow key pan speed from above, .6 to 1.6 */ pan: 1 };
 const KEY = 'ore-top';
-try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o.bar === 'classic' || o.bar === 'slim') PREF.bar = o.bar; if (o.opens >= 0) PREF.opens = +o.opens | 0; PREF.hold = o.hold === true; } catch { /* no storage: defaults */ }
+try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o.bar === 'classic' || o.bar === 'slim') PREF.bar = o.bar; if (o.opens >= 0) PREF.opens = +o.opens | 0; PREF.hold = o.hold === true; if (o.pan >= .6 && o.pan <= 1.6) PREF.pan = +o.pan; } catch { /* no storage: defaults */ }
 export function savePrefs() { try { localStorage.setItem(KEY, JSON.stringify(PREF)); } catch { /* private window */ } }
 
 /** The bench switch: one key per part of the command view's new look, so each can be turned off for before and after pictures. */
@@ -26,6 +26,9 @@ function optionsRow() {
   const hs = [...r2.querySelectorAll('button')], show2 = () => hs.forEach((b, i) => { const on = (i === 1) === PREF.hold; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   hs.forEach((b, i) => b.addEventListener('click', () => { PREF.hold = i === 1; savePrefs(); show2(); }));
   show2();
+  // the pan speed from above
+  const pr = document.createElement('div'); pr.className = 'row'; pr.innerHTML = '<span class="lbl">Pan speed from above</span><input type="range" id="tdPan" min="0.6" max="1.6" step="0.1" aria-label="Pan speed from above">';
+  r2.after(pr); const inp = pr.querySelector('input')!; inp.value = String(PREF.pan); inp.addEventListener('input', () => { PREF.pan = Math.max(.6, Math.min(1.6, +inp.value || 1)); savePrefs(); });
 }
 /** Adds the belt's key layout to the Options "Card keys" row (main.ts reads that row's buttons in order: By name, Grid, Belt). It runs as
  *  this module loads, which is before main.ts looks for the buttons. */

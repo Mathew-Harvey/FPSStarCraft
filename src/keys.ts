@@ -29,6 +29,7 @@ const CMD_LIST: [string, string, string, string][] = [
   ['panU', 'Pan up', 'ArrowUp', 'Picking and camera'], ['panD', 'Pan down', 'ArrowDown', 'Picking and camera'], ['panL', 'Pan left', 'ArrowLeft', 'Picking and camera'], ['panR', 'Pan right', 'ArrowRight', 'Picking and camera'],
   ['map', 'Whole map', 'Backquote', 'Picking and camera'], ['fp', 'Back to first person', 'KeyN', 'Picking and camera'], ['qm', 'Quartermaster on or off', 'KeyQ', 'Picking and camera'],
   ['scout', 'Send a scout', 'F3', 'Picking and camera'], ['yes', 'Yes to the squad\'s plan', 'F4', 'Picking and camera'],
+  ['follow', 'Follow the picked crew', 'KeyV', 'Picking and camera'],
   // control groups: Ctrl keeps, Shift adds, pressed twice the camera goes there
   ...Array.from({ length: 10 }, (_, i) => [`g${(i + 1) % 10}`, `Group ${(i + 1) % 10} (Ctrl: keep, Shift: add)`, `Digit${(i + 1) % 10}`, 'Control groups'] as [string, string, string, string]),
 ];

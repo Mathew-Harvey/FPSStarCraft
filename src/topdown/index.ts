@@ -17,6 +17,11 @@ import { plates } from './plates';
 import { rings } from './rings';
 import { aim, castFlash, holdAim } from './aim';
 import './prefs';
+import './swde';
+import { mark, paths } from './orders';
+import { cursor } from './cursor';
+import { pan, follow, lifted, kick, steer } from './cam';
+import { juice } from './juice';
 
 export { SW };
 export interface TopHooks {
@@ -36,10 +41,29 @@ export interface TopHooks {
   castFlash?: () => void;
   /** Hold to aim is on (stage F setting). */
   holdAim?: () => boolean;
+  /** Stage D. An order was given (Step['k'], 'r' rally, 'stake', 'steer'): its mark on the ground. True when it drew, so the HUD's text ping is kept for queued orders only. */
+  mark?: (g: Game, C: Command, kind: string, x: number, z: number, id?: number, hx?: number, hz?: number) => boolean;
+  /** Stage D. Command.show(): the path ribbons, stops and marks for this frame. True when it drew, so the thin lines are hidden. */
+  paths?: (g: Game, C: Command, on: boolean) => boolean;
+  /** Stage D. After Command.input(): the cursor's shape. */
+  cursor?: (g: Game, C: Command) => void;
+  /** Stage D. In place of the old pan: eased, a ramped edge band, a speed setting. */
+  pan?: (g: Game, C: Command, dt: number) => void;
+  /** Stage D. After Command.input(): V follows the picked crew. */
+  follow?: (g: Game, C: Command, dt: number, P: Set<string>, wheel: number) => void;
+  /** Stage D. End of Command.lift(): offline the body left behind is picked and followed. */
+  lifted?: (g: Game, C: Command) => void;
+  /** Stage D. Command.view(), on the spot the camera is going to: what is left of a blast's kick. */
+  kick?: (g: Game, C: Command, pos: THREE.Vector3) => void;
+  /** Stage D. Command.input(), before a right click on the ground is read: holding the right button steers. */
+  steer?: (g: Game, C: Command, dt: number, P: Set<string>) => void;
+  /** Stage E. Command.view(), after the look: hit flashes, stars, numbers and words from above. */
+  juice?: (g: Game, C: Command, s: number) => void;
   [k: string]: any;
 }
 let lastT = 0;
 export const TOP: TopHooks = {
   look, fog: topFogMaterial, belt, mini, hud: plates, castFlash, holdAim,
   ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; rings(g, on); aim(g, on, dt); },
+  mark, paths, cursor, pan, follow, lifted, kick, steer, juice,
 };

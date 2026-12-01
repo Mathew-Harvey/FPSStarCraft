@@ -63,7 +63,7 @@ try {
 
   // ---- Shift: orders lined up, and their waypoints (the view is put over each spot: at the nearest zoom the three do not fit on one screen)
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, ls = g.own('linesman').slice(0, 3); pickAll(ls); look(14, 30); aim(14, 30, 0); click(2); look(26, 40); aim(26, 40, 0); key('Mouse2', ['ShiftLeft']); look(8, 46); aim(8, 46, 0); key('Mouse2', ['ShiftLeft']); look(20, 36); step(1);
-    window.qtrace = ls.map(u => [Math.round(u.pos.x), Math.round(u.pos.z), u.order.x.toFixed(0), u.order.z.toFixed(0), C.cur.get(u)?.k]).join(' '); const q = ls.map(u => (C.queue.get(u) || []).length), first = ls.every(u => Math.hypot(u.order.x - 14, u.order.z - 30) < 5), lines = C['lines'] && C['lines'].visible ? C['lines'].geometry.drawRange.count : 0; return { q, first, lines }; });
+    window.qtrace = ls.map(u => [Math.round(u.pos.x), Math.round(u.pos.z), u.order.x.toFixed(0), u.order.z.toFixed(0), C.cur.get(u)?.k]).join(' '); const q = ls.map(u => (C.queue.get(u) || []).length), first = ls.every(u => Math.hypot(u.order.x - 14, u.order.z - 30) < 5), lines = C['lines'] && C['lines'].visible ? C['lines'].geometry.drawRange.count : C.ribbons * 2; /* the thin lines, or the ribbons from above: a segment is two line ends */ return { q, first, lines }; });
   check(r.q.every(n => n === 2) && r.first, `Shift and a right click lines up orders: they go to the first spot with two more waiting (${r.q})`);
   check(r.lines >= 18, `the lined-up orders are drawn on the ground as waypoints (${r.lines} line ends)`);
   await shot('shift-queue');
@@ -97,7 +97,7 @@ try {
     r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 0; step(1); const poor = C.card.find(b => b.id === 'tr:linesman').off; const el = document.querySelector('#ccard .cb[data-cb="tr:linesman"]'); return { poor, grey: el && el.classList.contains('off'), txt: el && el.textContent }; });
     check(new RegExp(linePrice + ' ore').test(r.poor) && r.grey && new RegExp(linePrice + ' ore').test(r.txt), `with no ore the button is greyed and says what it costs ("${r.poor}")`);
   }
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 2000; bh.queue.length = 0; look(30, 4); aim(30, 4, 0); click(2); const set = C.rally.get(bh); const u = g.spawn('linesman', 0, bh.pos.x + 1, bh.pos.z + bh.hz + 1.2); step(2); const o = u.order; step(200); return { set: !!set, mine: o.mine, d: Math.hypot(u.pos.x - 30, u.pos.z - 4), lines: C['lines'].visible }; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 2000; bh.queue.length = 0; look(30, 4); aim(30, 4, 0); click(2); const set = C.rally.get(bh); const u = g.spawn('linesman', 0, bh.pos.x + 1, bh.pos.z + bh.hz + 1.2); step(2); const o = u.order; step(200); return { set: !!set, mine: o.mine, d: Math.hypot(u.pos.x - 30, u.pos.z - 4), lines: C['lines'] ? C['lines'].visible : C.ribbons > 0 }; });
   check(r.set && r.mine, 'a right click with a building picked sets its rally point, and a new body from it is sent there');
   check(r.d < 6, `the new body walks to the rally point (${r.d.toFixed(1)} m off)`);
   check(r.lines, 'the rally point is drawn from the building to the spot');

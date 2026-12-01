@@ -14,6 +14,7 @@ import { sfx } from './audio';
 import { land } from './gunplay';
 import { moveOf } from './sides/table';
 import { ownStep } from './feel';
+import { seatPace } from './seats';
 
 /** Every dial for moving on foot. */
 export const MOVE = {
@@ -121,7 +122,9 @@ export function moveBody(g: Game, me: Unit, fx: number, fz: number, sprint: bool
     if (s.slideT <= 0) { s.slideT = 0; s.slideCd = M.slideCd; }
   } else {
     // speed builds up to what the keys ask for in accT seconds and dies away in decT; in the air only airCtl of that steering is left
-    const top = Math.max(walk, Math.hypot(tx, tz), Math.hypot(s.vx, s.vz)), rate = top / (l ? M.accT : M.decT) * (s.air ? mv.air : 1) * dt;
+    // a vehicle (src/seats.ts) takes its own time to get going and to stop, and stops faster when the keys ask for the other way (its brake)
+    const sp0 = seatPace(me.kind, !!l && tx * s.vx + tz * s.vz < 0), aT = sp0 ? sp0.accT : M.accT, dT = sp0 ? sp0.decT : M.decT;
+    const top = Math.max(walk, Math.hypot(tx, tz), Math.hypot(s.vx, s.vz)), rate = top / (l ? aT : dT) * (s.air ? mv.air : 1) * dt;
     const ex = tx - s.vx, ez = tz - s.vz, el = Math.hypot(ex, ez); if (el <= rate) { s.vx = tx; s.vz = tz; } else { s.vx += ex / el * rate; s.vz += ez / el * rate; }
   }
   // in the air: up and down under gravity, landing dips the view and the gun

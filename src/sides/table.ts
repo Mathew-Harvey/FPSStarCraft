@@ -85,6 +85,29 @@ export const CHAIN: Record<'blade' | 'bite' | 'tusk', Chain> = {
   bite: { open: .12, mul: [1, 1.15, 1.6], rush: .25, wind: .05, reach: 2.6, cone: .4 },
   tusk: { open: .25, mul: [1, 1.2, 1.7], rush: .35, wind: .22, reach: 4.4, cone: .3 },
 };
+/** Close fighting (stage 9b), for every style that swings, bites, gores or slams. Only the driven body uses it; online the step is ordinary
+ *  movement of the player's own body, so the server needs no new message.
+ *  Target pull: when a swing starts, an enemy within the swing's reach + `extra` metres and within `cone` degrees of the crosshair draws the
+ *  body toward it: a step of up to `pull` metres over `pullT` seconds (stopping `gap` metres short of its edge), never through cover or a body,
+ *  never over a ledge (a ground step taller than the terrain's own step) and never from a crouch while standing still; the view turns at
+ *  most `turn` degrees toward the point it will hit. Nothing in the cone: no pull.
+ *  Contact: a landed hit holds the view model at its contact pose (the freeze in src/hitfx.ts, FREEZE.melee or FREEZE.weak on a weak point),
+ *  the camera is pushed `push` metres toward the hit and eases back over `pushT` seconds, and the stroke's mark stays on the body `markT`.
+ *  A clear miss carries the swing `over` times as far past the centre and takes `overT` seconds to come back (the wait itself is the
+ *  chain's, unchanged). The chain's window shows on the view model as a held, lifted pose with a glint for its length. */
+export interface MeleeDial { pull: number; pullT: number; extra: number; cone: number; gap: number; turn: number; push: number; pushT: number; markT: number; over: number; overT: number }
+export const MELEE: Record<'blade' | 'bite' | 'tusk' | 'slam', MeleeDial> = {
+  blade: { pull: 1.5, pullT: .12, extra: 1.5, cone: 25, gap: .5, turn: 6, push: .06, pushT: .16, markT: .4, over: 1.6, overT: .45 },
+  bite: { pull: 1.5, pullT: .12, extra: 1.5, cone: 25, gap: .35, turn: 6, push: .07, pushT: .14, markT: .4, over: 1.5, overT: .4 },
+  // the Mulcher's tusks are heavy: the same pull, a harder push and a longer swing through on a miss
+  tusk: { pull: 1.5, pullT: .12, extra: 1.5, cone: 25, gap: .6, turn: 6, push: .1, pushT: .2, markT: .4, over: 1.4, overT: .55 },
+  // a slam steps in as its wind-up starts (the Warden's blast lands 3.4 m ahead)
+  slam: { pull: 1.5, pullT: .12, extra: 1.5, cone: 25, gap: 2.2, turn: 6, push: .08, pushT: .2, markT: .4, over: 1.2, overT: .4 },
+};
+/** Kinds whose close-fighting dials differ from their style's: the Reedwalker's slam lands far off where it looks, so it never steps. */
+export const MELEE_KIND: Record<string, Partial<MeleeDial>> = { reedwalker: { pull: 0, turn: 0 }, gnatwing: { pull: 0 } };
+/** A kind's close-fighting dials, or null for a kind that does not fight close. */
+export const meleeOf = (kind: string): MeleeDial | null => { const r = KINDS[kind]; if (!r || !(r.style in MELEE)) return null; return { ...MELEE[r.style as keyof typeof MELEE], ...(MELEE_KIND[kind] || {}) }; };
 /** The blade's lunge (right mouse): `dist` metres in `t` seconds; its strike is worth `mul` of the hit; `heat` added; `cd` between lunges. */
 export const LUNGE = { dist: 7, t: .22, mul: 1.4, heat: .3, cd: 2.2 };
 /** The pounce (right mouse held): charges to full in `chargeT`; the leap covers `d0` + `d1` x charge metres and lands with a bite worth

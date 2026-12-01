@@ -594,6 +594,26 @@ export function testAudio(c: AudioContext | null, names: string[] = []) {
 /** The voices playing now, loudest first (for the tests). */
 export const playingVoices = () => voices.filter(v => !ctx || v.end >= ctx.currentTime).map(v => ({ name: v.name, pri: v.pri })).sort((a, b) => b.pri - a.pri);
 
+// ---- seat (stage 9b): the hum of a driven vehicle or flier. Show only. Nobody has listened to these yet: they are built from reading what
+// each should be. An engine is a low saw through a low pass that rises with speed; a hover a softer triangle with a slow beat; wings a
+// filtered noise that throbs at the wingbeat. One loop per split-screen seat; `kind` 'none' fades it out.
+const hums: ({ o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; n: AudioBufferSourceNode; ng: GainNode; kind: string } | null)[] = [null, null];
+export function seatHum(kind: 'engine' | 'hover' | 'wing' | 'none', speed: number, base = 55, time = 0) {
+  if (!ctx || !master) return; const t = ctx.currentTime, h0 = hums[seat];
+  if (kind === 'none' || !level) { if (h0) { h0.g.gain.setTargetAtTime(.0001, t, .1); h0.ng.gain.setTargetAtTime(.0001, t, .1); } return; }
+  let h = h0; if (!h) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), n = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.Q.value = 1.2; g.gain.value = .0001; ng.gain.value = .0001; nf.type = 'bandpass'; nf.frequency.value = 380; nf.Q.value = .8;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(master); n.buffer = noiseBuf; n.loop = true; n.connect(nf); nf.connect(ng); ng.connect(master); o.start(); o2.start(); n.start();
+    h = hums[seat] = { o, o2, f, g, n, ng, kind };
+  }
+  const k = Math.max(0, Math.min(1.5, speed)), beat = kind === 'wing' ? .5 + .5 * Math.sin(time * 26) : kind === 'hover' ? .85 + .15 * Math.sin(time * 5) : 1;
+  h.o.frequency.setTargetAtTime(base * (1 + .6 * k), t, .12); h.o2.frequency.setTargetAtTime(base * (kind === 'hover' ? 2.01 : 1.5) * (1 + .4 * k), t, .12); h.f.frequency.setTargetAtTime(260 + 900 * k, t, .12);
+  h.g.gain.setTargetAtTime((kind === 'wing' ? .012 : kind === 'hover' ? .03 : .045) * (.55 + .45 * k) * beat * level, t, .06);
+  h.ng.gain.setTargetAtTime((kind === 'wing' ? .05 : kind === 'hover' ? .02 : .01) * (.4 + .6 * k) * beat * level, t, .05);
+}
+/** A seat's brake or a flier's sharp climb: a short scrape (engine) or a puff of air (hover and wings). Show only. */
+export function seatCue(kind: 'brake' | 'lift', vol = 1) { if (kind === 'brake') { noise(.22, 1400, .14 * vol, 'bandpass'); tone(180, 90, .2, .05 * vol, 'sawtooth'); } else { noise(.3, 600, .1 * vol, 'lowpass'); } }
 export function drillSound(on: boolean, biting: boolean) {
   if (!ctx || !master || !level) return;
   if (on && !drillOsc) { drillOsc = ctx.createOscillator(); drillGain = ctx.createGain(); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 1.5; drillOsc.type = 'sawtooth'; drillGain.gain.value = .0001; drillOsc.connect(lp); lp.connect(drillGain); drillGain.connect(master); drillOsc.start(); }

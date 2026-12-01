@@ -63,6 +63,7 @@ const FR = (process.env.FRAMES || '').split(','), FRAMES = !!process.env.FRAMES 
 const shot = (p, name) => SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 80 }) : null;
 /** Each seat of this page's side: idle, then turning (the mouse swung right for half a second) and climbing for a flier. */
 async function seats(p, kinds) {
+  if (process.env.ARCONLY) return;   // ARCONLY=1: only the arc pictures
   for (const k of kinds) { const got = await p.evaluate(k => drive(k), k); if (got !== k) { console.log(`(no seat picture for ${k}: got ${got})`); continue; }
     await settle(p, 20); await shot(p, `seat-${k}-idle`);
     const fr = await measureFrame(p); check(fr.vm > 0 && fr.vm < 8, `${k}'s seat frame covers ${fr.vm}% of the screen (above 0, under 8%) and ${fr.mid}% of the centre box`);
@@ -111,7 +112,7 @@ try {
     const r = await measure(ip);
     check(r.vm < T.breacher && r.mid === 0, `breacher at rest: the shield covers ${r.vm}% of the screen (under ${T.breacher}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}`);
     if (framesOf('ironhold')) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
-      await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.keys.add('KeyC'); g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); g.keys.add('KeyC'); } });
+      await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); }   /* the rifle held with a grenade ready: the grenade's arc shows (C would throw it, and the guide goes while it waits) */ });
       const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
       check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
     await ip.close();

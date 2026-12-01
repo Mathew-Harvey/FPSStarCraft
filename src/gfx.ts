@@ -304,6 +304,12 @@ void main(){
   float sh=shadowAt(vW+wn*.07);
   // Clouds go over: their shadows slide across the land, soft-edged, and whatever stands under one is in shade until it has passed.
   if(uCloudK>0.&&!isOrthographic){ float cs=vnoise(vW.xz*.016+uCloudO)*.62+vnoise(vW.xz*.041+uCloudO*1.6+5.)*.38; sh*=1.-uCloudK*smoothstep(uCloudTh,uCloudTh+.1,cs); }
+  // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only 40% of it
+#ifdef GROUND
+  sh=mix(sh,1.,.45*uTop);
+#else
+  sh=mix(sh,1.,.6*uTop*step(.75,uFig));
+#endif
 #endif
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;

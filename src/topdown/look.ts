@@ -18,6 +18,7 @@ import { LOD } from '../meshes';
 import { isEnemy } from '../core/sides';
 import { isWorker } from '../data';
 import { SW } from './switch';
+import { see, unsee } from './see';
 // Stage M bench keys (see the uTopM uniform in gfx.ts)
 (() => { for (const [k, v] of Object.entries({ floor: 1, base: 1 })) if (SW[k] === undefined) SW[k] = v; })();
 
@@ -31,7 +32,7 @@ const DEF = { midPx: LOD.midPx, shadowLv: LOD.shadowLv };
 // Any draw that look() did not prepare (first person, the menu, a cut scene) gets the plain picture back, on that same frame.
 PRE_DRAW.unshift(() => { if (!stamped && active) reset(); stamped = false; });
 function reset() {
-  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
+  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0; unsee();
   if (pipeSet) { pipeSet.farInk = -1; pipeSet.topVig = 0; }
   LOD.far = -1; LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1;
 }
@@ -122,5 +123,5 @@ export function look(g: Game, C: Command, s: number) {
   SHARED.uCloudK.value *= Math.max(0, 1 - k);
   SHARED.uTopG.value = 1 + .8 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
   P.farInk = far; P.topVig = .22 * Math.min(1, k);
-  tagAll(g, dt); pools(g, C); easePools(dt);
+  tagAll(g, dt); pools(g, C); easePools(dt); see(g, C, dt);   // stage R: buildings that let the crew show through (see.ts)
 }

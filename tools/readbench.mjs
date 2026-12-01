@@ -16,6 +16,7 @@
 //   A row already in <out>/frames.csv is not taken again, so a run that stops can be started again with the same line.
 //   set={json} merges dials into the page's read rules (src/gfx.ts READ) first, for trying a setting without a build.
 //   one=1 takes every side in one match (Ironhold against the Gloam, the Veyl art fetched as well): quicker, for test/readable.mjs.
+//   only=kind:ground,... takes just those kinds on just those grounds (kinds= and grounds= must still name them).
 //   shots=0 keeps no pictures (faster). DIST=<path to a dist folder> measures another build. BROWSER=<path> runs another Chromium binary.
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
@@ -28,7 +29,7 @@ const require = createRequire(join(ROOT, 'package.json')); const { chromium } = 
 const OUT = process.argv[2]; if (!OUT) { console.log('usage: node tools/readbench.mjs <out> [sides=i,v,g] [grounds=...] [lights=...] [dists=...] [kinds=...] [shots=1]'); process.exit(1); }
 const opt = Object.fromEntries(process.argv.slice(3).map(a => a.split('=')));
 const SIDES = (opt.sides || 'i,v,g').split(','), GROUNDS = (opt.grounds || 'road,open,rock,creep,veyl').split(','), LIGHTS = (opt.lights || 'day,dusk,storm').split(','), DISTS = (opt.dists || '10,30,60').split(',').map(Number);
-const ONLY = opt.kinds ? opt.kinds.split(',') : null, SHOTS = opt.shots !== '0', [W, H] = (opt.size || '1600x900').split('x').map(Number);   // size=1280x720 for a quicker run
+const ONLY = opt.kinds ? opt.kinds.split(',') : null, PAIRS = opt.only ? opt.only.split(',') : null, SHOTS = opt.shots !== '0', [W, H] = (opt.size || '1600x900').split('x').map(Number);   // size=1280x720 for a quicker run
 const LIGHT = { day: [14, 'clear'], dusk: [18.8, 'clear'], storm: [14, 'dust'] };
 const FAC = { i: 0, v: 1, g: 2 };
 mkdirSync(join(OUT, 'frames'), { recursive: true });
@@ -237,7 +238,7 @@ async function session(map, grounds, kindsOf, foeF) {
     for (const gr of grounds) {
       if (!info.spots[gr]) { console.log('no spot for', gr); continue; }
       for (const k of kinds) {
-        if (ONLY && !ONLY.includes(k)) continue;
+        if (ONLY && !ONLY.includes(k)) continue; if (PAIRS && !PAIRS.includes(k + ':' + gr)) continue;
         const todo = LIGHTS.flatMap(li => DISTS.map(d => [li, d])).filter(([li, d]) => !done.has(key(k, gr, li, d))); if (!todo.length) continue;
         if (taken >= MAXF) return true;   // a fresh browser for the rest: a page that has drawn many frames grows until it crashes
         const air = await p.evaluate((k) => !!__ore.reg.UNIT[k].air, k);

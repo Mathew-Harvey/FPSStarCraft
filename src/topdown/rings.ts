@@ -13,6 +13,8 @@ import { isEnemy } from '../core/sides';
 import { PRE_DRAW } from '../gfx';
 import { Marks, MK, makeMarks, rgb } from './marks';
 import { SW } from './prefs';
+import { AIRV, ringY } from './air';
+import type { Unit } from '../data';
 
 export const RING = { r: 1.35, minPx: 9, turn: 20 * Math.PI / 180, pop: 1.35, popT: .12, pad: .8, hotA: .7, y: .07 };
 const PAPER = rgb(0xf4ead2), GRN = rgb(0x8be04e), MAG = rgb(0xff4f9a), YEL = rgb(0xffc21a);
@@ -29,27 +31,34 @@ export function rings(g: Game, on: boolean) {
   if (!M) { M = makeMarks(g.scene, 400, 3, true); PRE_DRAW.push(hideOld); }
   const pxm = g.hud.H / (2 * C.h), mpp = 1 / pxm, now = g.pipe.time, spin = now * RING.turn, y = RING.y;
   M.begin(mpp * 8); LAST.sel = LAST.hot = LAST.wind = 0;
+  // a flier's ring floats at its body (src/topdown/air.ts): `ry` is its height, `rk` keeps it the size on screen a ring on the ground
+  // would be, `rr` caps its radius; a small dot stays on the ground under it
+  const cp = g.cam.position; let ry = y, rk = 1, fly = false;
+  const at = (u: Unit) => { const l = ringY(u, g); fly = l > 0; if (!fly) { ry = y; rk = 1; return; } ry = l;
+    rk = Math.hypot(cp.x - u.pos.x, cp.y - l, cp.z - u.pos.z) / Math.max(1e-3, Math.hypot(cp.x - u.pos.x, cp.y - y, cp.z - u.pos.z)); };
+  const rr = (u: Unit, r: number) => fly ? Math.min(Math.max(RING.minPx * mpp, AIRV.ringMax), r) * rk : r;
+  const dot = (u: Unit, col: number[]) => { if (fly) M!.add(MK.Thin, u.pos.x, y, u.pos.z, AIRV.dotPx * mpp, AIRV.dotPx * mpp, 0, 0, col, AIRV.dotA); };
   // picked
   for (const id of [...since.keys()]) if (![...C.sel].some(u => u.id === id)) since.delete(id);
   for (const u of C.sel) {
     if (!u.alive || u.inside || !u.obj.visible) continue; if (!since.has(u.id)) since.set(u.id, now);
     const t = Math.min(1, (now - since.get(u.id)!) / RING.popT), pop = 1 + (RING.pop - 1) * (1 - t) * (1 - t);
-    const r = Math.max(RING.minPx * mpp, UNIT[u.kind].rad * RING.r) * pop;
-    M.add(MK.Sel, u.pos.x, y, u.pos.z, r, r, spin + u.id * .7, 0, isWorker(u.kind) ? GRN : PAPER); LAST.sel++;
+    at(u); const r = rr(u, Math.max(RING.minPx * mpp, UNIT[u.kind].rad * RING.r)) * pop, c = isWorker(u.kind) ? GRN : PAPER;
+    M.add(MK.Sel, u.pos.x, ry, u.pos.z, r, r, spin + u.id * .7, 0, c); dot(u, c); LAST.sel++;
   }
   if (C.selB && C.selB.alive) { const b = C.selB; M.add(MK.Rect, b.pos.x, y, b.pos.z, b.hx + RING.pad, b.hz + RING.pad, 0, 0, PAPER); }
   // pointed at
   const hot = C.hot, foe = C.hotFoe;
-  if (hot && !C.sel.has(hot)) { const r = Math.max(RING.minPx * mpp, UNIT[hot.kind].rad * RING.r); M.add(MK.Thin, hot.pos.x, y, hot.pos.z, r, r, 0, 0, PAPER, RING.hotA); LAST.hot++; }
+  if (hot && !C.sel.has(hot)) { at(hot); const r = rr(hot, Math.max(RING.minPx * mpp, UNIT[hot.kind].rad * RING.r)); M.add(MK.Thin, hot.pos.x, ry, hot.pos.z, r, r, 0, 0, PAPER, RING.hotA); dot(hot, PAPER); LAST.hot++; }
   if (foe && !hot) {
-    const r = Math.max(RING.minPx * mpp, UNIT[foe.kind].rad * RING.r) * 1.08, fighters = [...C.sel].some(u => !isWorker(u.kind));
-    if (fighters) M.add(MK.Tick, foe.pos.x, y, foe.pos.z, r, r, Math.PI / 4 - spin * .5, 0, MAG); else M.add(MK.Thin, foe.pos.x, y, foe.pos.z, r, r, 0, 0, MAG, RING.hotA); LAST.hot++;
+    at(foe); const r = rr(foe, Math.max(RING.minPx * mpp, UNIT[foe.kind].rad * RING.r)) * 1.08, fighters = [...C.sel].some(u => !isWorker(u.kind));
+    if (fighters) M.add(MK.Tick, foe.pos.x, ry, foe.pos.z, r, r, Math.PI / 4 - spin * .5, 0, MAG); else M.add(MK.Thin, foe.pos.x, ry, foe.pos.z, r, r, 0, 0, MAG, RING.hotA); dot(foe, MAG); LAST.hot++;
   }
   // wind-ups, ours and the foes' that can be seen
   for (const u of g.units) {
     const c = u.cast; if (!c || !u.alive || u.inside || !u.obj.visible) continue; const a = abilityOf(u.kind, c.key); if (!a || a.cast <= 0) continue;
-    const f = Math.max(0, Math.min(1, 1 - c.t / a.cast)), r = Math.max((RING.minPx + 4) * mpp, UNIT[u.kind].rad * RING.r + 4 * mpp);
-    M.add(MK.Wind, u.pos.x, y, u.pos.z, r, r, 0, f, isEnemy(u.team, g.myTeam) ? MAG : YEL); LAST.wind++;
+    at(u); const f = Math.max(0, Math.min(1, 1 - c.t / a.cast)), r = rr(u, Math.max((RING.minPx + 4) * mpp, UNIT[u.kind].rad * RING.r + 4 * mpp)) + (fly ? 4 * mpp * rk : 0);
+    M.add(MK.Wind, u.pos.x, ry, u.pos.z, r, r, 0, f, isEnemy(u.team, g.myTeam) ? MAG : YEL); LAST.wind++;
   }
   M.end();
 }

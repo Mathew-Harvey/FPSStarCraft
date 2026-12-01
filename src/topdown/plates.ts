@@ -16,6 +16,7 @@ import { statusWords } from '../hud';
 import { hin } from './belt';
 import { SW } from './prefs';
 import { buildingChips } from './labels';
+import { lift } from './air';
 
 const V = new THREE.Vector3();
 /** The numbers, in HUD pixels. */
@@ -56,7 +57,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     const fight = g.time - u.lastHit < 3 || (!!u.target && (u.target as any).alive && (u.target as any).team !== u.team);
     const driven = !!u.pilot && u !== me && !!g.names[u.pilot];
     if (pipOnly ? !(sel || hurt || hot) : !(sel || hot || hurt || fight || driven)) continue;
-    V.set(u.pos.x, u.pos.y + UNIT[u.kind].headY, u.pos.z).project(cam); if (V.z > 1 || V.z < -1 || Math.abs(V.x) > 1.05 || Math.abs(V.y) > 1.05) continue;
+    V.set(u.pos.x, u.pos.y + lift(u, g) + UNIT[u.kind].headY, u.pos.z).project(cam); if (V.z > 1 || V.z < -1 || Math.abs(V.x) > 1.05 || Math.abs(V.y) > 1.05) continue;
     const x = (V.x * .5 + .5) * W, y = (-V.y * .5 + .5) * H;
     const w = pipOnly ? Math.max(PLATE.pipW[0], Math.min(PLATE.pipW[1], UNIT[u.kind].rad * PLATE.wK * pxm)) : Math.max(PLATE.wMin, Math.min(PLATE.wMax, UNIT[u.kind].rad * PLATE.wK * pxm));
     const name = driven ? g.names[u.pilot] : (hot || u === lone) && !pipOnly ? UNIT[u.kind].name : '';

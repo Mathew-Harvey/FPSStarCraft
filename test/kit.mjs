@@ -33,6 +33,8 @@ async function versus(foe) {
 }
 /** Makes `kind` on the host 25 m from the other half's body, and drives it in half `drv` (0 player one, 1 player two). */
 async function stage(drv, kind) {
+  // both halves' bodies must be bodies the host knows (a half can still hold its body from before the match started for a moment)
+  if (!await until(() => { const H = __ore.split().host; return [__ore.game, __ore.game2()].every(g => g.me && H.units.some(u => u.id === g.me.id)); }, null, 120000)) { console.log('  host bodies: ' + await p.evaluate(() => { const H = __ore.split().host; return [__ore.game, __ore.game2()].map(g => g.me ? `${g.me.kind}#${g.me.id} alive ${g.me.alive} team ${g.me.team} known ${H.units.some(u => u.id === g.me.id)}` : 'none').join(' | ') + ' · host ids ' + H.units.filter(u => u.pilot).map(u => `${u.kind}#${u.id} pilot ${u.pilot}`).join(',') + ` n ${H.units.length} phase ${__ore.game.phase}/${__ore.game2().phase}`; })); return false; }
   const id = await p.evaluate(([drv, kind]) => {
     const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), vh = H.units.find(u => u.id === V.me.id);
     // the other half's body stands in the open, 50 m out from its main building toward the middle of the map, and this body 25 m further

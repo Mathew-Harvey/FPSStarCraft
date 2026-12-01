@@ -65,6 +65,7 @@ try {
   check(/footsteps/.test(sub), `subtitles show a line for a staged sound: "${sub}"`);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/play-subtitles.jpg`, type: 'jpeg', quality: 85 });
   await p.evaluate(() => { __ore.game.feed('Quartermaster', 'Mind the seam, it is rich.', ''); });
+  await p.waitForFunction(() => /Quartermaster/.test(document.querySelector('#hud #subs').textContent), null, { timeout: 30000, polling: 40 }).catch(() => {});   // the line is drawn on the next frame
   const say = await p.evaluate(() => { const e = document.querySelector('#hud #subs'), r = e.getBoundingClientRect(); return (e.hidden || !r.height ? 'NOT SHOWN: ' : '') + e.textContent; });
   check(/Quartermaster/.test(say) && /seam/.test(say) && !/NOT SHOWN/.test(say), `subtitles show a spoken line: "${say}"`);
 

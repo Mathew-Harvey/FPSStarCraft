@@ -252,11 +252,15 @@ function glowOf(v: THREE.Object3D, veyl: boolean) {
   let o = GLOW.get(v); if (o) return o; GLOW_GEO ||= new THREE.SphereGeometry(1, 12, 8);
   // On a Gloam view model the sac sits on the right jaw (userData.R) where it does not cover the middle of the view; on a Veyl one, at the tip.
   const host: THREE.Object3D = !veyl && v.userData?.R ? v.userData.R : v;
-  host.updateMatrixWorld(true); const wb = new THREE.Box3().setFromObject(host, true), ws = host.getWorldScale(new THREE.Vector3()).x || 1;
-  if (wb.isEmpty()) wb.setFromCenterAndSize(host.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(.3, .3, .3).multiplyScalar(ws));
-  const size = wb.getSize(new THREE.Vector3()).length() / ws, wc = wb.getCenter(new THREE.Vector3()), h = wb.max.y - wb.min.y;
-  // the spot in the world (the top of the box, at its middle), then in the host's own frame
-  const at = host.worldToLocal(new THREE.Vector3(wc.x, veyl ? wb.max.y - h * .15 : wb.max.y - h * .2, wc.z));
+  // The box is measured in the host's own frame, not the world's: the spot is then the same whichever way the camera was pointing and
+  // whatever the jaw was doing on the frame this ran first (measured in the world, the "top" moved with the camera's pitch, and the ball
+  // sometimes sat a little inside the middle of the view).
+  host.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(host.matrixWorld).invert(), wb = new THREE.Box3(), M4 = new THREE.Matrix4(), bb = new THREE.Box3();
+  host.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh || !m.geometry) return; m.geometry.boundingBox || m.geometry.computeBoundingBox(); wb.union(bb.copy(m.geometry.boundingBox!).applyMatrix4(M4.multiplyMatrices(inv, m.matrixWorld))); });
+  if (wb.isEmpty()) wb.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(.3, .3, .3));
+  const size = wb.getSize(new THREE.Vector3()).length(), wc = wb.getCenter(new THREE.Vector3()), h = wb.max.y - wb.min.y;
+  // the spot (the top of the box, at its middle) in the host's own frame
+  const at = new THREE.Vector3(wc.x, veyl ? wb.max.y - h * .15 : wb.max.y - h * .2, wc.z);
   const mat = new THREE.MeshBasicMaterial({ color: veyl ? 0x8ff2ff : 0xb8f04a, transparent: true, opacity: .8, depthTest: false, depthWrite: false });
   const m = new THREE.Mesh(GLOW_GEO, mat); m.renderOrder = 30; m.position.copy(at); m.frustumCulled = false; m.layers.mask = v.layers.mask; host.add(m); GLOW.set(v, o = { m, mat, at, k: size / .6 }); return o;
 }

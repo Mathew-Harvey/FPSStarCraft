@@ -43,15 +43,20 @@ async function open(side) {
   return p;
 }
 /** The view model alone (layer 2) drawn on magenta: its share of the screen and of the centre box (the middle third across and up). */
-const measure = (p, frame = false) => p.evaluate(frame => {
+// GROW=0.03 measures against a box 3% of the screen larger on every side: used to find a view model that sits too near the box's edge
+const GROW = +(process.env.GROW || 0);
+const measure = (p, frame = false) => p.evaluate(([frame, G]) => {
   const g = __ore.game, rd = __ore.pipe.renderer, cam = g.cam, gl = rd.getContext(), was = cam.layers.mask;
   // a seat's frame piece (src/seats.ts) is measured on its own (measureFrame), not as part of the view model
   const seat = frame ? [] : cam.children.filter(c => c.userData.style && c.visible); for (const c of seat) c.visible = false;
   cam.layers.set(2); rd.setRenderTarget(null); rd.setClearColor(0xff00ff, 1); rd.clear(); rd.render(g.scene, cam); cam.layers.mask = was; for (const c of seat) c.visible = true;
   const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  let vm = 0, mid = 0; const box = [1e9, -1, 1e9, -1]; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw / 3 && x < bw * 2 / 3 && y > bh / 3 && y < bh * 2 / 3) { mid++; box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], bh - 1 - y); box[3] = Math.max(box[3], bh - 1 - y); } }
-  return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible), box: mid ? box : null };
-}, frame);
+  // what is in the box, when something is: every drawn piece on the view model layer whose middle lands in it, by its name and its parents' names
+  const who = () => { const out = []; g.scene.traverse(o => { if (!o.isMesh || !(o.layers.mask & 4)) return; let v = true; for (let q = o; q; q = q.parent) if (!q.visible) v = false; if (!v) return;
+    o.geometry.boundingBox || o.geometry.computeBoundingBox(); const c = o.geometry.boundingBox.getCenter(cam.position.clone()).applyMatrix4(o.matrixWorld).project(cam); if (Math.abs(c.x) < 1 / 3 + 2 * G && Math.abs(c.y) < 1 / 3 + 2 * G && c.z < 1) { let n = []; for (let q = o; q && q !== g.scene; q = q.parent) n.push(q.name || q.type); out.push(n.slice(0, 4).join('<')); } }); return out.slice(0, 6).join(' ; '); };
+  let vm = 0, mid = 0; const box = [1e9, -1, 1e9, -1]; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw * (1 / 3 - G) && x < bw * (2 / 3 + G) && y > bh * (1 / 3 - G) && y < bh * (2 / 3 + G)) { mid++; box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], bh - 1 - y); box[3] = Math.max(box[3], bh - 1 - y); } }
+  return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible), box: mid ? box : null, who: mid ? who() : '' };
+}, [frame, GROW]);
 /** The seat's frame piece alone: everything else on the camera (the view model, its pieces, the height mark) hidden for one measure. */
 const measureFrame = async p => {
   await p.evaluate(() => { const g = __ore.game; window.__hid = []; const hide = o => { if (o.visible) { o.visible = false; __hid.push(o); } };
@@ -102,7 +107,7 @@ try {
     await settle(gp, 40);
     if (SHOTS) await gp.screenshot({ path: `${SHOTS}/rest-${kind}.jpg`, type: 'jpeg', quality: 80 });
     const r = await measure(gp);
-    check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}${r.box ? ` (in the centre box: x ${r.box[0]}-${r.box[1]}, y ${r.box[2]}-${r.box[3]} from the top)` : ''}`);
+    check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}${r.box ? ` (in the centre box: x ${r.box[0]}-${r.box[1]}, y ${r.box[2]}-${r.box[3]} from the top; pieces there: ${r.who || 'none by its middle'})` : ''}`);
   }
   if (framesOf('gloam')) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
     await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });

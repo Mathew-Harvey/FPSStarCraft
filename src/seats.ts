@@ -39,7 +39,7 @@ export const VM_FIT: Record<string, Fit> = {
   // the Husk's dry pod lip overhead; the Mulcher's tusks and the Shellback's jaw plates, wider apart and lower
   husk: { mid: -.2 }, mulcher: { x: .06, y: .03 }, shellback: { y: .05, x: .04 },
   // the Quillback's snout and the Grazer's sacs down the middle, lower; the Seeder's sling arm and the Gnatwing's wing edges, higher
-  quillback: { mid: .06, y: .02 }, grazer: { y: .05, x: .04 }, seeder: { mid: -.06 }, gnatwing: { mid: -.05 },
+  quillback: { mid: .06, y: .03, x: .03 }, grazer: { y: .05, x: .04 }, seeder: { mid: -.06 }, gnatwing: { mid: -.05 },
   // the Breacher: the shield smaller and down at the bottom left, the scattergun lower and further right; both come back up when braced
   shield: { y: .16, s: .8, dx: -.03, ads: 0 }, scatter: { y: .14, dx: .08, s: .85, ads: 0 },
 };

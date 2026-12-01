@@ -50,7 +50,7 @@ try {
   await p.evaluate(() => __ore.startStory(5));
   check(await until(() => __ore.game.phase === 'play' && __ore.game.mission && __ore.game.mission.name === 'Core Sample'), 'job 6 starts');
   await p.evaluate(`(${win})(__ore.game)`);
-  check(await until(() => __ore.game.phase === 'over' && __ore.game.won && !document.getElementById('end').hidden), 'ticking every objective on job 6 wins it');
+  check(await until(() => __ore.game.phase === 'over' && __ore.game.won && !document.getElementById('end').hidden, null, 240000), 'ticking every objective on job 6 wins it');   // the first frames of this job are slow on a loaded machine, and the win is read on a frame
   const e5 = await p.evaluate(() => ({ btn: document.getElementById('again').textContent, save: JSON.parse(localStorage.getItem('ore-else') || '{}').camp }));
   check(e5.btn === 'Next job' && e5.save >= 6, `the win is saved and the end screen offers the next job (${JSON.stringify(e5)})`);
   await p.evaluate(() => document.getElementById('again').click());

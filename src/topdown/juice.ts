@@ -4,7 +4,8 @@
 //  - a white hit flash on bodies in view (HitFx does it up to 120 m; beyond, this does, twelve a frame at most);
 //  - a comic star on a hit over 8% of the body's health or every third small one, at max(.5 m, 10 px), for the far stops (HitFx draws its
 //    own up close): yellow on a foe, red on one of ours, teal on a shield;
-//  - damage numbers summed per body over .35 s: hits by the picked crew yellow 18 px, hits on ours red 14 px, crits 24 px, fourteen at most;
+//  - damage numbers summed per body over .35 s: hits by the picked crew or by an ability (any caster, 1.2 s after it goes off) yellow 20 px,
+//    hits on ours red 16 px, crits 26 px, each with a 3 px ink edge, fourteen at most;
 //  - "KO!" (or the kind's own word) at 26 px on a body that falls in view, red for ours, merged by the HUD into "KO! ×3", and a ring burst;
 //  - the words for blasts and falling buildings at 30 px, and a small camera kick (cam.ts);
 //  - tracers at least 2.5 px wide;
@@ -18,6 +19,7 @@ import type { Command } from '../command';
 import { offDice, L_FX, PRE_DRAW, V3, M } from '../gfx';
 import { UNIT, Unit, Building, fac } from '../data';
 import { unitRule } from '../core/registry';
+import { abilityOf } from '../core/ability';
 import { isEnemy } from '../core/sides';
 import { SW } from './switch';
 import { bump } from './cam';
@@ -39,7 +41,9 @@ const camFlat = (x: number, z: number) => { const c = G!.cam.position; return Ma
 let STYLE = false;
 function style() {
   if (STYLE || typeof document === 'undefined') return; STYLE = true; const s = document.createElement('style'); s.id = 'tdJuice';
-  s.textContent = '.fl.td-dy{color:#ffc21a}.fl.td-dr{color:#ff6a55}.fl.td-dc{color:#ffe56a}.fl.td-w{color:var(--yel)}.fl.td-wb{color:var(--red)}';
+  // numbers carry a 3 px ink edge drawn under the fill (L4), so a red number on our crew reads on orange ground
+  s.textContent = '.fl.td-dy{color:#ffc21a}.fl.td-dr{color:#ff6a55}.fl.td-dc{color:#ffe56a}.fl.td-w{color:var(--yel)}.fl.td-wb{color:var(--red)}'
+    + '.fl.td-dy,.fl.td-dr,.fl.td-dc{-webkit-text-stroke:3px #0e0d14;paint-order:stroke fill}';
   document.head.appendChild(s);
 }
 /** One float, at `px` HUD pixels on screen whatever the height (the HUD scales a float down by its distance; this undoes that). */
@@ -55,7 +59,7 @@ const SUMS = new Map<Unit, Sum>(); const NUMS: number[] = [];   // when each num
 function flush(s: Sum) {
   SUMS.delete(s.u); const t = G!.pipe.time; while (NUMS.length && t - NUMS[0] > .8) NUMS.shift(); if (NUMS.length >= 14 || s.amt < .5) return;
   const st = UNIT[s.u.kind]; TMP.set(s.u.pos.x, st.headY + .4, s.u.pos.z);
-  if (say(TMP, (s.crit ? 'CRIT ' : '') + Math.max(1, Math.round(s.amt)), s.crit ? 'td-dc' : s.cls, s.crit ? 24 : s.px)) NUMS.push(t);
+  if (say(TMP, (s.crit ? 'CRIT ' : '') + Math.max(1, Math.round(s.amt)), s.crit ? 'td-dc' : s.cls, s.crit ? 26 : s.px)) NUMS.push(t);
 }
 
 // ---------------------------------------------------------------- stars for the far stops
@@ -91,6 +95,18 @@ function drawStars(dt: number) {
 
 // ---------------------------------------------------------------- the wraps
 let flashes = 0, small = 0;
+/** L4: when each body's last ability goes off (its wind-up start, and the end of it). Stamped by a wrap on g.useAbility, and, for the bots'
+ *  casts (they call core useAbility, not g.useAbility), by a cooldown seen to jump up between two frames from above. */
+const CASTT = new WeakMap<Unit, [number, number]>(), CDS = new WeakMap<Unit, Record<string, number>>();
+function stamp(u: Unit, key: string) { const a = abilityOf(u.kind, key); if (a) { const t = G!.time; CASTT.set(u, [t, t + (a.cast || 0)]); } }
+function watchCasts(g: Game) {
+  for (const u of g.units) {
+    const cd = u.abCd; if (!u.alive || !cd) continue; let p = CDS.get(u); if (!p) CDS.set(u, p = {});
+    for (const k in cd) { const v = cd[k], was = p[k]; if (was !== undefined && v > was + .01) stamp(u, k); p[k] = v; }
+  }
+}
+/** Did this body's ability go off in the last 1.2 s (or is it going off)? */
+function cast(from: Unit | Building): boolean { const c = CASTT.get(from as Unit); return !!c && G!.time >= c[0] && G!.time < c[1] + 1.2; }
 function onHit(u: Unit, amt: number, from: Unit | Building | null, crit: boolean, shielded: boolean) {
   const g = G!, Cm = C!; if (!u.alive || !seen(u)) return;
   const ours = u.team === g.myTeam, frac = amt / Math.max(1, u.maxHp), st = UNIT[u.kind];
@@ -99,8 +115,8 @@ function onHit(u: Unit, amt: number, from: Unit | Building | null, crit: boolean
     if (flashes < 12) { flashes++; g.fx.flash(u.obj, .07); }
     if (frac > .08 || crit || ++small % 3 === 0) star(u.pos.x, st.bodyY, u.pos.z, shielded ? COL.shield : ours ? COL.ours : COL.foe);
   }
-  const by = !!from && (Cm.sel as Set<any>).has(from); if (!by && !ours) return;
-  let s = SUMS.get(u); if (!s) SUMS.set(u, s = { u, amt: 0, t: g.pipe.time, crit: false, cls: ours ? 'td-dr' : 'td-dy', px: ours ? 14 : 18 }); s.amt += amt; s.crit = s.crit || crit;
+  const by = !!from && ((Cm.sel as Set<any>).has(from) || cast(from)); if (!by && !ours) return;
+  let s = SUMS.get(u); if (!s) SUMS.set(u, s = { u, amt: 0, t: g.pipe.time, crit: false, cls: ours ? 'td-dr' : 'td-dy', px: ours ? 16 : 20 }); s.amt += amt; s.crit = s.crit || crit;
 }
 function onKill(u: Unit) {
   const g = G!, s = SUMS.get(u); if (s) flush(s); if (!seen(u)) return;
@@ -172,6 +188,8 @@ function attach(g: Game) {
   fx.kill = (u: Unit, from: any) => { kill(u, from); if (live()) offDice(() => onKill(u)); if (on && !g.evq && g.cmd.on && !g.cmd.map) fallen(g, u); };
   G2.explode = (p: THREE.Vector3, team: number, dmg: number, radius: number, from: any, mode: any = false) => { ex(p, team, dmg, radius, from, mode); if (live()) offDice(() => onBlast(p, team, radius, mode)); };
   G2.killBuilding = (b: Building) => { const was = b.alive; kb(b); if (was && live()) offDice(() => onFall(b)); };
+  // L4: an ability's hits are yellow whoever cast it; the wrap only notes the time, the rule runs as before
+  const ua = G2.useAbility.bind(g); G2.useAbility = (u: Unit, key: string, t?: any) => { const ok = ua(u, key, t); if (ok && on) stamp(u, key); return ok; };
   // L1: a blast's smoke, burst, scorch and crater sized for the height (see upB above)
   const pf = G2.puff.bind(g), pw = G2.pow.bind(g), sa = G2.scorchAt.bind(g), cr = G2.crater.bind(g);
   G2.puff = (p: THREE.Vector3, n: number, size: number, mat?: THREE.Material, up?: number, spread?: number, life?: number) => pf(p, n, upB() ? size * .6 : size, mat, up, spread, life);
@@ -189,6 +207,7 @@ export function juice(g: Game, Cm: Command, s: number) {
   if (s < .5 || !SW.juice) { on = false; if (stars) stars.visible = false; SUMS.clear(); SL.length = 0; frameT = -1; return; }
   if (!G) { G = g; C = Cm; style(); attach(g); makeStars(g); }
   on = true; const t = g.pipe.time, dt = frameT < 0 ? 0 : clamp(t - frameT, 0, .1); frameT = t; flashes = 0;
+  watchCasts(g);
   for (const s of [...SUMS.values()]) if (!s.u.alive || t - s.t >= .35) offDice(() => flush(s));
   drawStars(dt);
 }

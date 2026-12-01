@@ -70,8 +70,9 @@ try {
 
   // ---- 3. the first three steps of each side's lesson, by real keys
   for (const side of [0, 1, 2]) {
-    await p.evaluate(s => __ore.range.start({ side: s, lesson: true }), side);
-    await p.waitForFunction(() => __ore.range.of()?.lesson && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle(); await until(() => __ore.game.time > 3, null, 30);
+    // mark the match that is on now, so the wait below is for the new lesson and not the one before it (on a slow machine the old one was still up, W went down too early and the new lesson never saw it)
+    await p.evaluate(s => { __ore.game.__before = 1; __ore.range.start({ side: s, lesson: true }); }, side);
+    await p.waitForFunction(() => !__ore.game.__before && __ore.range.of()?.lesson && __ore.range.of().lesson.i === 0 && __ore.game.me && __ore.game.phase === 'play', null, { timeout: 600000 }); await settle(); await until(() => __ore.game.time > 3, null, 30);
     const step = () => p.evaluate(() => __ore.range.of().lesson.i);
     await snap(`lesson-${NAMES[side].toLowerCase()}-1`);
     await p.keyboard.down('KeyW'); const s1 = await until(() => __ore.range.of().lesson.i >= 1, null, 60); await p.keyboard.up('KeyW');

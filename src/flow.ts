@@ -219,13 +219,12 @@ export function pingEvent(g: Game, e: any[]) {
 /** The marks showing now, each followed to its enemy body while that body is seen (PING.follow seconds after it was last seen it stays put). */
 export function pingsNow(g: Game): Ping[] {
   const s = ST.get(g); if (!s) return []; const now = g.pipe.time;
-  s.pings = s.pings.filter(p => now - p.at < PING.life && (p.kind !== 'foe' || now - p.seen < PING.follow));
   for (const p of s.pings) {
     if (p.kind === 'foe') { const u = g.units.find(x => x.id === p.tid && x.alive); if (u && (!g.fog || g.fog.sees(u.pos.x, u.pos.z)) && u.obj.visible !== false) { p.x = u.pos.x; p.z = u.pos.z; p.seen = now; } }
     else if (p.kind === 'bld' && !g.buildings.some(b => b.id === p.tid && b.alive)) p.at = -99;
     else if (p.kind === 'drop' && g.loot && !g.loot.drops.some(d => d.id === p.tid)) p.at = -99;
   }
-  return s.pings.filter(p => now - p.at < PING.life);
+  s.pings = s.pings.filter(p => now - p.at < PING.life && (p.kind !== 'foe' || now - p.seen < PING.follow)); return s.pings;
 }
 
 // ---------------------------------------------------------------- call-outs
@@ -279,10 +278,10 @@ export function swapInput(g: Game, P: Set<string>, useKey: string): Unit | null 
 
 // ---------------------------------------------------------------- the best moment
 /** The person's own hit or kill (src/feel.ts logHit and Game.killUnit): kept for the best moment's score. */
-export function bestHit(g: Game, amt: number) { if (!shows(g) || !(amt > 0)) return; const s = st(g); s.ev.push({ t: g.time, dmg: amt, kill: 0, what: '' }); trimEv(s, g.time); }
+export function bestHit(g: Game, amt: number) { if (g.evq || !(amt > 0)) return; const s = st(g); s.ev.push({ t: g.time, dmg: amt, kill: 0, what: '' }); trimEv(s, g.time); }
 /** A kill by the person's own body: scored by size, weak point and the charged move. */
 export function bestKill(g: Game, u: Unit, weak: boolean) {
-  if (!shows(g) || !g.me) return; const s = st(g), me = g.me, pid = myPid(g), run = kitState(g).runs.some(r => r.pid === pid), c = chargedOf(me.kind);
+  if (g.evq || !g.me) return; const s = st(g), me = g.me, pid = myPid(g), run = kitState(g).runs.some(r => r.pid === pid), c = chargedOf(me.kind);
   const big = Math.max(1, Math.min(BEST.bigMax, u.maxHp / BEST.bigRef)), w = big * (weak ? BEST.weak : 1) * (run ? BEST.charged : 1);
   s.ev.push({ t: g.time, dmg: 0, kill: w, what: run && c ? c.name : KIT[me.kind]?.main.name || UNIT[me.kind]?.name || '' }); s.lastKind = me.kind; trimEv(s, g.time); scoreNow(g, s);
 }

@@ -439,7 +439,8 @@ void main(){
  *    `k` how far the paint goes to it, `glow` how much it lights itself.
  *  edge: a body's own edge, drawn so it holds on any ground: its ink line goes on the darker side of the outline, and a band `px` pixels wide (at 900 lines) inside the outline is taken lighter or
  *    darker, in the body's own colour, until it stands `dl` (0..1 lightness) off the ground just behind it; by `amt`, fully from `full` metres
- *    (none at half that); a lifted edge is full on the side toward the sun and the sky and `shade` of that on the side away. First person only (the post pass reads it where a body is flagged in the normal picture).
+ *    (none at half that); the step is taken as it comes out of the final grade; a lifted edge is full on the side toward the sun and the sky and `shade` of that on the side away,
+ *    full again and `darkK` times larger against ground darker than `dark` (a body's own shadow); no lift on parts thinner than about 2 x `thin` pixels. First person only (the post pass reads it where a body is flagged in the normal picture).
  *  shape: the far model of each kind in `kinds` ('*' all) drawn fuller by `far` times its height, its head by `head` times that (meshes.ts fatten;
  *    read once, when a far model is first unpacked).
  *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
@@ -452,7 +453,7 @@ export const READ = {
   ground: { from: 15, full: 25, to: 80, amt: .5 },
   shape: { far: .01, head: 1.5, kinds: ['chord', 'reedwalker', 'lyre', 'warden', 'cantor', 'choirmaster', 'flakkite', 'cantus', 'prism', 'gadfly', 'lancer'] as string[] },
   fog: { fig: .55 },
-  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45 },
+  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45, dark: .42, darkK: 1.5, thin: 1.1 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;
@@ -623,6 +624,11 @@ export function makeSky() {
 const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk,uFigEdge,uFigEdge2; uniform vec2 uFigCrease; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
+// a lightness as it comes out of the grade at the end of the post pass (the tint and lift, then the firmer curve), near enough: the curve
+// presses darks together, so a step drawn in the dark has to be larger than the same step in the light to read the same on screen
+float grd(float v){ v=v*dot(uTint,vec3(.3,.59,.11))+dot(uLift,vec3(.3,.59,.11)); v=clamp(v,0.,1.); return mix(v,v*v*(3.-2.*v),min(1.,.75+.13*uPunch)*uGrit); }
+// the lightness that comes out of the grade as g (the inverse of grd, found by halving)
+float ungrd(float g){ float a=0., b=1.; for(int i=0;i<8;i++){ float m=(a+b)*.5; if(grd(m)<g) a=m; else b=m; } return (a+b)*.5; }
 float edgeAt(vec2 u, vec2 sp, float fg){
   float d0=lin(u);
   // Ink is drawn as if on the object, not on the screen: it narrows as the thing gets further away,
@@ -701,23 +707,34 @@ void main(){
       else { vec2 q=vUv+dv*(r+2.5*uPx+1.); if(texture2D(tN,q).a>.5){ bc+=texture2D(tC,q).rgb; nb+=1.; } } }
     if(onB>.5){ sm+=lc; nin+=1.; } else { bc+=col; nb+=1.; }
     float ne=smoothstep(0.,2.,ou);
-    if(ne>0.&&nb>0.&&nin>0.){ bc/=nb; float lm=sm/nin, lb=dot(bc,vec3(.3,.59,.11)), df=lm-lb, want=uFigEdge.y;
+    if(ne>0.&&nb>0.&&nin>0.){ bc/=nb; float lm=sm/nin, lb=dot(bc,vec3(.3,.59,.11)), df=lm-lb, Gm=grd(lm), Gb=grd(lb), want=uFigEdge.y;
       // A body's own edge: along the inside of its outline, a band a few pixels wide is drawn lighter where the ground just behind it is
       // darker, and darker where the ground is lighter, only as far as it takes for the step across the outline to read. The band keeps
       // the body's own colour (the patch is scaled by one amount, so its drawing stays), and where it already stands clear nothing changes.
-      float sg=df>.03?1.:df<-.03?-1.:(lb<.45?1.:-1.); if(abs(df)<want){ if(sg>0.&&lb+want>.95) sg=-1.; if(sg<0.&&lb-want<.04) sg=1.; }
+      // The step is measured as it will come out of the grade (grd), so a dark body in front of its own dark shadow is lifted far enough.
+      float sg=df>.03?1.:df<-.03?-1.:(lb<.45?1.:-1.); if(abs(Gm-Gb)<want){ if(sg>0.&&Gb+want>grd(.95)) sg=-1.; if(sg<0.&&Gb-want<grd(.04)) sg=1.; }
       // the ink goes on the darker side: inside a body that is (or is drawn) darker than its ground, outside one that is lighter
       edge*=mix(1.,onB>.5?step(sg,0.):step(0.,sg),ne*on);
-      if(onB>.5&&abs(df)<want){
-        float lt=clamp(lb+sg*want,.04,.95), k=lt/max(lm,.02); vec3 c2;
+      // a lifted edge is a drawn edge light: the full step where the surface turns toward the sun or the sky, a share of it (READ.edge.shade)
+      // on the side turned away, so it reads as light on the body and not as a ring drawn round it; against ground darker than
+      // READ.edge.dark (a body's own shadow) the side away takes the full step as well, since nothing less shows there
+      // (and a larger step there, READ.edge.darkK times, since the grade presses those darks together hardest)
+      float dk=smoothstep(uFigEdge2.y,uFigEdge2.y*.5,lb), lw=sg>0.?mix(uFigEdge2.x,1.,max(smoothstep(-.2,.6,dot(nrm(vUv).xy,normalize(uSun+vec2(0.,.6)))),dk))*mix(1.,uFigEdge2.w,dk):1.;
+      float wt=want*lw;
+      if(onB>.5&&abs(Gm-Gb)<wt){
+        // no edge light on a part thinner than about two pixels (READ.edge.thin): a thin rod or a ring broken up into pixels would
+        // come out as a scatter of light dots and not as a line. Thin is where, in three or four of the four directions across, both
+        // sides lie off the body a pixel or so out.
+        float tr=uFigEdge2.z*max(uPx,1.), nt=0.;
+        for(int i=0;i<4;i++){ float a=float(i)*.7854+.39; vec2 dv=vec2(cos(a),sin(a))*tr/uRes; nt+=step(.5,texture2D(tN,vUv+dv).a)*step(.5,texture2D(tN,vUv-dv).a); }
+        float thin=uFigEdge2.z>0.?1.-smoothstep(2.,3.,nt):1.;
+        float lt=clamp(ungrd(clamp(Gb+sg*wt,0.,1.)),.04,.95), k=lt/max(lm,.02); vec3 c2;
         if(sg<0.) c2=col*k;
         else { c2=min(col*min(k,4.),vec3(1.)); float l2=lm*min(k,4.);
           // a body too dark to lift by scaling goes toward a light tint of its own colour, never toward white
           if(l2<lt){ vec3 hb=col/max(max(col.r,max(col.g,col.b)),.004), hl=mix(hb,vec3(1.),.12); float lh=dot(hl,vec3(.3,.59,.11)); c2=mix(c2,hl,clamp((lt-l2)/max(lh-l2,.02),0.,1.)); } }
-        // a lifted edge is a drawn edge light: full where the surface turns toward the sun or the sky, a share of it (READ.edge.shade)
-        // on the side turned away, so it reads as light on the body and not as a ring drawn round it
-        float lw=sg>0.?mix(uFigEdge2.x,1.,smoothstep(-.2,.6,dot(nrm(vUv).xy,normalize(uSun+vec2(0.,.6))))):1.;
-        col=mix(col,c2,ne*on*lw); } } }
+        // the band is full out to its width (one look of the eight across the outline is enough), so it is a line of even width and not a fade
+        col=mix(col,c2,smoothstep(0.,1.,ou)*on*(sg>0.?thin:1.)); } } }
   col=mix(col,vec3(.05,.045,.075),min(1.,edge*.95));
   // Lights spill: lamps, visors, fire and crystals glow into the air round them, tightly and then in a wide soft halo.
   if(uGlow>0.){ vec3 gl=(texture2D(tB,vUv).rgb*1.15+texture2D(tB2,vUv).rgb*1.25+texture2D(tB3,vUv).rgb*1.25)*uGlow;
@@ -898,7 +915,7 @@ vNrm=normalize(transformedNormal);
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
     const R = READ; S.uFigFar.value.set(R.far.start, R.far.end, R.far.amt, R.far.hatch); S.uFigBias.value = R.far.bias; S.uFigFar2.value.set(R.far2.start, R.far2.end, R.far2.bias, R.far2.amt); S.uFigRim.value.set(R.rim.near, R.rim.far, R.rim.d0, R.rim.d1);
     S.uGndBand.value.set(R.ground.from, R.ground.full, R.ground.to, R.ground.amt); for (let i = 0; i < 3; i++) { const b = R.band[i], a = R.accent[i]; FIG_BAND[i].value.set(b.l, b.k, b.sat, b.lift); FIG_ACC[i].c.value.set(a.c[0], a.c[1], a.c[2], a.k); FIG_ACC[i].g.value = a.glow; }
-    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full); u.uFigEdge2.value.set(R.edge.shade, 0, 0, 0);
+    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full); u.uFigEdge2.value.set(R.edge.shade, R.edge.dark, R.edge.thin, R.edge.darkK);
   }
   /** Renders the scene with shadows centred on `focus`, covering `span` metres. */
   draw(scene: THREE.Scene, cam: THREE.PerspectiveCamera | THREE.OrthographicCamera, focus: THREE.Vector3, span: number, shadows = false) {

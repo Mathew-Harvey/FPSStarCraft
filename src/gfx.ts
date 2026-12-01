@@ -307,6 +307,8 @@ void main(){
   // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only a fifth of it
 #ifdef GROUND
   sh=mix(sh,1.,.45*uTop);
+#elif defined(BLOOM)
+  sh=mix(sh,1.,.45*uTop*uTopM.y);   // [topdown] (stage M2) and so does the creep, which is ground too
 #else
   sh=mix(sh,1.,.8*uTop*step(.75,uFig));
 #endif
@@ -384,9 +386,13 @@ void main(){
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
     vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
-    col=mix(col,tc*tk*gG,uTop);
 #ifdef BLOOM
-    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
+    // [topdown] (stage M2) creep's paint is so dark that tk tops out: it takes a steeper squeeze of its own, and less extra grey
+    float tkB=mix(tk,min(4.,.24*pow(tL,-.9)),uTopM.y*(1.-.75*nt));   // by night the lift (uTopG) already does most of it
+    col=mix(col,tc*tkB*gG,uTop);
+    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),mix(.25,.1,uTopM.y)*uTop);
+#else
+    col=mix(col,tc*tk*gG,uTop);
 #endif
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it

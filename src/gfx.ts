@@ -121,7 +121,7 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
-#define TOP_POOL 1.9
+#define TOP_POOL 1.35
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
@@ -360,10 +360,10 @@ void main(){
   if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
     float tp=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06; tp=max(tp,P.w*(1.-smoothstep(.55,1.,dd))); }
     // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
-    vec3 tg=mix(col,vec3(tL),.35+.45*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
+    vec3 tg=mix(col,vec3(tL),.5+.45*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
 #if defined(GROUND)
-    // a pool lights the squeezed ground and warms it, and gives back some of its colour
-    col=mix(col,mix(tg,col,.4*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.06,.96,.82)*TOP_POOL,tp*uTop);
+    // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
+    col=mix(col,mix(tg,col,.15*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.03,.98,.9)*TOP_POOL,tp*uTop);
 #elif defined(CLIFF)||defined(BLOOM)
     col=mix(col,tg*tk*uTopG,uTop*.8);
 #ifdef BLOOM

@@ -895,3 +895,4 @@ body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abi
 .hud .abil.kit div.kc .k{font-size:15px;line-height:17px;min-width:16px;left:-6px;bottom:-8px}
 .hud .abil.kit div.kc b,.hud .abil.kit div.kc em{font-size:15px}
 .hud.slim .ammo .l .k,.ammo .l .k{font-size:15px}
+.hud.slim .feed b{font-size:15px}

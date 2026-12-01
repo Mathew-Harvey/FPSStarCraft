@@ -59,6 +59,11 @@ export const DEF = {
   subs: 0, subBg: .6, subSize: 1,
   /** Camera shake and screen flash strength, 0 to 1; reduce motion sets both to 0.3 and turns off head bob and the landing dip. */
   shake: 1, flash: 1, calm: false,
+  // match flow (stage 13, src/flow.ts)
+  /** At the end of a match, a replay of the player's best few seconds before the result card. */
+  best: true,
+  /** The 3-2-1 at the start of a match. */
+  count: true,
 };
 export type Opts = typeof DEF;
 /** The live values. Options changes them; the HUD, the input code and the camera read them. */
@@ -109,6 +114,8 @@ export const ROWS: Row[] = [
   R('shake', 'aids', 'Camera shake', 'How much blasts and hits shake the view.', 'range', { min: 0, max: 1, step: .05, pct: true }),
   R('flash', 'aids', 'Screen flash', 'Hit flashes, the kill freeze, the low health edge and charged move washes.', 'range', { min: 0, max: 1, step: .05, pct: true }),
   R('calm', 'aids', 'Reduce motion', 'Shake and flash at 30%, no head bob and no dip on landing.', 'check'),
+  R('best', 'video', 'Best moment replay', 'At the end of a match, a replay of your best few seconds before the results. Space skips it.', 'check'),
+  R('count', 'video', 'Start countdown', 'A 3, 2, 1 at the top of the screen as a match starts.', 'check'),
 ];
 
 /** Reads saved values over the defaults: anything missing, of the wrong type or out of its limits keeps the default. */

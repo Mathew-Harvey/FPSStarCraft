@@ -106,6 +106,11 @@ const synth = {
   card: () => { noise(.2, 300, .5); tone(110, 55, .3, .35, 'sawtooth'); },
   alarm: () => { tone(520, 520, .18, .22); later(() => tone(390, 390, .22, .22), 200); },
   callout: () => { tone(520, 780, .08, .14, 'triangle'); },
+  /** A ping's mark landing (stage 13, src/flow.ts): two rising notes, and for "Danger here" two falling ones, sharper. */
+  mark: (danger = false) => { if (danger) { tone(880, 660, .08, .16, 'square'); later(() => tone(700, 520, .1, .14, 'square'), 90); } else { tone(660, 880, .06, .13, 'triangle'); later(() => tone(990, 990, .08, .1, 'triangle'), 70); } },
+  /** The 3-2-1 at the start of a match (stage 13): a tick for each number, and on 0 the side's opening: Ironhold a struck shift bell, Veyl a held
+   *  chord, Gloam a low wet swell. */
+  count: (n = 3, side = 0) => { if (n > 0) { tone(n === 1 ? 660 : 520, n === 1 ? 660 : 520, .09, .14, 'triangle'); return; } if (side === 1) { [523, 659, 784].forEach(f => tone(f, f * 1.01, .7, .09, 'sine')); } else if (side === 2) { tone(70, 140, .6, .3, 'sawtooth'); noise(.4, 500, .2); } else { tone(392, 392, .5, .2, 'triangle'); tone(784, 780, .4, .08, 'square'); noise(.05, 4000, .2, 'highpass'); } },
   /** Magazine out, magazine in, then the bolt, spread across however long this gun takes. */
   reload: (dur = 1.5, gun = GUN.kind) => { if (gun === 'breacher') { for (let i = 0; i < 3; i++) later(() => noise(.04, 1800, .26, 'bandpass'), dur * (180 + i * 200)); later(() => { noise(.08, 1200, .3, 'bandpass'); tone(160, 110, .04, .12, 'square'); }, dur * 860); return; } noise(.05, 3000, .25, 'highpass'); tone(500, 300, .03, .08); later(() => { noise(.07, 1400, .32, 'bandpass'); tone(180, 120, .05, .16, 'square'); }, dur * 520); later(() => { noise(.04, 3600, .3, 'highpass'); tone(700, 900, .04, .1, 'triangle'); }, dur * 860); },
   // Each gun the player fires has its own voice. `low` rises from 0 to 1 over the last quarter of the magazine, so the gun sounds emptier as it runs dry.
@@ -406,6 +411,8 @@ const sampled: typeof synth = {
   card: () => { S('thud_soft', .6); S('knock_deep', .3); S('card', .42); },
   alarm: () => { S('bell', .42, { lp: 5000 }); S('bell', .34, { at: .32, rate: .84, lp: 4500 }); },
   callout: () => { S('rocker_soft', .38); S('knock', .18, { rate: 1.4 }); },
+  mark: (danger = false) => { S('rocker_soft', .4, { rate: danger ? .8 : 1.2 }); if (danger) { S('bell', .3, { at: .05, rate: 1.3, lp: 5000 }); S('bell', .26, { at: .17, rate: 1.1, lp: 4500 }); } else { chime(880, .16, .06, .01); chime(1174.7, .2, .05, .08); } },
+  count: (n = 3, side = 0) => { if (n > 0) { S('ui_button', .6, { rate: n === 1 ? 1.25 : 1 }); return; } if (side === 1) { chime(523.3, .9, .08); chime(659.3, .9, .07, .02); chime(784, .9, .06, .04); } else if (side === 2) { S('thunk', .5, { rate: .6 }); chime(110, .7, .07, .02); } else { S('bell', .55, { lp: 5200 }); S('metal', .3, { rate: 1.2, at: .02 }); } },
   // Three steps you hear, spread over the gun's reload time: mag out, mag in, then the bolt (or the ready click). The scattergun is shells
   // pushed in one by one and a pump; the Long Rifle has a heavy bolt; the rivet pistol is lighter all through. `gun` is the body's kind.
   reload: (dur = 1.5, gun = GUN.kind) => {

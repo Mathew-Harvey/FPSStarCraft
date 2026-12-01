@@ -22,6 +22,7 @@ import { logHit } from './feel';
 import { takeMoves, moveCode, hearClock, hearBody, smoothBody, hearDriver, fixDriver, resetDriver, moveReport } from './netmove';
 import { rewindFor, aimMeets, REWOUND } from './rewind';
 import { pingTick } from './netping';
+import { flowSnap, flowFromSnap, serverPing, serverCall, pingEvent, callEvent } from './flow';
 
 const KINDS = Object.keys(UNIT) as Kind[], BKINDS = Object.keys(BLD) as BKind[], UPS: UpKey[] = UPGRADES.map(u => u.key), ORD = ['guard', 'amove', 'follow', 'raid'] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -87,6 +88,7 @@ export class Wire {
     };
     // Extra fields only some bodies have: energy, effects, height and the carrier it rides in. Only for bodies this side is sent.
     { const sent = new Set<number>(u.map(r => r[0] as number)); out.ux = g.units.filter(x => x.alive && sent.has(x.id) && (x.maxEnergy || x.status?.length || x.alt || x.inside || x.cast || packUnitLook(g, x))).map(x => [x.id, Math.floor(x.energy || 0), statusBits(x), Math.round((x.alt || 0) * 10), x.inside ? x.inside.id : 0, castRow(x), packUnitLook(g, x)]); }
+    { const fb = flowSnap(g); if (fb) out.fb = fb; }   // the scoreboard's rows (stage 13, src/flow.ts)
     out.fl = [ok(H) ? Math.floor(g.flux(H)) : null, ok(Ot) ? Math.floor(g.flux(Ot)) : null];   // Flux: each side its own
     const ups = (t: number) => UPS.map((k, i) => g.upOf(t)[k] ? i : -1).filter(i => i >= 0);
     // A side's own purse, plan and research. The other side's research only while some of it is in sight, because it shows on the bodies (shields, the Bloom).
@@ -101,7 +103,7 @@ export class Wire {
     const g = this.g, k = e[0], at = (x: number, z: number) => V.sees(x, z), mine = (pid: any) => typeof pid === 'number' && pid > 0 && V.friend(g.teams[pid] ?? SIDE.home);
     switch (k) {
       case 'fd': if (e[3] === 'ch' || e[1] === 'Signal') return true; if (e[4]) return mine(e[4]); return e[5] >= 0 ? V.friend(e[5]) : (VOICE_SIDE[e[1]] || 0) === fac(V.team);
-      case 'pg': return mine(e[1]);
+      case 'pg': case 'co': return mine(e[1]);
       case 'tr': return mine(e[9]) || at(e[1], e[3]) || at(e[4], e[6]);
       case 'pj': return V.friend(e[7]) || mine(e[10]) || at(e[1], e[3]) || at(e[1] + e[4] * .8, e[3] + e[6] * .8);
       case 'ex': return mine(e[6]) || at(e[1], e[3]);
@@ -201,7 +203,8 @@ export function serverCmd(g: Game, pid: number, unit: Unit | null, c: any[]) {
   else if (k === 'gb') { if (unit && unit.alive && unit.kind === 'blister') useAbility(g, unit, 'burst'); }
   else if (k === 'xx') { g.evq!.push(['ex', num(1), 0, num(2), Math.min(8, Math.max(1, num(3))), 1, pid]); }
   else if (k === 'rd') { /* the old raid call: the Veyl now march as a squad, answered with Z like Ironhold's */ }
-  else if (k === 'pg') { const x = Math.max(-400, Math.min(400, num(1))), z = Math.max(-400, Math.min(400, num(2))); g.evq!.push(['pg', pid, x, z]); }
+  else if (k === 'pg') serverPing(g, pid, c);   // a ping and a call-out (stage 13, src/flow.ts): checked here, sent to the player's side
+  else if (k === 'co') serverCall(g, pid, c);
   else if (k === 'ch') { const t = String(c[1] || '').replace(/[<>&]/g, '').trim().slice(0, 120); if (t) g.evq!.push(['fd', g.names[pid] || 'Crew', t, 'ch']); }
   else if (k === 'pt') { if (unit && unit.kind === 'patch') useAbility(g, unit, 'pulse'); }
   else if (k === 'uo') {
@@ -250,7 +253,8 @@ function event(g: Game, e: any[]) {
   const net = g.net!, k = e[0];
   if (k === 'fd') { if (e[4] ? e[4] === net.id : e[3] === 'ch' || e[1] === 'Signal' || (e[5] >= 0 ? e[5] === g.myTeam : (VOICE_SIDE[e[1]] || 0) === fac(g.myTeam))) { g.hud.feed(e[1], e[2], e[3]); if (e[3] === 'ch') sfx.blip(); else babble(e[1], String(e[2]).length, e[5] >= 0 ? fac(e[5]) : VOICE_SIDE[e[1]] || 0); } }
   else if (k === 'sm') { g.seam = e[3] ? { x: e[1], z: e[2] } : null; if (e[3]) sfx.callout(); }
-  else if (k === 'pg') { if ((g.teams[e[1]] || 0) !== g.myTeam) return; g.pings.push({ pid: e[1], x: e[2], z: e[3], t: 8 }); if (g.pings.length > 8) g.pings.shift(); sfx.callout(); }
+  else if (k === 'pg') pingEvent(g, e);
+  else if (k === 'co') callEvent(g, e);
   else if (k === 'nm') { g.names = e[1]; if (e[2]) g.teams = e[2]; }
   else if (k === 'ph') { for (const r of e[1]) { const p = g.props[r[0]]; if (p && p.alive && p.hp > r[1]) g.damageProp(p, p.hp - r[1], null); } }
   else if (k === 'tr') { if (e[9] !== net.id) g.tracer(V3(e[1], e[2], e[3]), V3(e[4], e[5], e[6]), e[7] ? beamMat : tracerMat, e[8]); }
@@ -286,6 +290,7 @@ export function applySnap(g: Game, s: any) {
   g.time = s.time; if (s.ore !== undefined) g.purse[SIDE.home] = s.ore; if (s.vo !== undefined) g.purse[SIDE.out] = s.vo; if (s.fl) { if (typeof s.fl[0] === 'number') g.fluxPurse[SIDE.home] = s.fl[0]; if (typeof s.fl[1] === 'number') g.fluxPurse[SIDE.out] = s.fl[1]; }
   for (const [t, list] of [[SIDE.home, s.up], [SIDE.out, s.uo]] as [number, number[] | undefined][]) { if (!list) continue; const on = new Set<number>(list), U = g.upOf(t); UPS.forEach((k, i) => { const was = U[k]; U[k] = on.has(i); if (k === 'gbloom' && U[k] && !was) g.carpet.deepen(t); }); }
   g.ores.forEach((n, i) => { const a = s.o[i]; if (typeof a === 'number' && a !== n.amount) { n.amount = a; g.oreCheck(n); } });   // null: out of this side's sight, so the last count it saw stands
+  if (s.fb) flowFromSnap(g, s.fb);   // the scoreboard's rows (stage 13)
   if (s.sc) { g.score = {}; for (const r of s.sc) g.score[r[0]] = [r[1], r[2], r[3]]; }
   if (s.mo) g.netObjs = s.mo; if (s.mc >= 0) g.ms.clock = s.mc;
   g.stats.mined = s.st[0]; g.stats.built = s.st[1]; g.stats.kills = s.st[2]; g.stats.lost = s.st[3]; g.stats.minedV = s.st[4] || 0; if (Array.isArray(s.st[5])) for (const [t, v] of s.st[5]) g.stats.bySide[t] = v;

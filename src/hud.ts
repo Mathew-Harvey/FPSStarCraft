@@ -24,6 +24,7 @@ import { sfx } from './audio';
 import { deathCard, deathLine, feelHud } from './feel';
 import { OPT, flashK, famOf, shapeFor, crossSvg, colorSet } from './options';
 import { sayLine } from './subs';
+import { FlowShow, pingMap } from './flowshow';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -313,12 +314,13 @@ export class Hud {
       const pop = (k < .15 ? .6 + k / .15 * .6 : 1.2 - Math.min(1, (k - .15) * 2) * .2) * far * (1 + f.bump * .25 + Math.min(.4, (f.n - 1) * .06)); f.el.style.opacity = k > .7 ? ((1 - k) / .3).toFixed(2) : '1'; f.el.style.transform = `translate(${V.x.toFixed(1)}px,${V.y.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)}) rotate(-6deg)`;
     }
     this.slim(g, cv);   // slim HUD (stage 7)
+    (this.flowS ||= new FlowShow(this.root)).frame(g, cam, this.W, this.H);   // stage 13: scoreboard, pings, call-out wheel, swap choices, the 3-2-1 (src/flowshow.ts)
     // minimap
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
   }
 
   // ---- stage 8b: the low health edge, a guard breaking, and the death card (src/feel.ts works them out; src/style.css "stage 8b")
-  private dcEl: HTMLElement | null = null;
+  private dcEl: HTMLElement | null = null; private flowS: FlowShow | null = null;
   private feel(g: Game, cv: boolean) {
     const F = feelHud(g), h = this.$('hurt'), r = (n: number) => n.toFixed(2);
     // In first person the red of a hit and the dark of low health are two layers on the screen edge (CSS variables on the hurt layer).
@@ -522,6 +524,7 @@ export class Hud {
     for (const u of g.units) { if (!u.alive || (u === g.me && !g.cmd.on) || (u.team !== g.myTeam && !isFriend(u.team, g.myTeam) && !fog.sees(u.pos.x, u.pos.z))) continue; const foeU = u.team !== g.myTeam, ally = foeU && isFriend(u.team, g.myTeam); const CS = colorSet(), ucol = ally ? CS.ally : foeU ? (u.kind === 'tender' ? '#c58bff' : CS.foe) : isWorker(u.kind) ? CS.mine : '#f4ead2';   /* Options: colour set (src/options.ts) */ if (u.inside) continue; if (pic(u.kind, X(u.pos.x), Z(u.pos.z), uSize(u.kind), -u.yaw, ucol)) continue; c.fillStyle = ucol; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), u.kind === 'warden' ? 5 : foeU ? 2.6 : 2.2, 0, 7); c.fill(); c.strokeStyle = '#0e0d14'; c.lineWidth = big ? .5 : .9; c.stroke(); }
     if (g.seam) { c.strokeStyle = '#5dff7a'; c.lineWidth = 3; c.beginPath(); c.arc(X(g.seam.x), Z(g.seam.z), 6 + g.time % 1 * 6, 0, 7); c.stroke(); c.fillStyle = '#5dff7a'; c.beginPath(); c.arc(X(g.seam.x), Z(g.seam.z), 3, 0, 7); c.fill(); }
     for (const p of g.pings) { c.strokeStyle = colorSet().ping; c.lineWidth = 2.5; c.beginPath(); c.arc(X(p.x), Z(p.z), 4 + (8 - p.t) % 1 * 7, 0, 7); c.stroke(); }
+    pingMap(g, c, X, Z);   // stage 13 pings (src/flowshow.ts)
     for (const u of g.units) if (u.alive && u.pilot && u !== g.me && u.team === g.myTeam) { c.fillStyle = '#ffc21a'; c.strokeStyle = '#0e0d14'; c.lineWidth = 1.5; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), 3.6, 0, 7); c.fill(); c.stroke(); }
     const D = g.dir; if (g.myTeam === SIDE.home && !g.eco && (D.raidIn < 15 || D.raidLive) && g.stones().length && Math.floor(performance.now() / 300) % 2) { c.fillStyle = '#ff4b3a'; c.strokeStyle = '#0e0d14'; c.lineWidth = 2; c.beginPath(); { const n = NORTH_PATH.length, p = D.raidDir === 'north' ? [(NORTH_PATH[n - 1][0] + NORTH_PATH[n - 2][0]) / 2, (NORTH_PATH[n - 1][1] + NORTH_PATH[n - 2][1]) / 2] : roadPt(62), a = Math.atan2(-p[1], -p[0]); c.moveTo(X(p[0]) + Math.cos(a) * 9, Z(p[1]) + Math.sin(a) * 9); c.lineTo(X(p[0]) + Math.cos(a + 2.4) * 8, Z(p[1]) + Math.sin(a + 2.4) * 8); c.lineTo(X(p[0]) + Math.cos(a - 2.4) * 8, Z(p[1]) + Math.sin(a - 2.4) * 8); } c.closePath(); c.fill(); c.stroke(); }
     if (this.pingT > 0) { c.strokeStyle = colorSet().ping; c.lineWidth = 2; c.beginPath(); c.arc(X(this.pingPos.x), Z(this.pingPos.z), 5, 0, 7); c.stroke(); }

@@ -75,7 +75,8 @@ try {
   const fp = await q.evaluate(() => { const g = __ore.game, H = __ore.split().host, u = H.spawn('snapper', g.myTeam, g.me.pos.x + 2, g.me.pos.z + 2); run(10); const c = g.uById.get(u.id); g.jumpCd = 0; g.possess(c, true); run(20);
     const R = s => { const e = document.querySelector(s); if (!e || e.hidden || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
     return { abil: document.getElementById('abil').textContent, hint: R('#hint'), ammo: R('#ammoL'), slots: R('.slots') }; });
-  check(/Ctrl/.test(fp.abil) && !/Control/.test(fp.abil), `ability keys show short names ("${fp.abil.slice(0, 40)}")`);
+  check(/Alt/.test(fp.abil) && !/AltLeft|Control|Key[A-Z]/.test(fp.abil),   // the kit row (stage 9a): C, E, Alt and Q, never a key's code name
+   `ability keys show short names ("${fp.abil.slice(0, 40)}")`);
   const apart = (a, c) => !a || !c || a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t;
   check(apart(fp.hint, fp.ammo) && apart(fp.hint, fp.slots), 'at 1600x900 the key hints and the weapon name do not overlap');
   for (const [w, h] of [[1600, 900], [1280, 720]]) { await q.setViewportSize({ width: w, height: h }); await q.evaluate(() => run(10));

@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game';
 import type { Command } from '../command';
-import { PRE_DRAW, L_FX, M } from '../gfx';
+import { PRE_DRAW, L_FX, L_VM, M } from '../gfx';
 import { LOD } from '../meshes';
 import { SW } from './switch';
 
@@ -66,16 +66,74 @@ function roll() {
 }
 
 // ---------------------------------------------------------------- 2. the governor, and 3. thinning, before each draw
-PRE_DRAW.unshift(() => {
-  if (!G) return; roll();
+let otherDraw = false, shX = 0, shZ = 0;
+PRE_DRAW.unshift((scene) => {
+  if (!G) return;
+  // the shadow map is shared by every draw through the pipeline (the portrait and icon sheets in main.ts too): a frame that skips its
+  // shadow pass must not reuse a map some other scene drew, so the first frame of ours after another draw always draws its own
+  if (scene !== G.scene) { otherDraw = true; return; }
+  // and so does a frame whose view has moved on more than 4 m since the map was drawn (a jump on the round map, a fast pan)
+  if (shadowOwn && C && (otherDraw || Math.hypot(C.focus.x - shX, C.focus.z - shZ) > 4)) P.frameN = 0; otherDraw = false;
+  if (C && P.frameN % P.shadowEvery === 0) { shX = C.focus.x; shZ = C.focus.z; }
+  roll();
   const g = G, Cm = C!; upNow = !!SW.budget && !g.evq && g.cmd.on && !g.cmd.map && !!SW.lod;
   if (SW.calls && g.pipe.time - kindT > 2) { kindT = g.pipe.time; kinds(g); }
-  if (!upNow) { gov = -1; return; }
+  if (!upNow) { gov = -1; thin(g, null); return; }
   if (gov < 0) gov = clamp(LOD.midPx, 34, 90);
   else if (last > 950) gov = Math.min(90, gov + 6); else if (last < 750) gov = Math.max(34, gov - 6);
   LOD.midPx = gov;
-  void Cm;
+  thin(g, Cm);
 });
+
+// ---------------------------------------------------------------- 3. what the table showed (see the stage notes for the numbers)
+// a) The shadow pass was the largest line everywhere (about 450 of 1300 at the near stop, 840 of 1820 in the sixty-body fight). From
+//    above the camera moves slowly and the light not at all, so the shadow map is drawn every second frame below a 40 m half-height and
+//    every third above it or while the governor is at its limit and still over budget, as the game's own low setting does. The player's setting is kept if it is already sparer, and put back on landing.
+// b) HitFx's ground marks (bullet holes, ichor, 56 of them once a fight has gone on) were each three draws, the same at every height.
+//    From above they are drawn in the colour pass only (L_FX: no shadow, no ink normals; they are flat marks on the ground), and above a
+//    40 m half-height, where each is under 3 px, not at all.
+// c) From a 40 m half-height up (and until back under 36 m), loose set dressing (meshes standing on their own in the scene or in the
+//    world group, toon paint with uFig under .25, not the ground) under 6 px across is not drawn, and under 12 px casts no shadow. It is
+//    done with layers, not visibility, so pools that show and hide their own meshes (debris, chunks) are never fought: a layer the camera
+//    does not see (30) for "not drawn", L_VM (colour and ink, no shadow) for "no shadow", and the mesh's own layers put back after.
+const LAYER_OFF = 30, SMALL = new Map<THREE.Mesh, number>(); let cand: THREE.Mesh[] = [], candT = -1, high = false;
+function small(g: Game, Cm: Command | null) {
+  high = !!Cm && (high ? Cm.h >= 36 : Cm.h >= 40);
+  if (!high) { if (SMALL.size) { for (const [m, mask] of SMALL) m.layers.mask = mask; SMALL.clear(); } return; }
+  const t = g.pipe.time;
+  if (t - candT > .5 || t < candT) { candT = t; cand = [];
+    const look = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as any).isInstancedMesh || Array.isArray(m.material)) return; const u = (m.material as THREE.ShaderMaterial).uniforms; if (!u || !u.uFig || u.uFig.value >= .25 || m.material === M.ground) return; cand.push(m); };
+    for (const o of g.scene.children) { look(o); if (o.type === 'Group' && !o.userData.lod && o.children.length > 20) for (const c of o.children) look(c); }
+  }
+  const pxm = g.hud.H / (2 * Cm!.h);
+  for (const m of cand) {
+    let mask = SMALL.get(m); if (mask === undefined) mask = m.layers.mask; if (mask !== 1) continue;   // only meshes on the plain layer
+    const geo = m.geometry; if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const px = 2 * geo.boundingSphere!.radius * m.scale.x * pxm;   // the pools and dressing are not nested in scaled parents
+    const want = px < 6 ? 1 << LAYER_OFF : px < 12 ? 1 << L_VM : 1;
+    if (want === 1) { if (SMALL.has(m)) { m.layers.mask = 1; SMALL.delete(m); } } else { if (!SMALL.has(m)) SMALL.set(m, 1); m.layers.mask = want; }
+  }
+}
+let shadowOwn = 0, shadowWas = 0;
+const DECAL_HID = new Set<{ m: THREE.Mesh; t: number }>(); let decalsFx = false;
+function thin(g: Game, Cm: Command | null) {
+  // a) shadows
+  if (Cm) { const want = Cm.h >= 40 || (gov >= 90 && last > 950) ? 3 : 2; if (!shadowOwn) shadowWas = P.shadowEvery; if (P.shadowEvery === shadowOwn || !shadowOwn) { P.shadowEvery = Math.max(shadowWas, want); shadowOwn = P.shadowEvery; } }
+  else if (shadowOwn) { if (P.shadowEvery === shadowOwn) P.shadowEvery = shadowWas; shadowOwn = 0; }
+  // c) small set dressing high up
+  small(g, Cm);
+  // b) ground marks
+  const ds = (g.fx as any).decals as { m: THREE.Mesh; t: number }[] | undefined; if (!ds) return;
+  if (Cm) {
+    const high = Cm.h >= 40;
+    for (const d of ds) { if (!decalsFx) d.m.layers.set(L_FX); if (high && d.t > 0 && d.m.visible) { d.m.visible = false; DECAL_HID.add(d); } }
+    decalsFx = true;
+    if (!high && DECAL_HID.size) { for (const d of DECAL_HID) if (d.t > 0) d.m.visible = true; DECAL_HID.clear(); }
+  } else if (decalsFx) {
+    for (const d of ds) d.m.layers.set(0);
+    for (const d of DECAL_HID) if (d.t > 0) d.m.visible = true; DECAL_HID.clear(); decalsFx = false;
+  }
+}
 
 /** Once a frame from juice(): the first call hooks the renderer. */
 export function budget(g: Game, Cm: Command, s: number) {

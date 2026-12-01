@@ -126,6 +126,7 @@ uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMa
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
 uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
+uniform vec4 uTopS[8];   // [topdown] (stage R, src/topdown/see.ts) bodies a building hides from above: x, z, radius, strength
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -290,6 +291,14 @@ void main(){
   // A building's own picture of wear lies over its tiled skin: mid grey leaves the skin alone. Whatever glows shows through it.
   { vec3 wr=texture2D(uWear,vUv2).rgb*2.-1.; base*=max(vec3(.3),1.+wr*2.6*(1.-min(1.,uEmis+vEm))); }   // the wear is painted gently and laid on firmly
 #endif
+#if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
+  // [topdown] (stage R) from above, the patch of a building in front of a listed body (src/topdown/see.ts) is a comic halftone: the line from
+  // the camera through this point, taken on down to the body's middle height, lands near the body, so a screen of dots is left out here and
+  // the dots that stay go darker. The body shows through. Only buildings (uFig .5), above the footing; the shadow pass is not touched.
+  if(uTop>0.&&uFig>.25&&uFig<.75&&vW.y>1.2){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
+    for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,.8,min(1.,cut*1.6)); } }
+#endif
 #ifdef CLIFF
   // A mesa is one huge slow curve, so a fine wobble on its shadow edge turns into a field of speckle. Break it in big brush shapes instead.
   float nz=(vnoise(vW.xz*.16+vW.y*.21)-.5)*.8+(vnoise(vW.xz*.55+vW.y*.7+3.)-.5)*.3;
@@ -440,6 +449,8 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uTopQ: { value: 1 },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  /** [topdown] (stage R) up to eight bodies a building hides from above (x, z, radius, strength), src/topdown/see.ts. */
+  uTopS: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector4()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
    *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
   uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };

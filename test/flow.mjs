@@ -17,7 +17,10 @@ const NAMES = ['Ironhold', 'Veyl', 'Gloam'];
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
 let p = null;
 const until = (fn, arg, ms = 120000) => p.waitForFunction(fn, arg, { timeout: ms, polling: 50 }).then(() => true, () => false);
-const shot = async name => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 85 }); };
+// map pictures are drawn into the game's canvas at the start of a frame (main.ts pumpIcons), and with one draw per turn that frame's own
+// draw can be the one dropped, which leaves the canvas cleared: the queue is emptied and two fresh draws are waited for first
+const shot = async name => { if (!SHOTS) return; const n = await p.evaluate(() => { __ore.flushIcons(); return __ore.pipe.frameN; }); await until(n => __ore.pipe.frameN >= n + 2, n, 60000);
+  await p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 85 }); };
 /** Waits until the match clock has run `s` more seconds. */
 const clock = async s => { const t0 = await p.evaluate(() => __ore.game.time); return until(t => __ore.game.time >= t, t0 + s, 300000); };
 

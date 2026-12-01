@@ -144,9 +144,12 @@ export function board(g: Game, ping: (pid: number) => number = () => -1): Board 
   // offline the one person is this screen's player (id 0)
   const list = persons.length ? persons : [me];
   for (const pid of list) { const team = pidTeam(pid); rows.push({ pid, team, side: fac(team), name: names[pid] || (pid === me ? 'You' : 'Player'), body: bodyOf(pid), me: pid === me, bot: false, s: statOf(g, pid), meter: isFriend(team, g.myTeam) ? meter(pid) : -1, ping: g.net ? ping(pid) : -1 }); }
-  for (const team of teamsOf(g)) { const n = FACTION[team]?.name || 'Side'; rows.push({ pid: -1, team, side: fac(team), name: team === g.myTeam ? `${n} crew (bots)` : `${n} (bots)`, body: '', me: false, bot: true, s: teamStatOf(g, team), meter: -1, ping: -1 }); }
+  for (const team of teamsOf(g)) { const n = FACTION[team]?.name || 'Side'; rows.push({ pid: -1, team, side: fac(team), name: team === g.myTeam ? `Your crew (bots)` : `${n} (bots)`, body: '', me: false, bot: true, s: teamStatOf(g, team), meter: -1, ping: -1 }); }
   rows.sort((a, b) => (isFriend(a.team, g.myTeam) ? 0 : 1) - (isFriend(b.team, g.myTeam) ? 0 : 1) || a.team - b.team || (a.bot ? 1 : 0) - (b.bot ? 1 : 0));
-  const supply = teamsOf(g).map(team => ({ team, side: fac(team), name: FACTION[team]?.short || 'Side', used: g.supplyUsed(team), cap: Math.min(200, g.supplyCap(team)) }));
+  // a match of one side against the same side would read "Veyl supply" twice, so the player's own side says "Your" and an enemy keeps its
+  // short name only while no other team shares it
+  const ts = teamsOf(g), short = (t: number) => FACTION[t]?.short || 'Side';
+  const supply = ts.map(team => ({ team, side: fac(team), name: isFriend(team, g.myTeam) ? 'Your' : ts.filter(t => short(t) === short(team)).length > 1 ? 'Enemy' : short(team), used: g.supplyUsed(team), cap: Math.min(200, g.supplyCap(team)) }));
   const objs = g.dir?.objectives?.() || [], open = objs.find(o => !o.done), clockT = g.mission && g.ms?.clock !== undefined && g.ms.clock >= 0 ? g.ms.clock : g.time;
   return { rows, clock: clockOf(clockT), supply, goal: open ? open.text : objs.length ? 'Every objective done' : '', side: fac(g.myTeam) };
 }

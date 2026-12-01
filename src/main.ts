@@ -820,7 +820,7 @@ function showBring() {
  *  next match brings, and a way to the Rack), and the best moment replay plays first, with the result card hidden for at most its length. */
 function endFlow(g: Game) {
   const fe = $('endFlow'), fr = $('endRack'), r = g.me || g.net ? board(g).rows.find(x => x.me) : null;
-  fe.hidden = !r; if (r) fe.innerHTML = [[r.s.k, 'kills'], [r.s.d, 'deaths'], [Math.round(r.s.dmg), 'damage dealt'], [Math.round(r.s.heal), 'healing'], [Math.round(r.s.ore), 'ore mined'], [r.s.bk, 'buildings broken']].map(([n, w]) => `<span><b>${n}</b>${w}</span>`).join('') + (bestOf(g) && !game2 ? '<button type="button" class="mini-btn" id="endBest">Watch your best moment</button>' : '');
+  fe.hidden = !r; if (r) fe.innerHTML = [[r.s.k, 'kills'], [r.s.d, 'deaths'], [Math.round(r.s.dmg), 'damage dealt'], [Math.round(r.s.heal), 'healing given'], [Math.round(r.s.ore), 'ore you brought in'], [r.s.bk, 'buildings broken']].map(([n, w]) => `<span><b>${n}</b>${w}</span>`).join('') + (bestOf(g) && !game2 ? '<button type="button" class="mini-btn" id="endBest">Watch your best moment</button>' : '');
   const rk = rackSave?.rack ?? null; fr.hidden = !rk; if (rk) fr.innerHTML = bringStrip(rk, '', fac(g.myTeam)) + '<button type="button" class="mini-btn" id="endToRack">Change on the Rack</button>';
   const eb = document.getElementById('endBest'); if (eb) eb.onclick = () => { if (!replaying(g)) { $('end').hidden = true; playBest(g, document.body, () => { if (game === g && g.phase === 'over') $('end').hidden = false; }); } };
   const er = document.getElementById('endToRack'); if (er) er.onclick = () => { toMenu(); rackTab = true; optsOpen = false; showMode(); showRack(); };

@@ -2,18 +2,17 @@
 // ball: every shielded hit drew a mint sphere round it (game.ts bubble), and every hit swapped the whole body to white (hitfx.ts flash), with
 // the glow pass spilling a halo off both. The hit is still felt from above through the number, the star and "KO!" (juice.ts); this keeps the
 // body a body:
-//   - S1 the shield bubble is a soft mint wash (HITV.bubA of its opacity, HITV.bubS of its size);
+//   - S1 the shield bubble is a soft mint wash (HITV.bubA of its opacity, HITV.bubS of its size), one per body (HITV.one);
 //   - S2 it sits on the body, at a flier's height (game.ts reads `lift`);
 //   - S3 the shield strip of the body's bar blinks paper white for BLINK s on a shielded hit (plates.ts reads `shieldBlink`);
 //   - S4 the white frame is at most FLASH s, then that body takes no new one for LOCK s; a flier or a body with rad >= BIG takes none;
 //   - S5 the "anything white-hot glows" path of the glow pass is halved (gfx.ts, where uHot is set; it reads the bench key itself).
 // Bench key `__oreTop.hits` (0: as before). For show only: nothing here touches health, positions or any dice (no Math.random; it makes no
-// three.js object). Outside a frame drawn from above every value is the first-person one (1 and 1, the flash as asked), so first person and a
+// three.js object). Outside the view from above every value is the first-person one (1 and 1, the flash as asked), so first person and a
 // bot-only match are unchanged.
 import type * as THREE from 'three';
 import type { Game } from '../game';
 import type { Command } from '../command';
-import { PRE_DRAW } from '../gfx';
 import { UNIT, Unit } from '../data';
 import { SW } from './switch';
 import { lift } from './air';
@@ -21,20 +20,21 @@ import { lift } from './air';
 export { lift };
 (() => { if (SW.hits === undefined) SW.hits = 1; })();
 
-/** Opacity and size factors on the shield bubble (1 and 1 in first person), and the numbers from above. */
-export const HITV = { bubA: 1, bubS: 1 };
+let G: Game | null = null, k0 = 0;
+/** How far the look from above is on: the view's `s` from the last frame drawn from above, while the view is still up and the key on. */
+const k = () => (G && G.cmd.on && SW.hits ? k0 : 0);
 const TOPV = { bubA: .12, bubS: .8, blink: .12, flash: .05, lock: .15, big: 1.4 };
-
-let G: Game | null = null, k = 0, stamped = false;
-// Any draw that hitsFrame did not prepare (first person, the menu) gets the first-person values back on that same frame.
-PRE_DRAW.push(() => { if (!stamped && k > 0) { k = 0; HITV.bubA = HITV.bubS = 1; } stamped = false; });
+/** The shield bubble (game.ts): opacity and size factors, 1 and 1 in first person; `one`: a body keeps one bubble, a new hit renews it
+ *  (from above six guns on one Cantor stacked six additive bubbles into a white ball), 0 in first person. */
+export const HITV = {
+  get bubA() { return 1 + (TOPV.bubA - 1) * k(); },
+  get bubS() { return 1 + (TOPV.bubS - 1) * k(); },
+  get one() { return k() >= .5; },
+};
 
 /** Each frame from above (Command.view, after the look): how far the view is up, `s` 0 to 1. */
-export function hitsFrame(g: Game, _C: Command, s: number) {
-  G = g; stamped = true; k = SW.hits ? Math.max(0, Math.min(1, s)) : 0;
-  HITV.bubA = 1 + (TOPV.bubA - 1) * k; HITV.bubS = 1 + (TOPV.bubS - 1) * k;
-}
-const top = () => k >= .5 && !!G && G.cmd.on;
+export function hitsFrame(g: Game, _C: Command, s: number) { G = g; k0 = Math.max(0, Math.min(1, s)); }
+const top = () => k() >= .5;
 const now = () => G!.pipe.time;
 
 const blinkAt = new Map<number, number>();

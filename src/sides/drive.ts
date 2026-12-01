@@ -12,7 +12,9 @@ import type { Hit } from '../core/registry';
 import { isEnemy } from '../core/sides';
 import { canHit } from '../core/combat';
 import { slotLabel } from '../kitshow';
-import { KINDS, STYLE, RES, BEAM, BOLT, PULSE, CHAIN, LUNGE, POUNCE, SLAM, GLAND, THROW, MOVED, type Style } from './table';
+import { KINDS, STYLE, RES, BEAM, BOLT, PULSE, CHAIN, LUNGE, POUNCE, SLAM, GLAND, THROW, MOVED, meleeOf, type Style, type MeleeDial } from './table';
+import { standY, coverBetween } from '../cover';
+import { arcStep, type Throw } from '../arc';
 import { STOCK, sideStats, type TuneItem } from '../loot/items';
 import { heldItem } from '../loot/play';
 import { abilitiesOf } from '../core/ability';
@@ -24,7 +26,7 @@ import { isDug } from '../factions/gloam/roster';
 import { h as groundH } from '../terrain';
 
 /** What show.ts hangs here: sounds, view model kicks and marks for each thing the weapon does. Left empty on the server and in tests. */
-export type SideEvent = 'use' | 'true' | 'sour' | 'early' | 'rush' | 'chain' | 'charge' | 'ventGo' | 'ventGood' | 'ventBad' | 'over' | 'dry' | 'lunge' | 'pounce' | 'land' | 'tick' | 'miss' | 'hit' | 'weak' | 'splash';
+export type SideEvent = 'use' | 'true' | 'sour' | 'early' | 'rush' | 'chain' | 'charge' | 'ventGo' | 'ventGood' | 'ventBad' | 'over' | 'dry' | 'lunge' | 'pounce' | 'land' | 'tick' | 'miss' | 'hit' | 'weak' | 'splash' | 'clack';
 export const SIDE_SHOW: { ev?: (g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.Vector3) => void; glob?: (g: Game, p: Shot) => void } = {};
 
 /** A thrown quill or glob in the air. */
@@ -38,10 +40,12 @@ interface State {
   /** Lunge and pounce: wait, a leap under way, its charge, its peak height, a flier's dash time left. */ moveCd: number; leapOn: boolean; leapC: number; peak: number; dash: number; dashX: number; dashZ: number;
   /** Thrown things in the air; echoes waiting to sound. */ shots: Shot[]; echoes: { t: number; to: Unit | Building; amt: number }[];
   /** For the HUD and the view model: what happened last and when, the last hit's place. */ last: SideEvent; lastT: number; frenzy: number;
+  /** Close fighting's pull (table.ts MELEE): time left, speed (m/s) and way of the step, the view's turn left to make (radians, yaw and
+   *  pitch), and how many pulls this body has made (for tests). */ pullT: number; pullV: number; pullX: number; pullZ: number; turnY: number; turnP: number; pulls: number;
 }
 const STATE = new WeakMap<Game, State>();
 const fresh = (): State => ({ heat: 0, lock: 0, vent: -1, ventFrom: 0, ring: -9, used: -9, gland: 1, rest: 0, dry: false, spat: -9, charge: 0, held: 0, holding: false, gap: 0, lockId: 0, lockK: 0, tick: 0, chimeId: 0, chimes: 0,
-  step: 0, struck: -9, openAt: -9, wind: -1, windK: 1, windStep: 0, moveCd: 0, leapOn: false, leapC: 0, peak: 0, dash: 0, dashX: 0, dashZ: 0, shots: [], echoes: [], last: 'use', lastT: -9, frenzy: 0 });
+  step: 0, struck: -9, openAt: -9, wind: -1, windK: 1, windStep: 0, moveCd: 0, leapOn: false, leapC: 0, peak: 0, dash: 0, dashX: 0, dashZ: 0, shots: [], echoes: [], last: 'use', lastT: -9, frenzy: 0, pullT: 0, pullV: 0, pullX: 0, pullZ: 0, turnY: 0, turnP: 0, pulls: 0 });
 /** The weapon state of the driven body (for the HUD, show.ts and tests). */
 export const sideState = (g: Game) => { let s = STATE.get(g); if (!s) STATE.set(g, s = fresh()); return s; };
 /** A new body: cold, full, nothing charging. */
@@ -137,7 +141,7 @@ export function sideDrive(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
   s.gap = Math.max(0, s.gap - dt); s.moveCd = Math.max(0, s.moveCd - dt);
   pools(g, s, dt, P);
   for (let i = s.echoes.length - 1; i >= 0; i--) { const e = s.echoes[i]; if (g.time < e.t) continue; s.echoes.splice(i, 1); if (e.to.alive) { strike(g, me, e.to, e.amt, false, 0, false, true); SIDE_SHOW.ev?.(g, 'chain', 3, V().set(e.to.pos.x, yOf(e.to), e.to.pos.z)); } }
-  flyShots(g, s, dt);
+  flyShots(g, s, dt); pullStep(g, s, dt);
   switch (r.style) {
     case 'beam': beam(g, s, dt, eye, dir, st, it); break;
     case 'bolt': bolt(g, s, dt, eye, dir, st, it, look); break;
@@ -230,6 +234,7 @@ function chain(g: Game, s: State, dt: number, P: Set<string>, eye: THREE.Vector3
   if (!ready(g, s)) return;
   const step = s.step > 0 && since <= w1 ? s.step : 0;
   s.windStep = step; s.windK = C.mul[step]; s.wind = C.wind * (sty === 'tusk' ? 1 : 1 / it.rate); me.swing = 1; SIDE_SHOW.ev?.(g, 'use', step);
+  pullStart(g, s, eye, dir, st.reach);   // the step toward a body in the cone (table.ts MELEE)
   if (STYLE[sty].pool === 'heat') heatUp(g, s, STYLE[sty].cost * (step === 2 ? 2 : 1));
 }
 /** A swing (or bite, or sweep) landing: the crosshair's body can take a weak point hit; everything else in the arc takes the plain hit. */
@@ -247,7 +252,53 @@ function land(g: Game, s: State, eye: THREE.Vector3, dir: THREE.Vector3, look: H
   if (!main) for (const b of g.buildings) { if (n >= cap) break; if (!b.alive || !foe(me, b) || g.distToBox(b, me.pos.x, me.pos.z) > reach - .2) continue; const dx = b.pos.x - me.pos.x, dz = b.pos.z - me.pos.z; if (dx * dir.x + dz * dir.z < 0) continue; strike(g, me, b, st.hit * k * (KINDS[me.kind].bld ?? .6), false, 0); n++; any = true; }
   s.struck = g.time; s.gap = st.every * (1 - Math.min(.5, trick(it, 'frenzy') * step)); s.openAt = g.time + s.gap; s.step = any ? (step + 1) % 3 : 0; g.jaw = 1;
   s.last = fin && any ? 'true' : any ? 'chain' : 'miss'; s.lastT = g.time; SIDE_SHOW.ev?.(g, any ? 'chain' : 'miss', step + 1, V().copy(eye).addScaledVector(dir, 1.6));
+  // nothing of the enemy hit, but the stroke met cover, rock, a building or the ground within reach: a spark or a dirt mark and a clack
+  if (!any) { const gd = dir.y < -.05 ? (eye.y - groundH(eye.x, eye.z)) / -dir.y : 1e9, hd = h ? h.dist : 1e9, d = Math.min(hd, gd); if (d <= reach + .3) SIDE_SHOW.ev?.(g, 'clack', hd <= gd ? 1 : 0, V().copy(eye).addScaledVector(dir, d), dir); }
   if (any) g.shake = Math.max(g.shake, .12 + step * .08);
+}
+
+// ---------------------------------------------------------------- close fighting's pull
+/** Where a swing starting now would pull the body: the enemy in the cone (MELEE.cone degrees of the crosshair, within reach + MELEE.extra),
+ *  the step toward it (metres, along dx, dz on the ground: shortened at a ledge or low cover, 0 when it is already close) and the turn of the
+ *  view toward the point it will hit (radians, at most MELEE.turn degrees each way). Null with nothing in the cone, or when the body may not
+ *  be pulled (crouched and still, in the air, a kind with no pull). Pure: it moves nothing. Exported for the tests. */
+export function pullAim(g: Game, me: Unit, eye: THREE.Vector3, dir: THREE.Vector3, reach: number, M: MeleeDial | null = meleeOf(me.kind)): { t: Unit; step: number; dx: number; dz: number; yaw: number; pitch: number } | null {
+  if (!M || M.pull <= 0 || me.air || leaping(g) || moveState(g).air || g.footY > .05 || (g.crouchK > .5 && !me.moving)) return null;
+  const cosMax = Math.cos(M.cone * Math.PI / 180), v = V(); let best: Unit | null = null, bc = cosMax, bd = 0;
+  for (const u of g.units) {
+    if (!u.alive || !foe(me, u) || u.inside || !canHit(me, u)) continue;
+    const d = Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) - UNIT[u.kind].rad; if (d > reach + M.extra) continue;
+    v.set(u.pos.x - eye.x, yOf(u) - eye.y, u.pos.z - eye.z); const l = v.length() || 1, c = v.dot(dir) / l; if (c < bc) continue; bc = c; best = u; bd = d;
+  }
+  if (!best) return null;
+  // the body must be the first thing on the line from the eye to it: no cover, wall, rock or other body in between
+  const to = V().set(best.pos.x - eye.x, yOf(best) - eye.y, best.pos.z - eye.z), tl = to.length() || 1; to.divideScalar(tl);
+  const h = g.ray(eye, to, tl + 1, -1, me); if (!h || h.unit !== best) return null;
+  const hx = best.pos.x - me.pos.x, hz = best.pos.z - me.pos.z, hl = Math.hypot(hx, hz) || 1, dx = hx / hl, dz = hz / hl;
+  // the step: up to MELEE.pull, stopping MELEE.gap short of the body's edge; cut short before any ground that drops or rises like a ledge
+  let step = Math.max(0, Math.min(M.pull, bd - M.gap)); const y0 = standY(g, me.pos.x, me.pos.z);
+  for (let k = .25; k <= step + 1e-6; k += .25) { const x = me.pos.x + dx * k, z = me.pos.z + dz * k; if (Math.abs(standY(g, x, z) - y0) > PULL_LEDGE) { step = Math.max(0, k - .25); break; } }
+  if (step > 0 && g.cover && coverBetween(g, me.pos.x, y0 + .3, me.pos.z, me.pos.x + dx * (step + UNIT[me.kind].rad), y0 + .3, me.pos.z + dz * (step + UNIT[me.kind].rad))) step = 0;
+  // the turn toward the hit point, at most MELEE.turn each way
+  const lim = M.turn * Math.PI / 180, wantY = Math.atan2(to.x, to.z), wantP = Math.asin(Math.max(-1, Math.min(1, to.y))), haveY = Math.atan2(dir.x, dir.z), haveP = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+  let dy = wantY - haveY; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+  return { t: best, step, dx, dz, yaw: Math.max(-lim, Math.min(lim, dy)), pitch: Math.max(-lim, Math.min(lim, wantP - haveP)) };
+}
+/** A rise or drop of the ground (m) that the pull will not step over: the step stops before it. */
+export const PULL_LEDGE = .45;
+/** A swing starts: the pull, if anything is in the cone. */
+function pullStart(g: Game, s: State, eye: THREE.Vector3, dir: THREE.Vector3, reach: number) {
+  const me = g.me!, M = meleeOf(me.kind), a = pullAim(g, me, eye, dir, reach, M); if (!a || !M) return;
+  s.pullT = M.pullT; s.pullV = a.step / M.pullT; s.pullX = a.dx; s.pullZ = a.dz; s.turnY = a.yaw; s.turnP = a.pitch; s.pulls++;
+}
+/** One frame of the pull: the body steps on (through Game.collide, so it never goes into a wall, rock or building) and the view turns. */
+function pullStep(g: Game, s: State, dt: number) {
+  if (s.pullT <= 0) return; const me = g.me!, M = meleeOf(me.kind), T = M ? M.pullT : .12, k = Math.min(dt, s.pullT) / T; s.pullT -= dt;
+  if (s.pullV > 0 && !me.air) { const x0 = me.pos.x, z0 = me.pos.z, y0 = standY(g, x0, z0), v = s.pullV * k * T;
+    me.pos.x += s.pullX * v; me.pos.z += s.pullZ * v; g.collide(me, me.pos.x, me.pos.z); me.moving = true;
+    if (Math.abs(standY(g, me.pos.x, me.pos.z) - y0) > PULL_LEDGE) { me.pos.x = x0; me.pos.z = z0; s.pullV = 0; } }
+  g.yaw += s.turnY * k; g.pitch = Math.max(-1.45, Math.min(1.45, g.pitch + s.turnP * k)); me.yaw = g.yaw; me.pitch = g.pitch;
+  if (s.pullT <= 0) s.pullT = 0;
 }
 
 /** The blade's lunge on right mouse: a quick dash forward that ends in a strike worth more, with the higher weak point. */
@@ -294,11 +345,18 @@ function pounce(g: Game, s: State, dt: number, eye: THREE.Vector3, dir: THREE.Ve
   s.last = 'pounce'; s.lastT = g.time; SIDE_SHOW.ev?.(g, 'pounce', c);
 }
 
+/** Where a slam lands: 3.4 m ahead of the Warden; for the Reedwalker, on the enemy the crosshair is on, else where it meets the ground
+ *  (the arc guide shows the same spot, src/sides/show.ts). */
+export function slamAt(g: Game, me: Unit, dir: THREE.Vector3, look: Hit | null, reach: number): THREE.Vector3 {
+  if (me.kind === 'warden') return V().set(me.pos.x + Math.sin(g.yaw) * 3.4, 0, me.pos.z + Math.cos(g.yaw) * 3.4);
+  const lu = look?.unit && foe(me, look.unit) && look.dist <= reach ? look.unit : null; if (lu) return V().set(lu.pos.x, 0, lu.pos.z);
+  const p = V(); if (!g.groundPoint(p, reach)) p.set(me.pos.x + dir.x * Math.min(14, reach), 0, me.pos.z + dir.z * Math.min(14, reach)); return p;
+}
 /** Slam: hold to wind up a blast at the ground ahead (the Warden) or where the crosshair meets the ground (the Reedwalker). */
 function slam(g: Game, s: State, dt: number, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null, st: ReturnType<typeof sideStats>, it: TuneItem) {
   const me = g.me!, win = st.win * (1 + trick(it, 'widewin')) + BOLT.focusWin * g.ads, T = SLAM.chargeT / it.rate;
-  const at = (): THREE.Vector3 => { if (me.kind === 'warden') return V().set(me.pos.x + Math.sin(g.yaw) * 3.4, 0, me.pos.z + Math.cos(g.yaw) * 3.4); const lu = look?.unit && foe(me, look.unit) && look.dist <= st.reach ? look.unit : null; if (lu) return V().set(lu.pos.x, 0, lu.pos.z); const p = V(); if (!g.groundPoint(p, st.reach)) p.set(me.pos.x + dir.x * Math.min(14, st.reach), 0, me.pos.z + dir.z * Math.min(14, st.reach)); return p; };
-  if (!s.holding) { if (g.lmb && ready(g, s)) { s.holding = true; s.held = 0; s.charge = 0; SIDE_SHOW.ev?.(g, 'charge', 0); } return; }
+  const at = () => slamAt(g, me, dir, look, st.reach);
+  if (!s.holding) { if (g.lmb && ready(g, s)) { s.holding = true; s.held = 0; s.charge = 0; SIDE_SHOW.ev?.(g, 'charge', 0); pullStart(g, s, eye, dir, 3.4); } return; }
   if (s.vent >= 0 || s.lock > 0) { s.holding = false; return; }
   s.held += dt * (1 + trick(it, 'pitch') * g.ads); s.charge = Math.min(1, s.held / T);
   const p = at(), R0 = me.kind === 'warden' ? 4.6 : 3.2; if (Math.floor(s.held * 8) !== Math.floor((s.held - dt) * 8)) g.warn(p.x, p.z, R0 * (s.held >= T && s.held <= T + win ? SLAM.wide : 1), .2);
@@ -321,16 +379,26 @@ function thrown(g: Game, s: State, eye: THREE.Vector3, dir: THREE.Vector3, st: R
   const since = (g.time - s.spat) / st.every, wk = it.win * (1 + trick(it, 'widewin')), b0 = GLAND.beat[0], b1 = b0 + (GLAND.beat[1] - b0) * wk;
   const beat = since >= b0 && since <= b1, quick = since < b0, ripe = s.gland >= .9;
   spend(g, s, S.cost * (beat ? GLAND.cleanK : quick ? GLAND.quickK : 1)); s.gap = st.every * (quick ? 1 - Math.min(.4, trick(it, 'frenzy') * 2) : 1);
-  const d = spreadDir(dir, beat ? 0 : Math.max(0, cone(g)), V()), sp = Th.speed * (1 + trick(it, 'longleap')), from = V().copy(eye).addScaledVector(dir, .7).setY(eye.y - .25);
+  const d = spreadDir(dir, beat ? 0 : Math.max(0, cone(g)), V()), sp = throwSpeed(it, sty), from = throwFrom(eye, dir);
   const shot: Shot = { from: from.clone(), p: from, v: d.multiplyScalar(sp), t: 0, hit: st.hit * (ripe ? 1 + trick(it, 'ripe') : 1) * (quick ? GLAND.thin : 1), weak: st.crit, splash: Th.splash + (trick(it, 'wideburst') ? 2 : 0), splashK: Th.splashK * (1 + trick(it, 'wideburst')), style: sty, ripe };
   s.shots.push(shot); SIDE_SHOW.glob?.(g, shot); punch(g); g.recoil = .7; g.jaw = 1; me.swing = 1;
   s.last = beat ? 'true' : quick ? 'rush' : 'use'; s.lastT = g.time; SIDE_SHOW.ev?.(g, beat ? 'true' : 'use', s.gland, from);
+}
+/** Where a thrown quill or glob leaves the body: 0.7 m ahead of the eye along the look, 0.25 m under it. */
+const throwFrom = (eye: THREE.Vector3, dir: THREE.Vector3) => V().copy(eye).addScaledVector(dir, .7).setY(eye.y - .25);
+/** How fast it leaves (m/s): the style's speed, and more with the Long Leap trick. */
+const throwSpeed = (it: TuneItem, sty: 'quill' | 'spit' | 'lob') => THROW[sty].speed * (1 + trick(it, 'longleap'));
+/** The next quill or glob the driven Gloam thrower would throw, dead along the look (the arc guide's shot, src/sides/show.ts; a spit off the
+ *  beat also has its spread, which no guide can show). Null for a body that throws nothing. */
+export function sideThrows(g: Game, eye: THREE.Vector3, dir: THREE.Vector3): Throw[] | null {
+  const me = g.me; if (!me || !KINDS[me.kind]) return null; const sty = KINDS[me.kind].style; if (sty !== 'quill' && sty !== 'spit' && sty !== 'lob') return null;
+  const it = sideItem(g)!; return [{ from: throwFrom(eye, dir), v: V().copy(dir).multiplyScalar(throwSpeed(it, sty)), grav: THROW[sty].grav, floor: 'ground' }];
 }
 /** Moves thrown things on; a thing that meets a body, a building, scenery or the ground lands there. */
 function flyShots(g: Game, s: State, dt: number) {
   const me = g.me!; if (!s.shots.length) return;
   for (let i = s.shots.length - 1; i >= 0; i--) {
-    const q = s.shots[i], Th = THROW[q.style as 'quill' | 'spit' | 'lob']; q.t += dt; const a = q.p.clone(); q.v.y -= Th.grav * dt; q.p.addScaledVector(q.v, dt);
+    const q = s.shots[i], Th = THROW[q.style as 'quill' | 'spit' | 'lob']; q.t += dt; const a = q.p.clone(); arcStep(q.p, q.v, Th.grav, dt);   /* the same step as the arc guide (src/arc.ts) */
     const seg = V().subVectors(q.p, a), len = seg.length(); if (len < 1e-4) continue; seg.divideScalar(len);
     const h = g.ray(a, seg, len, -1, me), ground = q.p.y <= groundH(q.p.x, q.p.z) + .02;
     if (!h && !ground && q.t < 4) continue;

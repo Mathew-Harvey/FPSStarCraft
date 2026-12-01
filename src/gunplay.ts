@@ -62,6 +62,18 @@ const SIDE_AIM: Record<Style, Omit<Aim, 'hip' | 'ads' | 'adsT'>> = {
   lob: { add: .008, max: .03, rec: .12, move: .02, air: .05, crouch: .75, adsPat: .6, back: 7, cam: .012, pat: pattern(10, [[10, .018, 0]]), vm: [.05, .09, .03] },
 };
 for (const k in KINDS) { const st = KINDS[k].style, S = STYLE[st]; AIM[k] = { hip: S.hip, ads: S.aim, adsT: S.adsT, ...SIDE_AIM[st] }; }
+// The fliers (stage 9b): each its own row on top of its style's, where they shared one. A flier is always moving through the air, so its
+// spread does not grow in the air (air 0); its sway (move) is by how steady a gun platform it is, its kicks by its weight.
+const FLIER_AIM: Record<string, Partial<Aim>> = {
+  prism: { move: .01, cam: .0006, vm: [.003, .004, .006] },          // a slow, steady crystal: barely wanders while it moves
+  omen: { move: .014, cam: .001, vm: [.004, .006, .008] },
+  cantus: { move: .008, cam: .0005, vm: [.002, .003, .004], adsT: .26 },   // the great choir ship: the steadiest of all, slow to focus
+  swift: { move: .02, cam: .005, vm: [.03, .05, .03], adsT: .13 },  // a darting fighter: quick to focus, shakes as it fires
+  shard: { move: .024, cam: .003, vm: [.02, .03, .03], adsT: .12 },
+  gnatwing: { cam: .014 },                                            // a bite on the wing jolts the view more than one on foot
+  bloater: { move: .012, cam: .016, vm: [.06, .1, .03], adsT: .26 },  // a heavy sac: steady to aim, every lob heaves it
+};
+for (const k in FLIER_AIM) if (AIM[k]) AIM[k] = { ...AIM[k], air: 0, ...FLIER_AIM[k] };
 /** The aim of the gun in the driven body's hands: the body's own row above, or for a found gun (src/loot/play.ts) its family's stock row with
  *  the spread scaled by the gun's hip and aimed spread against its family's stock, the climb and kicks by its kick, and the time to aim by its
  *  own. Kept per gun, so each costs one object. */

@@ -2,6 +2,7 @@
 // soldier brain the bots use for every Ironhold fighter. Shared code reaches these through the registry (src/core/registry.ts).
 import { drivenW, DRIVEN_HOOK } from '../../loot/gunkit';
 import { upK } from '../../cover';
+import { nadeThrow, salvoThrow } from '../../arc';
 import * as THREE from 'three';
 import { V3, R, M, ringMat, tracerMat } from '../../gfx';
 import { sfx } from '../../audio';
@@ -44,7 +45,7 @@ export const SHOT: Record<string, Shot> = {
 export function gunKeys(g: Game, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3) {
   const me = g.me!;
   if (me.kind === 'patch' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).stitch ? 7 : 12; patchUp(g, me); g.net?.cmd('pt'); } else sfx.deny(); }
-  if (me.kind === 'linesman' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const v = V3().copy(dir).multiplyScalar(19); v.y += 4.5; g.shoot(V3().copy(eye).addScaledVector(dir, .7), v, me.team, 75, true, me); sfx.throw(); } else sfx.deny(); }
+  if (me.kind === 'linesman' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const [q] = nadeThrow(V3, eye, dir); g.shoot(q.from, q.v, me.team, 75, true, me); sfx.throw(); /* the throw the arc guide shows (src/arc.ts) */ } else sfx.deny(); }
 }
 export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
   const me = g.me!, heavy = me.kind === 'breacher', S = SHOT[me.kind] || SHOT.linesman, vm = heavy ? g.vm.scatter : g.vm[S.vm], flash = vm.userData.flash; flash.visible = false;
@@ -100,7 +101,7 @@ export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vec
   if (P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).servo ? 6 : 10; stomp(g, me); } else sfx.deny(); }
   if (P.has('Mouse2')) {
     // Right click: both barrels lob a shell that bursts where it lands.
-    if (g.salvoCd <= 0) { g.salvoCd = 7; g.recoil = 1; g.kick += .03; g.shake = 1; g.bloom = 1; sfx.cannon(); sfx.boom(.35); const rx = Math.cos(g.yaw), rz = -Math.sin(g.yaw); for (const sd of [-1, 1]) { const v = V3().copy(dir).multiplyScalar(30); v.x += rx * sd * 1.3; v.z += rz * sd * 1.3; v.y += 3.2; g.shoot(V3(eye.x + dir.x * 1.6 + rx * sd * .9, eye.y - .5, eye.z + dir.z * 1.6 + rz * sd * .9), v, me.team, 70, true, me); } vm.userData.flash.visible = vm.userData.flashL.visible = true; }
+    if (g.salvoCd <= 0) { g.salvoCd = 7; g.recoil = 1; g.kick += .03; g.shake = 1; g.bloom = 1; sfx.cannon(); sfx.boom(.35); for (const q of salvoThrow(V3, eye, dir, g.yaw)) g.shoot(q.from, q.v, me.team, 70, true, me); /* the shells the arc guide shows (src/arc.ts) */ vm.userData.flash.visible = vm.userData.flashL.visible = true; }
     else sfx.deny();
   }
   if (g.reloadT > 0) { g.reloadT -= dt; if (g.reloadT <= 0) g.ammo = gun.mag; return; }

@@ -6,8 +6,12 @@
 import * as THREE from 'three';
 import type { Game } from '../game';
 import { kit, sfx } from '../audio';
-import { KINDS, STYLE, RES, BOLT, SLAM, CHAIN, GLAND, THROW, POUNCE, PULSE } from './table';
-import { SIDE_SHOW, sideState, sideItem, statsNow, type SideEvent, type Shot } from './drive';
+import { KINDS, STYLE, RES, BOLT, SLAM, CHAIN, GLAND, THROW, POUNCE, PULSE, meleeOf } from './table';
+import { FREEZE } from '../hitfx';
+import { SIDE_SHOW, sideState, sideItem, statsNow, sideThrows, slamAt, type SideEvent, type Shot } from './drive';
+import { arcLand, nadeThrow, salvoThrow, ARC_OPT, ARC_GUIDE, NADE_FLOOR, type Throw } from '../arc';
+import { eyeOf } from '../moveplay';
+import { fac, UNIT } from '../data';
 import { cone, conePx } from '../gunplay';
 import { h as groundH } from '../terrain';
 import { FAMILY_SHOW, kitFrame, isGround, type Phase, type Piece } from './kit3d';
@@ -63,8 +67,11 @@ function sound(g: Game, e: SideEvent, k: number) {
     case 'over': kit.swell(.9, 1400, 180, .3, 0, .9, .1); kit.pure(240, 90, .7, .16); S('crack', .25, { rate: .8 }); break;
     case 'dry': S('suck', .4, { rate: .6 }); kit.swell(.5, 500, 140, .2); break;
     case 'hit': S(veyl ? 'tink' : 'squelch', veyl ? .12 : .16, { rate: veyl ? 1.6 : 1.3 }); break;
-    case 'weak': S(veyl ? 'crystal' : 'crunch', .28, { rate: veyl ? 1.5 : 1.1 }); kit.pure(veyl ? 1980 : 700, veyl ? 2100 : 500, .1, .08); break;
+    case 'weak': S(veyl ? 'crystal' : 'crunch', .28, { rate: veyl ? 1.5 : 1.1 }); kit.pure(veyl ? 1980 : 700, veyl ? 2100 : 500, .1, .08); if (sty === 'blade' || sty === 'bite' || sty === 'tusk' || sty === 'slam') { S('punch_heavy', .32, { rate: veyl ? 1.2 : .85 }); kit.sub(140, 50, .14, .3); } break;
     case 'splash': S('splash', .3, { rate: sty === 'lob' ? .8 : 1.2 }); S('goo', .25, { rate: .7 }); break;
+    // close fighting (stage 9b): a clear miss whooshes on past, a stroke that meets cover or the ground clacks
+    case 'miss': if (sty === 'blade' || sty === 'bite' || sty === 'tusk') { S('whoosh', .38, { rate: (sty === 'tusk' ? .75 : 1.15) + Math.random() * .1 }); if (sty === 'blade') S('swish', .2, { rate: .7 }); } break;
+    case 'clack': S(k ? 'tink' : 'crunch', .3, { rate: k ? .75 : 1.4 }); kit.pure(k ? 900 : 300, k ? 600 : 160, .06, .06); break;
     default: break;
   }
 }
@@ -94,9 +101,46 @@ function mark(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.V
   if (e === 'splash' && at) { if (sty === 'quill') { if (to) fx.spray(at, to.clone().negate(), 3, 6, 4, .5, .012); } else { fx.splat(at.x, at.z, sty === 'lob' ? .9 : .5); fx.ring(at.x, at.z, THROW[sty as 'spit' | 'lob'].splash * 1.1, C_G, .3); fx.spray(at, up, 6, 3, 5, 1.1, .02); } }
   if (e === 'weak' && at) fx.star(at, .5, veyl ? 5 : 3, .1);
   if (e === 'ventGood') fx.ring(me.pos.x, me.pos.z, 2.5, C_V, .4);
+  if (e === 'clack' && to) fx.surface(at, to, k ? 'rock' : 'dirt', .7);
 }
 function onEvent(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THREE.Vector3) {
-  if (off(g)) return; try { lastOf(g)[e] = g.time; if (e === 'use' || e === 'chain') lastOf(g)['step' + Math.round(k)] = g.time; sound(g, e, k); mark(g, e, k, at, to); kitEvent(g, e, k, at, to); } catch { /* a fault in show never stops the game */ }
+  if (off(g)) return; try { lastOf(g)[e] = g.time; if (e === 'use' || e === 'chain') lastOf(g)['step' + Math.round(k)] = g.time; sound(g, e, k); mark(g, e, k, at, to); kitEvent(g, e, k, at, to); if ((e === 'hit' || e === 'weak') && at) contact(g, e === 'weak', at); } catch { /* a fault in show never stops the game */ }
+}
+
+// ---------------------------------------------------------------- close fighting's contact (stage 9b, table.ts MELEE)
+interface Stroke { m: THREE.Mesh; t: number; life: number }
+const CONTACT = new WeakMap<Game, { t: number; weak: boolean; at: THREE.Vector3; push: number; pushT: number; strokes: Stroke[] }>();
+const contactOf = (g: Game) => { let c = CONTACT.get(g); if (!c) CONTACT.set(g, c = { t: -9, weak: false, at: new THREE.Vector3(), push: 0, pushT: .15, strokes: [] }); return c; };
+let STROKE_GEO: THREE.PlaneGeometry | null = null;
+/** A close-fighting hit has landed at `at`: the camera's push toward it, the stroke's mark laid on the body it hit (it stays MELEE.markT),
+ *  and on a weak point the longer hold (FREEZE.weak; a plain landed hit already holds FREEZE.melee, Game.damage). */
+function contact(g: Game, weak: boolean, at: THREE.Vector3) {
+  const me = g.me; if (!me) return; const M = meleeOf(me.kind); if (!M) return; const c = contactOf(g), sty = KINDS[me.kind].style;
+  c.t = g.time; c.weak = weak; c.at.copy(at); c.push = M.push * (weak ? 1.5 : 1); c.pushT = M.pushT;
+  let u: any = null, bd = 2.5; for (const o of g.units) { if (!o.alive || o === me) continue; const d = Math.hypot(o.pos.x - at.x, o.pos.z - at.z); if (d < bd) { bd = d; u = o; } }
+  if (weak && u) (g.fx as any).freeze?.(u, FREEZE.weak);
+  if (!u || !u.obj) return;
+  // the mark: a thin bright cut across the body, its slant by the chain's swing (right to left, left to right, down from overhead)
+  STROKE_GEO ||= new THREE.PlaneGeometry(1, 1);
+  const veyl = STYLE[sty].side === 1, mat = new THREE.MeshBasicMaterial({ color: weak ? 0xfff2a8 : veyl ? 0x9ff6ff : 0xd8ff6a, transparent: true, opacity: .95, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(STROKE_GEO, mat), step = sideState(g).windStep, w = sty === 'tusk' ? 1.1 : sty === 'bite' ? .45 : .8;
+  m.scale.set(w, sty === 'bite' ? .1 : .05, 1); m.position.copy(at).addScaledVector(new THREE.Vector3(me.pos.x - at.x, 0, me.pos.z - at.z).normalize(), Math.min(.6, UNIT_RAD(u))); m.lookAt(g.cam.position);
+  m.rotateZ(sty === 'bite' ? 0 : step === 0 ? .5 : step === 1 ? -.5 : Math.PI / 2); m.renderOrder = 12; u.obj.updateMatrixWorld(true); u.obj.attach(m); c.strokes.push({ m, t: g.time, life: M.markT });
+}
+const UNIT_RAD = (u: any) => (u.rad ?? .6) * .8;
+/** Once a drawn frame: the strokes' marks fade out over their time and go. */
+function strokesFrame(g: Game) {
+  const c = CONTACT.get(g); if (!c) return;
+  for (let i = c.strokes.length - 1; i >= 0; i--) { const s = c.strokes[i], a = (g.time - s.t) / s.life; if (a >= 1 || !s.m.parent) { s.m.parent?.remove(s.m); (s.m.material as THREE.Material).dispose(); c.strokes.splice(i, 1); continue; } (s.m.material as THREE.MeshBasicMaterial).opacity = .95 * (1 - a * a); }
+}
+/** The stroke marks on bodies now (for tests). */
+export const strokeMarks = (g: Game) => CONTACT.get(g)?.strokes.length || 0;
+/** Called by the camera block once the first person camera is placed: a landed close-fighting hit pushes the camera a little toward the hit
+ *  point, easing back over MELEE.pushT. For show only. */
+export function contactCam(g: Game, cam: THREE.PerspectiveCamera) {
+  if (off(g)) return; const c = CONTACT.get(g); if (!c) return; const a = (g.time - c.t) / c.pushT; if (a < 0 || a >= 1) return;
+  const k = Math.sin(Math.min(1, a * 3) * Math.PI / 2) * (1 - a), d = new THREE.Vector3().subVectors(c.at, cam.position); const l = d.length(); if (l < .05) return;
+  cam.position.addScaledVector(d, c.push * k / l);
 }
 SIDE_SHOW.ev = onEvent;
 /** The family's own stroke or shot and its own marks (src/sides/kit3d.ts), on the weapon's events. */
@@ -114,8 +158,6 @@ function kitEvent(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THR
 }
 
 // ---------------------------------------------------------------- thrown globs and the arc guide
-const GLOB = new WeakMap<Game, { pool: THREE.Mesh[]; guide: THREE.Points | null; pos: Float32Array | null }>();
-const gs = (g: Game) => { let s = GLOB.get(g); if (!s) GLOB.set(g, s = { pool: [], guide: null, pos: null }); return s; };
 let GLOB_GEO: THREE.SphereGeometry | null = null; const GLOB_MAT: Record<string, THREE.MeshBasicMaterial> = {};
 SIDE_SHOW.glob = (g: Game, q: Shot) => {
   if (off(g)) return; const F = famShow(g); if (F?.fly) { const o = F.fly(g, q.p); g.scene.add(o); q.obj = o; return; }
@@ -123,24 +165,78 @@ SIDE_SHOW.glob = (g: Game, q: Shot) => {
   const mat = GLOB_MAT[q.style] ||= new THREE.MeshBasicMaterial({ color: q.style === 'lob' ? 0x9fd23a : 0xc8ff3c });
   const m = new THREE.Mesh(GLOB_GEO, mat); m.scale.setScalar(q.style === 'lob' ? .22 : .14); m.position.copy(q.p); g.scene.add(m); q.obj = m;
 };
-/** Once a drawn frame: the globs follow their shots, and a braced spitter sees where its next one will land. */
+/** Once a drawn frame: the globs follow their shots, the stroke marks fade, and the arc guide (below). */
 export function sideFrame(g: Game, dt: number) {
-  if (off(g)) return; const me = g.me, S = gs(g); kitFrame(g, dt); hidePieces(g);
+  if (off(g)) return; const me = g.me; kitFrame(g, dt); hidePieces(g); strokesFrame(g);
   const s = me && KINDS[me.kind] ? sideState(g) : null;
   if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); const st = q.obj.userData.step; if (st) st(q.v, dt); else if (Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); }
-  const sty = me && KINDS[me.kind] ? KINDS[me.kind].style : null, show = !!me && me.alive && !g.cmd.on && (sty === 'spit' || sty === 'lob' || sty === 'quill' || sty === 'spine') && g.ads > .3;
-  if (!show) { if (S.guide) S.guide.visible = false; return; }
-  if (!S.guide) { S.pos = new Float32Array(40 * 3); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(S.pos, 3)); S.guide = new THREE.Points(geo, new THREE.PointsMaterial({ color: C_G, size: .16, sizeAttenuation: true, transparent: true, opacity: .85, depthWrite: false })); S.guide.frustumCulled = false; g.scene.add(S.guide); }
-  const P = S.pos!, cam = g.cam, d = new THREE.Vector3(); cam.getWorldDirection(d); let n = 0;
-  if (sty === 'spine') { const fx = d.x / (Math.hypot(d.x, d.z) || 1), fz = d.z / (Math.hypot(d.x, d.z) || 1), len = statsNow(g).reach; for (let i = 0; i < 40 && i * .4 < len; i++) { const x = me!.pos.x + fx * (1 + i * .4), z = me!.pos.z + fz * (1 + i * .4); P[n * 3] = x; P[n * 3 + 1] = groundH(x, z) + .08; P[n * 3 + 2] = z; n++; } }
-  else {
-    const Th = THROW[sty as 'quill' | 'spit' | 'lob'], it = sideItem(g)!, sp = Th.speed * (1 + (it.tricks.find(t => t.id === 'longleap')?.strength || 0)), p = cam.position.clone().addScaledVector(d, .7), v = d.multiplyScalar(sp), step = sty === 'quill' ? .03 : .06;
-    p.y -= .25; for (let i = 0; i < 40; i++) { for (let j = 0; j < 2; j++) { v.y -= Th.grav * step / 2; p.addScaledVector(v, step / 2); } P[n * 3] = p.x; P[n * 3 + 1] = p.y; P[n * 3 + 2] = p.z; n++; if (p.y <= groundH(p.x, p.z)) break; }
-  }
-  for (let i = n; i < 40; i++) { P[i * 3] = P[(n - 1) * 3]; P[i * 3 + 1] = P[(n - 1) * 3 + 1]; P[i * 3 + 2] = P[(n - 1) * 3 + 2]; }
-  S.guide.geometry.attributes.position.needsUpdate = true; S.guide.visible = true;
-  (S.guide.material as THREE.PointsMaterial).opacity = s && s.rest > 0 || s.dry ? .25 : .85;
+  arcGuide(g, dt);
 }
+
+// ---------------------------------------------------------------- the arc guide (stage 9b, src/arc.ts)
+// While the fire button is held (or the body is braced) on anything thrown or lobbed, a faint dotted arc runs from the hand to where it will
+// come down, with a small ring there, in the side's colour, fading in over ARC_GUIDE.fadeT. The arc is stepped with the shot's own step
+// (src/arc.ts arcStep) from the shot's own start (src/arc.ts nadeThrow and salvoThrow, src/sides/drive.ts sideThrows), so the two agree.
+// The Spines' line along the ground and a Reedwalker's slam (where it lands) are shown the same way. Options: On, Braced only, Off.
+const SIDE_COL = [0xffb24a, 0x8ff2ff, C_G];
+interface Guide { pts: THREE.Points[]; rings: THREE.Mesh[]; pos: Float32Array[]; on: number; shown: boolean }
+const GUIDE = new WeakMap<Game, Guide>();
+/** The shots the driven body's arcing weapon would throw now (dead along the look), and whether its button is held; null for none. */
+export function guideThrows(g: Game): { list: Throw[]; held: boolean; braced: boolean } | null {
+  const me = g.me; if (!me || !me.alive) return null; const eye = new THREE.Vector3(me.pos.x, eyeOf(g, me) + (me.alt || 0) + me.pos.y, me.pos.z), dir = g.lookDir(new THREE.Vector3()), V = () => new THREE.Vector3();
+  const braced = g.ads > .3 || g.brace;
+  if (me.kind === 'linesman' && g.nadeCd <= 0) return { list: nadeThrow(V, eye, dir), held: g.keys.has('KeyC') || g.lmb, braced };
+  if (me.kind === 'gantry' && g.salvoCd <= 0) return { list: salvoThrow(V, eye, dir, g.yaw), held: g.lmb || g.rmb, braced };
+  const l = sideThrows(g, eye, dir); return l ? { list: l, held: g.lmb, braced } : null;
+}
+/** Where a shot of the guide comes down (the same rule as the shot itself), stepped `dt` at a time; `out` gets the path. */
+export function guideLand(t: Throw, dt: number, land: THREE.Vector3, out?: Float32Array) {
+  return arcLand(t.from, t.v, t.grav, dt, t.floor === 'nade' ? p => p.y <= NADE_FLOOR : p => p.y <= groundH(p.x, p.z) + .02, land, out);
+}
+function guideOf(g: Game): Guide {
+  let G = GUIDE.get(g); if (G) return G; G = { pts: [], rings: [], pos: [], on: 0, shown: false }; GUIDE.set(g, G);
+  const ringGeo = new THREE.RingGeometry(ARC_GUIDE.ring * .75, ARC_GUIDE.ring, 24); ringGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 2; i++) {
+    const pos = new Float32Array(ARC_GUIDE.dots * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: ARC_GUIDE.px, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    // dots of a fixed size on screen (far ones were under a pixel), each over a larger dark dot so the arc reads on pale sand and on dark rock alike
+    const under = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x140d12, size: ARC_GUIDE.px + 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    under.frustumCulled = false; under.renderOrder = 4; pts.renderOrder = 5; pts.add(under);
+    pts.frustumCulled = false; pts.visible = false; g.scene.add(pts);
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    const dark = new THREE.Mesh(new THREE.RingGeometry(ARC_GUIDE.ring * .62, ARC_GUIDE.ring * 1.14, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x140d12, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    dark.position.y = -.01; dark.renderOrder = 4; ring.add(dark);
+    ring.visible = false; ring.renderOrder = 5; g.scene.add(ring); G.pts.push(pts); G.rings.push(ring); G.pos.push(pos);
+  }
+  return G;
+}
+function arcGuide(g: Game, dt: number) {
+  const me = g.me; let G = GUIDE.get(g);
+  const hide = () => { if (G) { for (const o of G.pts) o.visible = false; for (const o of G.rings) o.visible = false; G.on = 0; G.shown = false; } };
+  if (!me || !me.alive || g.cmd.on || ARC_OPT.mode === 2) return hide();
+  const gt = guideThrows(g), sty = KINDS[me.kind]?.style, s = KINDS[me.kind] ? sideState(g) : null;
+  const slamming = me.kind === 'reedwalker' && !!s && s.holding, spine = sty === 'spine' && (g.lmb || g.ads > .3);
+  const want = slamming || spine || (!!gt && (ARC_OPT.mode === 0 ? gt.held || gt.braced : gt.braced));
+  if (!want || (ARC_OPT.mode === 1 && !(g.ads > .3 || g.brace) && !slamming)) return hide();
+  G = guideOf(g); G.on = Math.min(1, G.on + dt / ARC_GUIDE.fadeT); G.shown = true;
+  const col = SIDE_COL[fac(me.team)] ?? 0xffffff, dim = s && (s.rest > 0 || s.dry) ? .35 : 1, a = ARC_GUIDE.alpha * G.on * dim, land = new THREE.Vector3();
+  let used = 0;
+  const lay = (i: number, n: number, at: THREE.Vector3) => {
+    const P = G!.pos[i], pts = G!.pts[i], ring = G!.rings[i]; if (n < 1) return; for (let j = n; j < ARC_GUIDE.dots; j++) { P[j * 3] = P[(n - 1) * 3]; P[j * 3 + 1] = P[(n - 1) * 3 + 1]; P[j * 3 + 2] = P[(n - 1) * 3 + 2]; }
+    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true; const pm = pts.material as THREE.PointsMaterial; pm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); pm.opacity = a; ((pts.children[0] as THREE.Points).material as THREE.PointsMaterial).opacity = a * .75;
+    ring.position.set(at.x, Math.max(groundH(at.x, at.z), at.y) + .05, at.z); ring.visible = true; const rm = ring.material as THREE.MeshBasicMaterial; rm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); rm.opacity = a; ((ring.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = a * .75; used = i + 1;
+  };
+  if (slamming || spine) {
+    // a slam: a dotted arc from the hand to where it lands; the Spines: a dotted line along the ground to the end of their reach
+    const eye = new THREE.Vector3(me.pos.x, eyeOf(g, me) + me.pos.y, me.pos.z), dir = g.lookDir(new THREE.Vector3()), P = G.pos[0], N = ARC_GUIDE.dots;
+    if (spine) { const fx = dir.x / (Math.hypot(dir.x, dir.z) || 1), fz = dir.z / (Math.hypot(dir.x, dir.z) || 1), len = statsNow(g).reach; let n = 0; for (; n < N; n++) { const k = 1 + n * (len - 1) / (N - 1), x = me.pos.x + fx * k, z = me.pos.z + fz * k; P[n * 3] = x; P[n * 3 + 1] = groundH(x, z) + .08; P[n * 3 + 2] = z; } land.set(P[(N - 1) * 3], P[(N - 1) * 3 + 1], P[(N - 1) * 3 + 2]); lay(0, N, land); }
+    else { const look = g.ray(eye, dir, 70, -1, me), to = slamAt(g, me, dir, look, statsNow(g).reach), from = eye.clone().addScaledVector(dir, 1).setY(eye.y - .35); to.y = groundH(to.x, to.z); const h = from.distanceTo(to) * .25;
+      for (let n = 0; n < N; n++) { const t = n / (N - 1); P[n * 3] = from.x + (to.x - from.x) * t; P[n * 3 + 1] = from.y + (to.y - from.y) * t + 4 * h * t * (1 - t); P[n * 3 + 2] = from.z + (to.z - from.z) * t; } lay(0, N, to); }
+  } else if (gt) for (let i = 0; i < Math.min(2, gt.list.length); i++) { const r = guideLand(gt.list[i], Math.max(1 / 120, Math.min(ARC_GUIDE.dt, dt || ARC_GUIDE.dt)), land, G.pos[i]); lay(i, r.n, land); }   /* stepped at the frame's own time, as the shot is */
+  for (let i = used; i < 2; i++) { G.pts[i].visible = false; G.rings[i].visible = false; }
+}
+/** The arc guide's landing points now (for tests and pictures): one per shot shown, empty while it is hidden. */
+export const guideShown = (g: Game) => { const G = GUIDE.get(g); return G ? G.rings.filter(r => r.visible).map(r => r.position.clone()) : []; };
 
 // ---------------------------------------------------------------- the view model
 const GLOW = new WeakMap<THREE.Object3D, { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; at: THREE.Vector3; /** The view model's own size against a 0.6 m one: the glow is sized to it. */ k: number }>();
@@ -181,10 +277,16 @@ export function sideView(g: Game, dt: number) {
   p.z -= .07 * rel; r.x -= .08 * rel;
   // the chain: three swings, each its own way (right to left, back left to right, then down from overhead), the wind-up before each
   if (sty === 'blade' || sty === 'bite' || sty === 'tusk') {
-    const C = CHAIN[sty], wind = s.wind >= 0 ? 1 - s.wind / C.wind : 0, st = s.wind >= 0 ? s.windStep : -1;
-    for (let i = 0; i < 3; i++) { const k = kick(g, 'step' + i, .32); if (!k && st !== i) continue; const sw = st === i ? -wind * .4 : k;
+    const C = CHAIN[sty], wind = s.wind >= 0 ? 1 - s.wind / C.wind : 0, st = s.wind >= 0 ? s.windStep : -1, M = meleeOf(me.kind)!;
+    // a clear miss (table.ts MELEE): the swing carries on past the centre, `over` times as far, and comes back over `overT`
+    const missed = s.wind < 0 && s.last === 'miss' && g.time - s.lastT < M.overT, over = missed ? M.over : 1, len = missed ? M.overT + (s.lastT - (lastOf(g)['use'] ?? s.lastT)) : .32;
+    for (let i = 0; i < 3; i++) { const k = kick(g, 'step' + i, len); if (!k && st !== i) continue; const sw = st === i ? -wind * .4 : k * over;
       if (sty === 'blade') { if (i === 0) { r.z += .9 * sw; r.y += .5 * sw; p.x -= .12 * sw; } else if (i === 1) { r.z -= .9 * sw; r.y -= .5 * sw; p.x += .12 * sw; } else { r.x -= 1.1 * sw; p.y += .1 * sw * (st === i ? -1 : 1); } }
       else { p.z -= .14 * sw; r.x -= .25 * sw * (i + 1) / 2; } }
+    // the chain's window open: the weapon held lifted and still, ready for the next stroke (its glint is on the glow below)
+    const since = g.time - s.openAt, it2 = sideItem(g), w1 = C.open * (it2 ? it2.win : 1); if (s.step > 0 && s.gap <= 0 && since <= w1 && s.wind < 0) { p.y += .02; r.x += .12; r.z += (s.step === 1 ? -.08 : .08); }
+    // a weak point hit: the contact pose bites in deeper and twists (a plain hit only holds, src/hitfx.ts)
+    const wk = kick(g, 'weak', .22); if (wk) { p.z -= .05 * wk; r.z += (sty === 'blade' ? .25 : .12) * wk; r.x -= .1 * wk; }
     if (sty === 'blade' && s.leapOn) { p.z -= .12; r.x -= .3; }
     if (sty === 'bite' && s.leapOn) { r.x += .35; p.y -= .05; }
   }
@@ -198,6 +300,7 @@ export function sideView(g: Game, dt: number) {
   } else if (S.pool === 'gland') {
     TMPC.copy(GREY).lerp(GREEN, s.rest > 0 || s.dry ? 0 : s.gland); sc = .015 + .04 * s.gland; a = s.rest > 0 || s.dry ? .4 : .75;
   } else { TMPC.copy(GREEN).lerp(WHITE, s.charge); sc = s.holding ? .01 + .035 * s.charge : .008; a = s.holding ? .8 : .35; }
+  if ((sty === 'blade' || sty === 'bite' || sty === 'tusk') && s.step > 0 && s.gap <= 0 && s.wind < 0 && g.time - s.openAt <= CHAIN[sty].open * (sideItem(g)?.win || 1)) { TMPC.lerp(WHITE, .85); sc *= 1.8; a = 1; }   // the chain's window: a glint
   o.mat.color.copy(TMPC); o.mat.opacity = a; o.m.scale.setScalar(sc * o.k * (veyl ? 1 : .6) * (1 + .08 * Math.sin(g.time * 9))); o.m.visible = true;
   familyPiece(g, v, veyl, dt);
 }
@@ -214,11 +317,15 @@ function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: bool
   if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(.2, -.2, -.5), new THREE.Vector3(.2, .2, .3));
   const c = box.getCenter(new THREE.Vector3()), cl = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   // the pieces are built about 0.3 m ahead of their root: the root sits that far behind the front of the view model
-  // a Veyl piece sits at the hand (the right, low); a Gloam one between the jaws, low
-  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), veyl ? cl(box.max.y - (box.max.y - box.min.y) * .2, -.3, -.12) : cl(c.y, -.34, -.26), cl(box.min.z + .24, -.45, -.1));
+  // a Veyl piece sits at the hand (the right, low); a Gloam one between the jaws, low: at the bottom of the view, under its middle third
+  // with room to spare for the view model's bob (a hovering sac's piece rose into the middle third on the crest of its bob)
+  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), veyl ? cl(box.max.y - (box.max.y - box.min.y) * .2, -.3, -.12) : cl(c.y, -.27, -.23), cl(box.min.z + .24, -.45, -.1));
   const hold = new THREE.Group(); hold.position.copy(at); hold.scale.setScalar(veyl ? .5 : .45); hold.add(root); g.cam.add(hold);
   hold.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
-  hold.userData.at = at.clone(); return { hold, p0: v.position.clone(), r0: v.rotation.clone() };
+  // the view model's rest pose to follow from: a body drawn a moment ago is still coming up (src/gunplay.ts vmPose lowers it by drawT), so
+  // that is taken off; otherwise the piece rises with the view model as it comes up and ends in the middle of the screen
+  const p0 = v.position.clone(), r0 = v.rotation.clone(); p0.y += g.drawT * .9; r0.x += g.drawT * 1.6;
+  hold.userData.at = at.clone(); return { hold, p0, r0 };
 }
 /** Hides the pieces of view models not shown this frame (another body, a gun drawn, the command view). Called once a drawn frame. */
 function hidePieces(g: Game) { for (const o of HELDS.get(g) || []) o.hold.visible = g.time - o.seen < .05; }
@@ -292,3 +399,6 @@ export function sideCross(g: Game, fov: number, H: number): string {
   }
   return parts.join('');
 }
+
+// for tests and pictures: the stroke marks, the arc guide's rings, the weapon state
+if (typeof window !== 'undefined') (window as any).__sideShow = { strokeMarks, guideShown, sideState };

@@ -48,7 +48,7 @@ export class Net {
   /** A match starts (or is joined). A watcher starts by following the first player on the list. */
   begin(m: any) { this.replay = ''; this.rank = null; this.speed = m.speed > 0 ? +m.speed : 1; this.unit = m.unit; this.inbox = []; this.out = []; this.watch = m.watch ? { follow: +(Object.keys(m.names || {})[0] || 0), team: 0 } : null; this.onBegin(m); }
   /** A message from wherever the match runs: the server, or a replay playing in this page. */
-  take(m: any) { if (m.t === 'over') { this.replay = m.replay || ''; this.rank = m.rank || null; } if (m.t === 's' || m.t === 'yo' || m.t === 'over') { if (m.t === 's') this.lastSnap = performance.now(); this.inbox.push(m); if (this.inbox.length > 600) this.squash(); } else if (m.t === 'begin') this.begin(m); }
+  take(m: any) { if (m.t === 'over') { this.replay = m.replay || ''; this.rank = m.rank || null; } if (m.t === 's' || m.t === 'yo' || m.t === 'over') { if (m.t === 's') { this.lastSnap = performance.now(); m.at = this.lastSnap / 1000; }   /* when it came in: the host's clock is reckoned from it (src/netmove.ts) */ this.inbox.push(m); if (this.inbox.length > 600) this.squash(); } else if (m.t === 'begin') this.begin(m); }
   /** Nobody is reading the mail (a hidden tab, say). Fold the oldest world picture into the next one, keeping its events, so the pile stays small. */
   squash() { const i = this.inbox.findIndex(x => x.t === 's'), j = this.inbox.findIndex((x, k) => k > i && x.t === 's'); if (i < 0 || j < 0) return; this.inbox[j].e = this.inbox[i].e.concat(this.inbox[j].e); this.inbox.splice(i, 1); }
   send(o: any) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }

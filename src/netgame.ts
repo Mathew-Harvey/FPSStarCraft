@@ -19,6 +19,8 @@ import type { Side } from './director';
 import { V3, M, R, tracerMat } from './gfx';
 import { sfx, babble } from './audio';
 import { logHit } from './feel';
+import { takeMoves, moveCode, hearClock, hearBody, smoothBody, hearDriver, fixDriver, resetDriver, moveReport } from './netmove';
+import { rewindFor, aimMeets, REWOUND } from './rewind';
 
 const KINDS = Object.keys(UNIT) as Kind[], BKINDS = Object.keys(BLD) as BKind[], UPS: UpKey[] = UPGRADES.map(u => u.key), ORD = ['guard', 'amove', 'follow', 'raid'] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -27,7 +29,9 @@ const F_MOVE = 1, F_TGT = 2, F_WORK = 4, F_CARRY = 8, F_FIRE = 16, F_BRACE = 128
 // ---------------------------------------------------------------- server: world to snapshot
 const unitRow = (x: Unit) => [x.id, KINDS.indexOf(x.kind), x.team, r1(x.pos.x), r1(x.pos.z), Math.round(x.yaw * 100), Math.ceil(x.hp), Math.ceil(x.maxHp), Math.floor(x.shield),
   (x.moving ? F_MOVE : 0) | (x.target ? F_TGT : 0) | (x.state === 'mining' || x.state === 'build' || x.state === 'repair' ? F_WORK : 0) | (x.carrying ? F_CARRY : 0) | (x.swing > .6 || x.flashT > 0 ? F_FIRE : 0) | (ORD.indexOf(x.order.type === 'scout' ? 'amove' : x.order.type) << 5)   /* two bits on the wire: a scout goes as a body on the march */ | (x.brace ? F_BRACE : 0),
-  x.pilot, Math.round(x.pitch * 100), Math.round(x.wind * 10)];
+  x.pilot, Math.round(x.pitch * 100), Math.round(x.wind * 10), ...moveRow(x)];
+/** Index 13 of a body's row: its movement state as one number (src/netmove.ts), only when it has one, so most rows stay as they were. */
+const moveRow = (x: Unit) => { const n = x.pilot ? moveCode(x) : 0; return n ? [n] : []; };
 const bldRow = (x: Building, g: Game) => [x.id, BKINDS.indexOf(x.kind), x.team, x.pos.x, x.pos.z, x.rot ? 1 : 0, Math.ceil(x.hp), x.built ? 1 : 0, Math.round(x.progress * 100), x.queue.length, x.queue[0] ? KINDS.indexOf(x.queue[0].kind) : 0, x.queue[0] ? r1(x.queue[0].t) : 0, x.buds || 0, 0, packLook(g, x)];
 /** Switches for test servers, never set on a real one. `trustHits` (ORE_TRUST_HITS=1) checks hit claims the way the server did before
  *  claims were checked per attack (any hit, up to 450 a second from 175 m), so the browser sync tests (test/coop.mjs, test/versus.mjs) can end a match quickly with big hits. */
@@ -76,7 +80,7 @@ export class Wire {
     // A team game: the ore each side has banked, for the sides this one may know about (every side, for a watcher).
     if (multi()) (sts as any[]).push(MATCH.teams.filter(t => !V || V.friend(t)).map(t => [t, Math.floor(st.bySide[t] || 0)]));
     const out: any = {
-      t: 's', time: r1(g.time), u, b, e: ev,
+      t: 's', time: r1(g.time), /** the host's time in milliseconds, exact: other bodies are drawn against it (src/netmove.ts) */ tm: Math.round(g.time * 1000), u, b, e: ev,
       o: g.ores.map(n => !V || V.sees(n.pos.x, n.pos.z) ? Math.round(n.amount) : null),
       st: sts, mo: g.mission ? D.objectives() : 0, mc: g.mission && g.ms.clock !== undefined ? r1(g.ms.clock) : -1, sc: Object.keys(g.score).map(k => [+k, g.score[+k][0], Math.floor(g.score[+k][1]), g.score[+k][2]]),
     };
@@ -153,7 +157,9 @@ export function serverCmd(g: Game, pid: number, unit: Unit | null, c: any[]) {
     const V = WIRES.get(g)?.views.get(unit.team); if (V && !(V.sentU.has(id) || V.sentB.has(id))) { dropped.unseen = (dropped.unseen || 0) + 1; return; }
     // A hit with a found gun names the gun (src/loot): it must be one this player carries and this body can hold, and the hit is bounded by it.
     const code = num(4) >>> 0; if (code && !claimGun(g, unit, code)) { dropped['not their gun'] = (dropped['not their gun'] || 0) + 1; return; }
-    const amt = checkClaim(g, unit, t, Math.min(450, num(2)), code ? gunMoves(unit.kind, code) : undefined); if (amt > 0) { g.damage(t, amt, unit, !!c[3]); if (code) lootLeech(g, unit, amt, code); }
+    // A newer browser adds the host time it was drawing (index 5): the target is also checked where it stood then (src/rewind.ts).
+    const back = rewindFor(g, t, c[5]); if (back) { if (aimMeets(g, unit, t as Unit, null)) REWOUND.aimNow++; if (aimMeets(g, unit, t as Unit, back)) REWOUND.aimBack++; }
+    const amt = checkClaim(g, unit, t, Math.min(450, num(2)), code ? gunMoves(unit.kind, code) : undefined, back); if (amt > 0) { g.damage(t, amt, unit, !!c[3]); if (code) lootLeech(g, unit, amt, code); }
   }
   // Guns from kills (src/loot/play.ts): take a drop, draw a slot; and the rack at the barracks: put a gun on it, take one down, scrap one. Each is
   // checked there. The rack commands are capped per body like the other allowances (LOOT.rackCmd), so a doctored client cannot hammer the rack.
@@ -234,6 +240,7 @@ export function serverMove(g: Game, unit: Unit, m: any[]) {
   a.left = Math.min(top * 1.25, a.left + Math.max(0, g.time - a.t) * top); a.t = g.time; const reach = Math.min(d, a.left);
   if (d <= a.left) { unit.pos.x = x; unit.pos.z = z; a.left -= d; } else if (d < 40 && reach > 0) { unit.pos.x += (x - unit.pos.x) / d * reach; unit.pos.z += (z - unit.pos.z) / d * reach; a.left -= reach; }
   unit.yaw = +m[2] || 0; unit.pitch = Math.max(-1.5, Math.min(1.5, +m[3] || 0)); const f = m[4] | 0;
+  takeMoves(unit, m);   // jump, crouch, slide, dash, climb, leap (index 6 and 7, src/netmove.ts); an older report has neither
   unit.moving = !!(f & F_MOVE); unit.brace = !!(f & F_BRACE); unit.aloft = !!(f & F_ALOFT); if (f & F_FIRE) { unit.swing = 1; unit.flashT = .08; } unit.target = null;
 }
 
@@ -282,6 +289,8 @@ export function applySnap(g: Game, s: any) {
   if (s.mo) g.netObjs = s.mo; if (s.mc >= 0) g.ms.clock = s.mc;
   g.stats.mined = s.st[0]; g.stats.built = s.st[1]; g.stats.kills = s.st[2]; g.stats.lost = s.st[3]; g.stats.minedV = s.st[4] || 0; if (Array.isArray(s.st[5])) for (const [t, v] of s.st[5]) g.stats.bySide[t] = v;
   const seen = new Set<number>();
+  // the host's exact time for this snapshot (newer servers): other bodies are drawn between snapshots against it (src/netmove.ts)
+  const ht = typeof s.tm === 'number' ? s.tm / 1000 : NaN; if (isFinite(ht)) hearClock(g, ht, typeof s.at === 'number' ? s.at : performance.now() / 1000, net.speed);
   for (const r of s.u) {
     let u = g.uById.get(r[0]); if (u && !u.alive) continue;
     if (!u) { u = g.spawn(KINDS[r[1]], r[2], r[3], r[4], r[0]); g.uById.set(u.id, u); }
@@ -289,7 +298,7 @@ export function applySnap(g: Game, s: any) {
     else if (KINDS[r[1]] && KINDS[r[1]] !== u.kind) { reform(g, u, KINDS[r[1]]); u.hp = r[6]; u.shield = r[8]; }
     seen.add(u.id); u.nx = r[3]; u.nz = r[4]; u.maxHp = r[7]; if (g.eco && UNIT[u.kind].shield) u.maxShield = UNIT[u.kind].shield * g.armorMul(u.team);   // Veyl glass upgrades thicken shields too
     if (r[8] < u.shield - 1) g.bubble(u); if (r[6] < u.hp - .5 || r[8] < u.shield - 1) g.fx.remote(u, Math.max(1, u.hp - r[6], u.shield - r[8]), r[8] < u.shield - 1); u.hp = r[6]; u.shield = u.maxShield ? Math.min(r[8], u.maxShield) : r[8]; (u as any).nf = r[9]; u.wind = r[12] / 10;
-    if (u !== g.me || net.watch) { u.yaw = r[5] / 100; u.pitch = r[11] / 100; u.pilot = r[10]; } else if (r[10] === net.id || s.time > g.possT + 1.5) u.pilot = r[10];
+    if (u !== g.me || net.watch) { u.yaw = r[5] / 100; u.pitch = r[11] / 100; u.pilot = r[10]; if (isFinite(ht)) hearBody(g, u, ht, r[3], r[4], r[5] / 100, r[13] | 0); } else { if (r[10] === net.id || s.time > g.possT + 1.5) u.pilot = r[10]; hearDriver(g, r[3], r[4]); }
   }
   // A body that is no longer sent has died, or (an enemy) gone out of sight. A hidden one is dropped entirely, so it can be drawn again when it is next seen.
   for (const u of g.units) if (u.alive && !seen.has(u.id)) { u.alive = false; g.scene.remove(u.obj); if (u === g.me) g.staticT = .2; if (u.team !== g.myTeam) g.uById.delete(u.id); }
@@ -348,7 +357,7 @@ export function netTick(g: Game, dt: number) {
   }
   net.inbox.length = 0;
   // a body the server has given us and we are not yet driving
-  if (net.unit) { const u = g.uById.get(net.unit); if (u && u.alive) { net.unit = 0; u.pilot = net.id; g.staticT = 0; g.jumpCd = 0; const first = !g.me; g.possess(u, true); if (!first) { sfx.jump(); g.pipe.flash = .4; } } }
+  if (net.unit) { const u = g.uById.get(net.unit); if (u && u.alive) { net.unit = 0; u.pilot = net.id; resetDriver(g); g.staticT = 0; g.jumpCd = 0; const first = !g.me; g.possess(u, true); if (!first) { sfx.jump(); g.pipe.flash = .4; } } }
   if (net.watch) follow(g, net.watch);
   const me = g.me, W = !!net.watch;
   if (!W && me && me.alive && me.pilot && me.pilot !== net.id && g.staticT <= 0) { g.feed('Signal', 'Someone else got to that body first.', 'al'); g.staticT = .3; }
@@ -357,11 +366,15 @@ export function netTick(g: Game, dt: number) {
     u.swing = Math.max(0, u.swing - dt * 4); u.flashT -= dt; u.pop = Math.max(0, u.pop - dt * 7); if (u.cast) u.cast.t = Math.max(0, u.cast.t - dt);
     if (u === me && !W) continue;
     const dx = u.nx - u.pos.x, dz = u.nz - u.pos.z, d2 = dx * dx + dz * dz;
-    if (d2 > 200) { u.pos.x = u.nx; u.pos.z = u.nz; } else { const k = Math.min(1, dt * 11); u.pos.x += dx * k; u.pos.z += dz * k; }
+    // drawn a fixed moment behind the host, between the two snapshots either side (src/netmove.ts); an older server's snapshots carry no
+    // time stamp, and the body eases toward the newest as it always did
+    if (!smoothBody(g, u, dt)) { if (d2 > 200) { u.pos.x = u.nx; u.pos.z = u.nz; } else { const k = Math.min(1, dt * 11); u.pos.x += dx * k; u.pos.z += dz * k; } }
     u.moving = !!(f & F_MOVE) || d2 > .25; u.target = f & F_TGT ? u : null; u.state = f & F_WORK ? 'mining' : 'idle'; u.brace = !!(f & F_BRACE);
     u.order.type = ORD[(f >> 5) & 3]; if (u.rig.pack) u.rig.pack.visible = !!(f & F_CARRY);
     if (f & F_FIRE) { u.swing = Math.max(u.swing, .9); u.flashT = .05; }
   }
+  // our own body is pulled to where the server holds it only when the two have truly parted (src/netmove.ts DRIVER_FIX)
+  if (me && me.alive && !W) fixDriver(g, me, dt, !!me.air || !!me.inside || g.staticT > 0 || g.time < g.possT + 1.5 || g.phase !== 'play');
   // keep our own body out of the others
   if (me && me.alive) for (const o of g.units) { if (o === me || !o.alive) continue; const dx = me.pos.x - o.pos.x, dz = me.pos.z - o.pos.z, lim = (UNIT[me.kind].rad + UNIT[o.kind].rad) * (o.team === me.team ? 1.1 : 1.25), d2 = dx * dx + dz * dz; if (d2 < lim * lim && d2 > 1e-5) { const d = Math.sqrt(d2); me.pos.x += dx / d * (lim - d); me.pos.z += dz / d * (lim - d); } }
   // a building that crawls or flies eases to where it was last sent
@@ -376,7 +389,7 @@ export function netTick(g: Game, dt: number) {
   net.sendT -= dt;
   if (net.sendT <= 0) {
     net.sendT = .05;
-    net.flush(me && me.alive && g.staticT <= 0 ? [r1(me.pos.x), r1(me.pos.z), Math.round(g.yaw * 100) / 100, Math.round(g.pitch * 100) / 100, (me.moving ? F_MOVE : 0) | (g.fireCd > 0 && g.lmb ? F_FIRE : 0) | (g.brace ? F_BRACE : 0) | (g.cmd.on ? F_ALOFT : 0), ...(me.air ? [Math.round((me.alt || 0) * 10) / 10] : [])] : null);   /* a flier also reports its height (Space and Ctrl, src/core/air.ts flyKeys) */
+    net.flush(me && me.alive && g.staticT <= 0 ? [r1(me.pos.x), r1(me.pos.z), Math.round(g.yaw * 100) / 100, Math.round(g.pitch * 100) / 100, (me.moving ? F_MOVE : 0) | (g.fireCd > 0 && g.lmb ? F_FIRE : 0) | (g.brace ? F_BRACE : 0) | (g.cmd.on ? F_ALOFT : 0), me.air ? Math.round((me.alt || 0) * 10) / 10 : 0, ...moveReport(g, me)] : null);   /* a flier also reports its height (Space and Ctrl, src/core/air.ts flyKeys); every body its movement state (src/netmove.ts) */
   }
 }
 export { isSoldier, THREE };

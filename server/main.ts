@@ -14,6 +14,7 @@ import { DIFFS, SIDE, setMap, setSidesCode, setTeamGame, fac, validMap, rollMap 
 import { planTeams, multi, isFriend, type TeamPlan } from '../src/core/sides';
 import { WIRE } from '../src/netgame';
 import { dropped } from '../src/net-arms';
+import { REWOUND } from '../src/rewind';
 import { Match, Seat, Replay, playBack, cleanRules, type Rules } from '../src/match';
 import { RankStore, Queue, RANKED_MAPS } from './ranked';
 import { Racks, rackMsg, type Held } from './racks';
@@ -197,7 +198,7 @@ const http = createServer((req, res) => {
   const [url, qs] = (req.url || '/').split('?');
   if (url === '/leaderboard') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(boardPage()); return; }
   if (url === '/leaderboard.json') { const name = new URLSearchParams(qs || '').get('name'); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ ...store.info(), top: store.board(100), me: name ? store.me(cleanName(name)) : null, waiting: queue.list.length })); return; }
-  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nbuild ${BUILD}`); return; }
+  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nrewound hit claims: ${JSON.stringify(REWOUND)}\nbuild ${BUILD}`); return; }
   // Replays: /replays lists them, newest first; /replays/<id> is the file, as gzipped JSON.
   if (url === '/replays') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify([...replays.values()].map(r => r.info).reverse())); return; }
   { const m = /^\/replays\/([\w-]{1,60})$/.exec(url); if (m) { const r = replays.get(m[1]); if (!r) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('No replay with that name. The server keeps the last 40.'); return; }

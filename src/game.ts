@@ -68,6 +68,7 @@ export const beamMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, depthWrite
 import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/lamps';
 import { hitBody } from './weak';
 import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
+import { viewTime, remoteLift, remoteSquash, remotePose } from './netmove';
 import { camLift, fovAdd, fitView, startPitch, seatCam, turnCap, flyMove, resetSeat } from './seats';
 import { arcStep, NADE_G, NADE_FLOOR } from './arc';
 import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
@@ -480,7 +481,7 @@ export class Game {
     if (this.loot && from && from === this.me && t.alive && amt > 0) { amt = lootShape(this, t, amt, crit); lootHit(this, t, amt); }
     if (this.net) {   // multiplayer client: only the server changes health. Report what this player hit and show the number now.
       if (from !== this.me || !this.me || !t.alive || amt <= 0) return;
-      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { noteMine(this, t); if (meleeKind(this)) this.fx.freeze(t, FREEZE.melee); t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); } logHit(this, true, t, amt, crit);   /* the death card's record (src/feel.ts) */
+      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; const vt = viewTime(this); /* the host time this screen draws others at, for a rewound check (src/rewind.ts); none from an older server */ if (isFinite(vt)) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc || 0, Math.round(vt * 1000) / 1000); else if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { noteMine(this, t); if (meleeKind(this)) this.fx.freeze(t, FREEZE.melee); t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); } logHit(this, true, t, amt, crit);   /* the death card's record (src/feel.ts) */
       if (!this.quiet) this.hud.damage(V3(t.pos.x, isUnit(t) ? UNIT[t.kind].headY + .4 : t.h * .7, t.pos.z), (crit ? 'CRIT ' : '') + Math.max(1, Math.round(amt)), crit ? 'crit' : isUnit(t) && t.shield > 0 ? 'shield' : '');
       return;
     }
@@ -661,7 +662,7 @@ export class Game {
       if (u.status || UNIT[u.kind].cloak) { if (!seenBy(this, this.myTeam, u)) continue; }
       const ox = u.pos.x - o.x, oz = u.pos.z - o.z, along = ox * d.x + oz * d.z; if (along < -3 || along > best + 3) continue;
       // weak point, chest and legs (src/weak.ts); the driven body's own shapes rise with its jump and sink with its crouch
-      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : 0), squash: me ? (this.cover ? squashOf(this, u) : 1 - CROUCH_K * this.crouchK) : 1 });
+      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : remoteLift(u)), squash: me ? (this.cover ? squashOf(this, u) : 1 - CROUCH_K * this.crouchK) : remoteSquash(u) });   /* another player's jump and crouch, as their snapshots tell (src/netmove.ts) */
       if (hb && hb.t < best) { best = hb.t; hit = hb.part === 'weak' ? { unit: u, dist: hb.t, head: true, part: 'weak' } : { unit: u, dist: hb.t, part: hb.part }; }
     }
     for (const b of this.buildings) {
@@ -1170,7 +1171,7 @@ export class Game {
         if (big && r.armL && r.armR) { const k = u.wind > 0 ? Math.min(1, (1 - u.wind / .9) * 1.4) : 0; const a = u.wind > 0 ? -2.4 * k : u.swing * .9; r.armL.rotation.x += (a - r.armL.rotation.x) * Math.min(1, dt * 18); r.armR.rotation.x = r.armL.rotation.x; }
       }
     }
-    for (const u of us) if (u.alive) { if (this.net) u.pos.y = this.cover ? standY(this, u.pos.x, u.pos.z) : T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); }   // terrain (J): stand on the ground's height
+    for (const u of us) if (u.alive) { if (this.net) u.pos.y = this.cover ? standY(this, u.pos.x, u.pos.z) : T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); if (this.net) remotePose(this, u); }   // terrain (J): stand on the ground's height; online, another player's jump, crouch, slide or dash (src/netmove.ts)
     drawShimmer(this);
     this.stance.post(dt); this.fx.post(dt);
   }

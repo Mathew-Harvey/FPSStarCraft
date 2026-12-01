@@ -422,7 +422,7 @@ void main(){
   em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
   // [topdown] (stage U) how far into the night, for the lights below (0 with the key off); a yellow lamp (an Ironhold street lamp, a lit window) is left as it was
   float nU=clamp((uTopG-1.)*2.5,0.,1.)*uTopU, wU=1.-smoothstep(.12,.3,(min(base.r,base.g)-base.b)/max(max(base.r,max(base.g,base.b)),.01));
-  em*=1.-mix(.55,.65,uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4) a building's sacs, lamps and signs keep 35% of their glow, under the crew
+  em*=1.-mix(.55,mix(.65,.78,nU*wU),uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4, U3) a building's sacs, lamps and signs keep 35% of their glow (22% by night), under the crew
 #endif
   col=mix(col,base*1.08,em);
 #ifndef BLOOM

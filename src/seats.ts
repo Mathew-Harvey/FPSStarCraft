@@ -35,7 +35,7 @@ export const startPitch = (kind: string) => isTall(kind) ? BODY_CAM.pitch : 0;
 export interface Fit { y?: number; dx?: number; x?: number; mid?: number; midZ?: number; s?: number; ads?: number }
 export const VM_FIT: Record<string, Fit> = {
   // the fliers' bladder (or the Hooksail's sails and tail line) along the top of the view: lifted out of the way
-  bloater: { mid: -.3 }, sower: { mid: -.3 }, drifter: { mid: -.3 }, hooksail: { mid: -.3 },
+  bloater: { mid: -.36 }, sower: { mid: -.3 }, drifter: { mid: -.3 }, hooksail: { mid: -.3 },
   // the Husk's dry pod lip overhead; the Mulcher's tusks and the Shellback's jaw plates, wider apart and lower
   husk: { mid: -.2 }, mulcher: { x: .06, y: .03 }, shellback: { y: .05, x: .04 },
   // the Quillback's snout and the Grazer's sacs down the middle, lower; the Seeder's sling arm and the Gnatwing's wing edges, higher

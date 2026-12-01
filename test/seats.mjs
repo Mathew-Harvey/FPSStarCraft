@@ -10,7 +10,7 @@ import { serveDist } from './page.mjs';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const page = (await serveDist()) + 'play.html', SHOTS = process.env.SHOTS || '', ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const fail = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fail.push(what); };
+const T0 = Date.now(), fail = []; const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what + (process.env.TIMES ? ` [${((Date.now() - T0) / 1000).toFixed(0)} s]` : '')); if (!ok) fail.push(what); };
 const T = { gloam: 10, breacher: 14 };
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'] });
 
@@ -47,6 +47,12 @@ const measure = p => p.evaluate(() => {
   let vm = 0, mid = 0; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw / 3 && x < bw * 2 / 3 && y > bh / 3 && y < bh * 2 / 3) mid++; }
   return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible) };
 });
+/** The seat's frame piece alone: everything else on the camera (the view model, its pieces, the height mark) hidden for one measure. */
+const measureFrame = async p => {
+  await p.evaluate(() => { const g = __ore.game; window.__hid = []; const hide = o => { if (o.visible) { o.visible = false; __hid.push(o); } };
+    for (const k in g.vm) hide(g.vm[k]); for (const c of g.cam.children) if (!c.userData.style) { if (c === g.vmBox) { for (const d of c.children) if (!d.userData.style) hide(d); } else hide(c); } });
+  const r = await measure(p); await p.evaluate(() => { for (const o of __hid) o.visible = true; }); return r;
+};
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n); face(); }, n); await p.waitForTimeout(300); };
 const want = k => !ONLY.length || ONLY.includes(k);
 const FRAMES = !!process.env.FRAMES && !!SHOTS;
@@ -55,6 +61,7 @@ const shot = (p, name) => SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.jpg`, t
 async function seats(p, kinds) {
   for (const k of kinds) { const got = await p.evaluate(k => drive(k), k); if (got !== k) { console.log(`(no seat picture for ${k}: got ${got})`); continue; }
     await settle(p, 20); await shot(p, `seat-${k}-idle`);
+    const fr = await measureFrame(p); check(fr.vm > 0 && fr.vm < 8, `${k}'s seat frame covers ${fr.vm}% of the screen (above 0, under 8%) and ${fr.mid}% of the centre box`);
     await p.evaluate(() => { const g = __ore.game; g.keys.add('KeyW'); for (let i = 0; i < 14; i++) { g.mdx = 26; step(1); } g.keys.delete('KeyW'); });
     await p.waitForTimeout(150); await shot(p, `seat-${k}-turning`); await p.evaluate(() => { __ore.game.mdx = 0; step(20); face(); }); }
 }
@@ -109,13 +116,13 @@ try {
     const r = await strokes(vp, 'cantor');
     check(!r.no && r.hit.last !== 'miss' && r.hit.marks > 0 && r.hit.pulls === 1, `a Cantor's blade swing at a body 2.6 m ahead lands (${r.hit?.last}), steps in (${r.hit?.pulls} pull) and leaves its stroke mark (${r.hit?.marks})${r.hit?.held === null ? '' : `, the view held: ${r.hit?.held}`}`);
     check(!r.no && r.miss.last === 'miss', `the same swing at nothing is a miss (${r.miss?.last})`);
-    // the page's match runs behind a local server whose snapshot sets each body's height, so the frames are stepped with a turn of the page
-    // between them for the server to take the new height (a synchronous run of frames is put back to the old height every snapshot)
-    const fl = await vp.evaluate(async () => { if (drive('swift') !== 'swift') return null; const g = __ore.game, turn = () => new Promise(r => setTimeout(r, 34)); step(10); face();
-      const run = async (key, pick) => { g.keys.add(key); let m = 0; for (let i = 0; i < 24; i++) { step(1); await turn(); m = pick(m, __seats.seatTilt(g).climb); } g.keys.delete(key); return m; };
-      const a0 = g.me.alt, up = await run('Space', Math.max), a1 = g.me.alt; for (let i = 0; i < 20; i++) { step(1); await turn(); } const down = await run('ControlLeft', Math.min), a2 = g.me.alt; step(20);
-      return { up: +up.toFixed(3), down: +down.toFixed(3), alt: [a0, a1, a2].map(a => +a.toFixed(1)) }; });
-    check(!!fl && fl.up > .01 && fl.down < -.01, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad), its height ${fl?.alt?.join(' to ')} m`);
+    // the page's match runs behind its own local server (src/split.ts), stepped in the same frames: the flier reports its height and the
+    // server's snapshot keeps it (src/netgame.ts), so the frames run straight through on the match's own clock
+    const fl = await vp.evaluate(() => { if (drive('swift') !== 'swift') return null; const g = __ore.game; step(10); face();
+      const run = (key, pick) => { g.keys.add(key); let m = 0; for (let i = 0; i < 24; i++) { step(1); m = pick(m, __seats.seatTilt(g).climb); } g.keys.delete(key); return m; };
+      const a0 = g.me.alt, up = run('Space', Math.max), a1 = g.me.alt; step(20); const down = run('ControlLeft', Math.min), a2 = g.me.alt; step(20); const a3 = g.me.alt;
+      return { up: +up.toFixed(3), down: +down.toFixed(3), alt: [a0, a1, a2, a3].map(a => +a.toFixed(1)) }; });
+    check(!!fl && fl.up > .01 && fl.down < -.01 && Math.abs(fl.alt[3] - fl.alt[2]) < 1, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad), its height ${fl?.alt?.join(' to ')} m (the last after the server's snapshots)`);
     if (FRAMES) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
       await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); }); await vp.waitForTimeout(200);
       const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });

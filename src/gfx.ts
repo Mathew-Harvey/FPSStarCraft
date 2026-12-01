@@ -420,13 +420,14 @@ void main(){
   float em=min(1.,uEmis+vEm);
   // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
   em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
-  // [topdown] (stage U) how far into the night, for the pad below (0 with the key off)
-  float nU=clamp((uTopG-1.)*2.5,0.,1.)*uTopU;
+  // [topdown] (stage U) how far into the night, for the lights below (0 with the key off); a yellow lamp (an Ironhold street lamp, a lit window) is left as it was
+  float nU=clamp((uTopG-1.)*2.5,0.,1.)*uTopU, wU=1.-smoothstep(.12,.3,(min(base.r,base.g)-base.b)/max(max(base.r,max(base.g,base.b)),.01));
   em*=1.-mix(.55,.65,uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4) a building's sacs, lamps and signs keep 35% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
 #ifndef BLOOM
-  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.2,nU),uTopU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ; }   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
+  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.2,nU),uTopU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ;   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
+    float pU=uTop*uTopM.y*uTopQ*uTopU*wU*step(.25,uFig)*(1.-step(.75,uFig))*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.36,.3,nU)/max(dot(col,vec3(.3,.59,.11)),.01)),pU); }   // [topdown] (stage U1, U2) the pad tops out lower by night; a building's glowing panel that faces up (a roof or dome light) tops out like it
 #endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.

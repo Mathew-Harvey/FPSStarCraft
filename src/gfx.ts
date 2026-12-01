@@ -304,11 +304,11 @@ void main(){
   float sh=shadowAt(vW+wn*.07);
   // Clouds go over: their shadows slide across the land, soft-edged, and whatever stands under one is in shade until it has passed.
   if(uCloudK>0.&&!isOrthographic){ float cs=vnoise(vW.xz*.016+uCloudO)*.62+vnoise(vW.xz*.041+uCloudO*1.6+5.)*.38; sh*=1.-uCloudK*smoothstep(uCloudTh,uCloudTh+.1,cs); }
-  // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only 40% of it
+  // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only a fifth of it
 #ifdef GROUND
   sh=mix(sh,1.,.45*uTop);
 #else
-  sh=mix(sh,1.,.6*uTop*step(.75,uFig));
+  sh=mix(sh,1.,.8*uTop*step(.75,uFig));
 #endif
 #endif
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
@@ -372,7 +372,7 @@ void main(){
     // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
     // (by night, read from uTopG, nearly all of it comes out: the post pass's curve multiplies whatever hue is left in a dark, so a
     // ground with any blue in it turns electric blue)
-    float nt=clamp((uTopG-1.)*2.,0.,1.);
+    float nt=clamp((uTopG-1.)*2.5,0.,1.);
     vec3 tg=mix(col,vec3(tL),min(1.,.5+.45*nt+.45*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
 #if defined(GROUND)
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
@@ -390,14 +390,14 @@ void main(){
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
     if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
-      col=mix(col,vec3(dot(col,vec3(.3,.59,.11)))*.68,.6*sb); }
+      col=mix(col,vec3(dot(col,vec3(.3,.59,.11)))*.6,.6*sb); }
   }
 #ifdef BLOOM
   float em=min(1.,uEmis+vEm+bl.a*.8*(1.-.55*uTop));   // [topdown] from above the creep's freckles glow at half, under the crew on them
 #else
   float em=min(1.,uEmis+vEm);
-  // [topdown] and so do glowing things laid flat on the ground that are not bodies or buildings (the Veyl veins, the outpost's rings)
-  em*=1.-.55*uTop*step(uFig,.25)*smoothstep(.9,.97,wn.y);
+  // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
+  em*=1.-.55*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
 #endif
   col=mix(col,base*1.08,em);
 #ifndef VM

@@ -117,7 +117,7 @@ export function look(g: Game, C: Command, s: number) {
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back
   SHARED.uCloudK.value *= Math.max(0, 1 - k);
-  SHARED.uTopG.value = 1 + 1.3 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
+  SHARED.uTopG.value = 1 + .8 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
   P.farInk = far; P.topVig = .22 * Math.min(1, k);
   tagAll(g, dt); pools(g, C); easePools(dt);
 }

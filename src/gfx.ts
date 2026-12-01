@@ -127,6 +127,7 @@ uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; unif
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
 uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
 uniform vec4 uTopS[8];   // [topdown] (stage R, src/topdown/see.ts) bodies a building hides from above: x, z, radius, strength
+uniform vec2 uTopSY[8];   // [topdown] (stage T) for a body under a flier (uTopS w < 0): the ground under it and its middle height
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -298,6 +299,11 @@ void main(){
   if(uTop>0.&&uFig>.25&&uFig<.75&&vW.y>1.2){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
     if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,.8,min(1.,cut*1.6)); } }
+  // [topdown] (stage T) the same dots on a flier over one of the listed bodies (w < 0): only well above that body's ground, and the dots
+  // that stay keep their tone (a flier is a body and stays bright). A walker never reaches that height, so nothing dots itself.
+  if(uTop>0.&&uFig>=.75){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
+    for(int i=0;i<8;i++){ vec4 S=uTopS[i]; vec2 Y=uTopSY[i]; if(S.w>=0.||vW.y<Y.x+3.4) continue; vec2 gp=vW.xz+sd.xz*((vW.y-Y.y)/max(-sd.y,.05)); cut=max(cut,-S.w*(1.-smoothstep(.55,1.,length(gp-S.xy)/S.z))); }
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.36,cut)) discard; } }
 #endif
 #ifdef CLIFF
   // A mesa is one huge slow curve, so a fine wobble on its shadow edge turns into a field of speckle. Break it in big brush shapes instead.
@@ -451,6 +457,8 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] (stage R) up to eight bodies a building hides from above (x, z, radius, strength), src/topdown/see.ts. */
   uTopS: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector4()) },
+  /** [topdown] (stage T) for a listed body under a flier: its ground height and middle height, src/topdown/see.ts. */
+  uTopSY: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector2()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
    *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
   uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };

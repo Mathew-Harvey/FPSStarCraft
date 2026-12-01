@@ -7,6 +7,7 @@ import { belt } from './belt';
 import { mini } from './minimap';
 import { plates } from './plates';
 import { rings } from './rings';
+import { aim, castFlash, holdAim } from './aim';
 import './prefs';
 
 export interface TopHooks {
@@ -26,6 +27,6 @@ export interface TopHooks {
 }
 let lastT = 0;
 export const TOP: TopHooks = {
-  belt, mini, hud: plates,
-  ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; rings(g, on); void dt; },
+  belt, mini, hud: plates, castFlash, holdAim,
+  ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; rings(g, on); aim(g, on, dt); },
 };

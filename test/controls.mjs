@@ -271,6 +271,16 @@ try {
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, mix = [...g.own('linesman').filter(u => !u.pilot).slice(0, 2), ...g.own('longshot').slice(-2)]; C.selB = null; pickAll(mix); const ab = () => C.card.filter(b => b.id.startsWith('ab:')).map(b => b.id.split(':')[1]).filter((k, i, l) => l.indexOf(k) === i);
     const all = ab(); key('Tab'); step(1); const one = ab(); key('Tab'); step(1); const two = ab(); return { all, one, two }; });
   check(r.all.length === 2 && r.one.length === 1 && r.two.length === 1 && r.one[0] !== r.two[0], `Tab steps through the kinds picked, and the card shows that kind's abilities (${r.all} then ${r.one} then ${r.two})`);
+  // The belt layout (the default): abilities sit on Q W E R T by their slot, whatever their names, and the Quartermaster moves from Q to O.
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, K = __ore.keys, mix = [...g.own('linesman').filter(u => !u.pilot).slice(0, 2), ...g.own('longshot').slice(-2)], was = K.KB.layout;
+    K.KB.layout = 'belt'; pickAll(mix); const belt = C.card.filter(b => b.id.startsWith('ab:')).map(b => b.key), qm = K.ck('qm'), other = C.card.filter(b => !b.id.startsWith('ab:')).map(b => b.key);
+    K.KB.layout = 'name'; step(1); const qmName = K.ck('qm'); K.KB.layout = was; step(1); return { belt, qm, other, qmName }; });
+  check(r.belt.join() === ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'].slice(0, r.belt.length).join() && r.belt.length >= 2 && r.qm === 'KeyO' && r.qmName === 'KeyQ' && !r.other.some(k => r.belt.includes(k)), `the belt layout puts abilities on Q W E R T by slot and the Quartermaster on O (${r.belt.map(k => k.replace('Key', ''))}; Quartermaster ${r.qm.replace('Key', '')}, by name ${r.qmName.replace('Key', '')})`);
+  // An area ability: its key, then a click, and the cast is aimed where the cursor (the disc) was.
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, l = g.own('longshot').slice(-1)[0]; l.energy = l.maxEnergy = 100; if (l.abCd) for (const k in l.abCd) l.abCd[k] = 0; pickAll([l]);
+    const b = C.card.find(x => x.id === 'ab:longshot:tranq'); if (!b) return { none: true }; key(b.key); const lit = C.aim?.k === 'ab'; const x = l.pos.x + 3, z = l.pos.z - 5; aim(x, z, 0); step(1); click(0);
+    const c = l.cast; return { lit, x, z, cx: c ? c.x : NaN, cz: c ? c.z : NaN, cd: l.abCd?.tranq || 0 }; });
+  check(r.none || (r.lit && Math.hypot(r.cx - r.x, r.cz - r.z) < .4), r.none ? 'no area ability to aim (skipped)' : `an area ability's key then a click casts where the cursor was (aimed ${r.x.toFixed(1)}, ${r.z.toFixed(1)}; cast at ${r.cx.toFixed(1)}, ${r.cz.toFixed(1)})`);
   // Get in and Unload all, with Ironhold's real carrier, the Hopper.
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0], h = g.spawn('hopper', 0, hf.pos.x + 12, hf.pos.z + 4), ls = g.own('linesman').filter(u => !u.pilot && !u.inside).slice(0, 2);
     for (const [i, u] of ls.entries()) u.pos.set(h.pos.x - 5, 0, h.pos.z + i * 1.5); g.dir.auto = false; pickAll(ls); const gb = C.card.find(x => x.id === 'board');

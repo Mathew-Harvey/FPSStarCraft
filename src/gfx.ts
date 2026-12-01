@@ -373,19 +373,21 @@ void main(){
     // (by night, read from uTopG, nearly all of it comes out: the post pass's curve multiplies whatever hue is left in a dark, so a
     // ground with any blue in it turns electric blue)
     float nt=clamp((uTopG-1.)*2.5,0.,1.);
+    // the night lift (uTopG) is for the dark ground only; lamp-lit ground is light enough already
+    float gG=mix(uTopG,1.,smoothstep(.12,.4,tL));
     vec3 tg=mix(col,vec3(tL),min(1.,.5+.45*nt+.45*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
 #if defined(GROUND)
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
-    col=mix(col,mix(tg,col,.05*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
+    col=mix(col,mix(tg,col,.05*tp)*tk*gG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
     vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
-    col=mix(col,tc*tk*uTopG,uTop);
+    col=mix(col,tc*tk*gG,uTop);
 #ifdef BLOOM
     col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
 #endif
 #else
-    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*uTopG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
+    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)

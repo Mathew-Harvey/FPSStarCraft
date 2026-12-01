@@ -17,6 +17,7 @@ import { hin } from './belt';
 import { SW } from './prefs';
 import { buildingChips } from './labels';
 import { airScreen } from './air';
+import { shieldBlink } from './hits';
 
 const V = new THREE.Vector3();
 /** The numbers, in HUD pixels. */
@@ -106,7 +107,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     if (!p.pip) {
       // a light line along the top of the fill: the bar reads as a lit strip, not a flat block
       ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(x0, y0, Math.round(w * f), 1);
-      if (u.maxShield > 0 && u.shield > 0) { ctx.fillStyle = COL.ink; ctx.fillRect(x0 - 1, y0 - 4, w + 2, 3); ctx.fillStyle = COL.shield; ctx.fillRect(x0, y0 - 3, Math.round(w * Math.min(1, u.shield / u.maxShield)), 2); top = y0 - 4; bar[1] = y0 - 4; }
+      if (u.maxShield > 0 && u.shield > 0) { ctx.fillStyle = COL.ink; ctx.fillRect(x0 - 1, y0 - 4, w + 2, 3); ctx.fillStyle = shieldBlink(u) ? COL.white : COL.shield /* stage S3: a shielded hit blinks the strip (hits.ts) */; ctx.fillRect(x0, y0 - 3, Math.round(w * Math.min(1, u.shield / u.maxShield)), 2); top = y0 - 4; bar[1] = y0 - 4; }
       if ((u.maxEnergy || 0) > 0 && u.team === myT) { bar[3] = y0 + hh + 4; ctx.fillStyle = COL.ink; ctx.fillRect(x0 - 1, y0 + hh + 1, w + 2, 3); ctx.fillStyle = COL.energy; ctx.fillRect(x0, y0 + hh + 1, Math.round(w * Math.min(1, (u.energy || 0) / u.maxEnergy!)), 2); }
     }
     const sw = !p.pip && u.status?.length ? statusWords(u) : null;

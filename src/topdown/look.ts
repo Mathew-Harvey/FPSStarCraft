@@ -110,7 +110,8 @@ export function look(g: Game, C: Command, s: number) {
   const t = g.pipe.time, dt = lastT < 0 ? 0 : clamp(t - lastT, 0, .1); lastT = t;
   const k = clamp(s * SW.look, 0, 1.5), far = clamp((C.h - 9) / 33, 0, 1);
   // the ink rule for a high view: inner lines back at the near stops, the night lift only from high up; side marks follow it (meshes.ts)
-  LOD.far = SW.look || SW.cam ? far : -1;
+  // building rings and body discs (meshes.ts reads LOD.far) stay off through the mid stop (19.7 m) and are full by 42 m
+  LOD.far = SW.look || SW.cam ? clamp((C.h - 16) / 26, 0, 1) : -1;
   if (s >= .5) levels(); else { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; }
   SHARED.uTop.value = k;
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }

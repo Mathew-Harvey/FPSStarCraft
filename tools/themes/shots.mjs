@@ -11,7 +11,7 @@ import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from 'no
 import { join, resolve } from 'node:path';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const [out = 'shots', tag = 'after', maps0 = '0,1,2', shots0 = 'road,yard,command,map,mark,second'] = process.argv.slice(2);
-const dist = resolve(process.env.DIST || 'dist'), NAMES = ['needles-eye', 'switchback', 'glass-flats', , , , , , 'capwood', 'slagworks'];
+const dist = resolve(process.env.DIST || 'dist'), NAMES = ['needles-eye', 'switchback', 'glass-flats', , , , 'crossing', 'wheel', 'capwood', 'slagworks'];
 // Stage two's maps (8 and 9) keep the same shots under their own names (<map>-<shot>.jpg, any tag), at their fixed hour and weather, and their
 // second shot is a second place rather than a second hour: down the north lane in Capwood, at a bridge over the lava in the Slagworks.
 mkdirSync(out, { recursive: true });
@@ -36,9 +36,10 @@ try {
       const mark = M.mark || (M.arch ? along(M.arch) : along((L - 66) * .5, 0));
       return { mark, dx, dz, name: M.name, theme: M.theme || '-', hour0: 12 + M.dusk * 10, along: [R.x, R.z] }; }, m);
     console.log(`map ${m} ${info.name} theme ${info.theme} mark ${info.mark.map(v => v.toFixed(1))}`);
-    const NEW = m >= 8, HOUR0 = NEW ? [23.4, 19.1][m - 8] : 0;
-    const HOUR = NEW ? HOUR0 : { before: [12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10], after: [16.9, 18.1, 12.6] }[tag]?.[m] ?? info.hour0;
-    const WX = NEW ? ['mist', 'haze'][m - 8] : tag === 'after' ? ['haze', 'storm', 'glare'][m] : 'clear', WXK = NEW ? [.75, .55][m - 8] : tag === 'after' ? [.8, 1, 1][m] : 0;
+    // The team maps (6 and 7) borrow a look each, at their own hour: shot at the hour a match starts, in clear air, named <map>-<shot>.jpg.
+    const NEW = m >= 8, TEAM = m === 6 || m === 7, HOUR0 = NEW ? [23.4, 19.1][m - 8] : TEAM ? [8.1, 19.4][m - 6] : 0;
+    const HOUR = NEW || TEAM ? HOUR0 : { before: [12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10, 12 + [0.3, .55, .1][m] * 10], after: [16.9, 18.1, 12.6] }[tag]?.[m] ?? info.hour0;
+    const WX = NEW ? ['mist', 'haze'][m - 8] : TEAM ? 'clear' : tag === 'after' ? ['haze', 'storm', 'glare'][m] : 'clear', WXK = NEW ? [.75, .55][m - 8] : TEAM ? 0 : tag === 'after' ? [.8, 1, 1][m] : 0;
     const [mx, mz] = info.mark, { dx, dz } = info;
     // the road shot stands on the road 34 m short of the landmark, whether the landmark is on the road or beside it
     const sm = (mx - info.along[0]) * dx + (mz - info.along[1]) * dz, rx = info.along[0] + dx * (sm - 34) + dz * 1.2, rz = info.along[1] + dz * (sm - 34) - dx * 1.2;
@@ -56,6 +57,8 @@ try {
       mark: tag === 'after' && m === 0 ? { pos: [mx, 2, mz], look: [mx, 6, mz], fov: 66, sun: 1, dx, dz } : tag === 'after' && m === 2 ? { pos: [mx - dx * 52 + dz * 30, 5, mz - dz * 52 - dx * 30], look: [mx, 7, mz], fov: 62 } : tag === 'after' && m === 1 ? { pos: [mx - dx * 15 - dz * 15, 9, mz - dz * 15 + dx * 15], look: [mx, 1, mz], fov: 60 } : { pos: [mx - dx * 14 + dz * 2.2, 2.0, mz - dz * 14 - dx * 2.2], look: [mx, 8.5, mz], fov: 64 },
       // the glass night looks at the ring of pillars with the planet over them, so its reflection lies in the plates in front
       second: tag === 'after' && m === 2 ? { pos: [mx - .447 * 60 - .894 * 14, 1.7, mz + .894 * 60 - .447 * 14], look: [mx - .894 * 14, 8, mz - .447 * 14], fov: 68 } : { pos: [rx, 1.7, rz], look: [mx, 5, mz], fov: 68 },
+      // the team maps' landmark stands over the middle where the roads meet: from beside the road in, looking up at it
+      ...(TEAM ? { mark: { pos: [mx - dx * 30 + dz * 9, 2, mz - dz * 30 - dx * 9], look: [mx, 12, mz], fov: 66 }, road: { pos: [rx, 1.7, rz], look: [mx, 9, mz], fov: 68 } } : {}),
       ...(NEW ? { road: { pos: [rx, 1.7, rz], look: [mx, m === 9 ? 12 : 8, mz], fov: 68 } } : {}),
       ...(m === 8 ? { mark: { pos: [mx - dx * 18 + dz * 8, 1.8, mz - dz * 18 - dx * 8], look: [mx - dz * 18, 9, mz + dx * 18], fov: 70 }, second: { pos: [extra.lane[0][0], 1.7, extra.lane[0][1]], look: [extra.lane[1][0], 4, extra.lane[1][1]], fov: 68 } } : {}),
       ...(m === 9 ? { mark: { pos: [mx + (info.along[0] + dx * sm - mx) * 1.5 + dx * 14, 2.2, mz + (info.along[1] + dz * sm - mz) * 1.5 + dz * 14], look: [mx, 13, mz], fov: 66 },
@@ -64,7 +67,7 @@ try {
       spore: { pos: [-15, 1.7, 21], look: [4, 4.5, -1], fov: 68 },
     };
     for (const s of shots0.split(',')) {
-      const file = s === 'ash' || s === 'spore' ? `${out}/specks-${s}.jpg` : NEW ? `${out}/${NAMES[m]}-${s}.jpg` : `${out}/${NAMES[m]}-${tag}-${s}.jpg`;
+      const file = s === 'ash' || s === 'spore' ? `${out}/specks-${s}.jpg` : NEW || TEAM ? `${out}/${NAMES[m]}-${s}.jpg` : `${out}/${NAMES[m]}-${tag}-${s}.jpg`;
       const r = await p.evaluate(async ({ s, v, mark, HOUR, WX, WXK, m, tag }) => {
         const g = __ore.game, pipe = __ore.pipe, cam = g.cam; g.phase = 'paused'; g.noRender = true; pipe.flash = 0;
         const second = s === 'second' && m < 8, night = second && m !== 1;

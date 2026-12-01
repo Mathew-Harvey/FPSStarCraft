@@ -814,6 +814,8 @@ const SUNV = new THREE.Vector3(), lum3 = (c: number[]) => c[0] * .3 + c[1] * .59
 const FWD = new THREE.Vector3();
 /** A place's light that differs at eye level from the view from above: the shade tint, the cool edge light in shade and the lava heat (uHeatP).
  *  When on, draw() puts the eye set in for a view from the ground and the above set for one from the sky, so the map view stays as it was. */
+/** A place's shade by night (theme.ts shadeNight): the shadow tint and the cool edge light it eases to as the stars come out, from the day ones. */
+export const SHADE_N = { on: false, day: V3(1, 1, 1), dayRim: V3(.45, .6, .95), tint: V3(1, 1, 1), rim: V3(.45, .6, .95) };
 export const EYE = { on: false, above: { shd: V3(1, 1, 1), rim: V3(.45, .6, .95), heat: V3(17, 11, 0) }, eye: { shd: V3(1, 1, 1), rim: V3(.45, .6, .95), heat: V3(17, 11, 0) } };
 export const fromAbove = (cam: THREE.Camera) => (cam as any).isOrthographicCamera || (cam.position.y > 25 && cam.getWorldDirection(FWD).y < -.55);
 export const farInkOf = (cam: THREE.Camera) => (cam as any).isOrthographicCamera ? 0 : Math.min(1, Math.max(0, (cam.position.y - 14) / 40));
@@ -960,6 +962,7 @@ export class Pipeline {
 
     // From above the map has to read at any hour and in any weather: dark air is lifted and thick air thinned for the view from the sky.
     const S0 = SHARED, amb0 = S0.uAmbT.value.toArray(), fog0 = S0.uFogD.value, ort = fromAbove(cam);
+    if (SHADE_N.on && !EYE.on) { const k = Math.min(1, ENV.stars); S0.uShd.value.copy(SHADE_N.day).lerp(SHADE_N.tint, k); S0.uRimS.value.copy(SHADE_N.dayRim).lerp(SHADE_N.rim, k); }
     if (EYE.on) { const e = ort ? EYE.above : EYE.eye; S0.uShd.value.copy(e.shd); S0.uRimS.value.copy(e.rim); S0.uHeatP.value.copy(e.heat); }
     if (ort) { const L = lum3(amb0) + lum3(S0.uSunT.value.toArray()) * S0.uKey.value * .6, k = Math.max(1, Math.min(2.6, 1.35 / Math.max(.05, L))); S0.uAmbT.value.multiplyScalar(k); if (SKYX.rain > 0) S0.uFogD.value = fog0 * .45; }
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);

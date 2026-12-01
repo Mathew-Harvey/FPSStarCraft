@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ART, Kit, SCENE_LAMPS, dice, type Pending } from './theme-kit';
-import { M, TX, LOOK, GROUND_PAL, CLIFF_PAL, SHARED, L_FX, EYE, SKYU } from './gfx';
+import { M, TX, LOOK, GROUND_PAL, CLIFF_PAL, SHARED, L_FX, EYE, SKYU, SHADE_N } from './gfx';
 import { MAP, type Prop } from './data';
 import { THEMES, type Theme } from './theme';
 import { PLACE } from './light';
@@ -24,6 +24,7 @@ export function applyLook(T: Theme) {
   const cu = M.mesa?.uniforms; if (cu?.uCB) { (T.cliff.pal.length ? T.cliff.pal : CLIFF_PAL).forEach((c, i) => cu.uCB.value[i].set(c[0], c[1], c[2])); setDefs(M.mesa, { C_WET: T.cliff.feats.includes('wet') }); if (cu.uFogK) cu.uFogK.value = .0032 * (T.cliff.fog ?? 1); }
   const ru = M.rockB?.uniforms; if (ru) { if (!plainRock) plainRock = ru.uMap.value; ru.uMap.value = art?.rockTx && TX[art.rockTx] ? TX[art.rockTx] : plainRock; ru.uColor.value.setRGB(...T.cliff.rock); }
   { const sd = T.shade; SHARED.uShd.value.set(...(sd ? sd.tint : [1, 1, 1] as [number, number, number])); SHARED.uRimS.value.set(...(sd ? sd.rim : [.45, .6, .95] as [number, number, number])); }
+  { const n = T.shadeNight; SHADE_N.on = !!n; SHADE_N.day.copy(SHARED.uShd.value); SHADE_N.dayRim.copy(SHARED.uRimS.value); if (n) { SHADE_N.tint.set(...n.tint); SHADE_N.rim.set(...n.rim); } }
   { const e = T.eye; SHARED.uHeatP.value.set(17, 11, 0); EYE.on = !!e; EYE.above.shd.copy(SHARED.uShd.value); EYE.above.rim.copy(SHARED.uRimS.value); EYE.above.heat.set(17, 11, 0);
     if (e) { EYE.eye.shd.set(...e.tint); EYE.eye.rim.set(...e.rim); EYE.eye.heat.set(...e.heat); }
     const b = T.band; SKYU.uBandK.value = b ? b.k : 0; if (b) SKYU.uBand.value.set(...b.col); }
@@ -52,9 +53,9 @@ export function themeWorld(w: THREE.Object3D, scene: THREE.Scene, anim: ((t: num
   }
   if (art.swap) for (const m of merged) { const k = Object.keys(M).find(n => M[n] === m.material); if (k && art.swap[k] && M[art.swap[k]]) m.material = M[art.swap[k]]; }
   const kit = new Kit(scene, anim, props, seed);
-  if (art.mark && MAP.mark && !MAP.set && !MAP.ring) art.mark(kit, MAP.mark);
+  if (art.mark && MAP.mark && !MAP.set && (!MAP.ring || art.ring)) art.mark(kit, MAP.mark);
   if (art.dress) art.dress(kit);
-  kit.finish(w);
+  kit.finish(w, art.tile);
 }
 
 import './theme-canyon';

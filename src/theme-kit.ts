@@ -25,6 +25,12 @@ export interface Art {
   mark?: (k: Kit, at: [number, number]) => void;
   /** Kinds of shape that only ever stand far from where anyone goes (the skyline): drawn in the colour picture alone, so they cast no shadow and take no ink. */
   far?: Pending['kind'][];
+  /** Merges its props in square tiles this many metres across instead of one mesh per material for the whole map, so each tile can be left
+   *  out of a picture it is not in (the colour, the ink and the shadow passes) and the near ones draw first and hide the ones behind. For a
+   *  place whose props stand thick and tall (Capwood's canopy). */
+  tile?: number;
+  /** Builds its landmark on a map with more than two starts too (teammaps.ts), where the landmark stands at the middle. */
+  ring?: boolean;
 }
 export const ART: Record<string, Art> = {};
 export const defineArt = (id: string, a: Art) => { ART[id] = a; };
@@ -42,7 +48,7 @@ export class Kit {
    *  the high ground or against a cliff (for a landmark that has to be where it is). */
   open(x: number, z: number, r: number, o: { road?: boolean; base?: boolean; high?: boolean } = {}) {
     const k = MAP.k || 1, [cx, cz] = MAP.mid || [MAP.out[0] / 2, MAP.out[1] / 2];
-    if (MAP.hid ? Math.hypot(x - cx, z - cz) > (MAP.rad || 200) * .95 : Math.abs(x - cx) > 178 * k || Math.abs(z - cz) > 148 * k) return false;
+    if (MAP.hid || MAP.ring ? Math.hypot(x - cx, z - cz) > (MAP.rad || 200) * (MAP.ring ? .9 : .95) : Math.abs(x - cx) > 178 * k || Math.abs(z - cz) > 148 * k) return false;
     if (!o.high && nearGround(x, z, r + 2)) return false;
     const yard = o.base ? 36 : 46; if (Math.hypot(x, z) < yard + r || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < yard - 6 + r) return false;
     for (const [sx, sz] of MAP.starts || []) if (Math.hypot(x - sx, z - sz) < yard + r) return false;
@@ -69,20 +75,35 @@ export class Kit {
       if (!this.open(x, z, r, { road: where === 'road', base: where === 'yard' })) continue; const kk = k++; this.put(x, z, ry, r, g => build(g, kk)); }
     return k;
   }
+  /** The roads players walk, as [ax, az, bx, bz]: on a map with more than two starts, the road from every start to the middle; else the road between the bases. */
+  roads(): number[][] { if (MAP.starts && MAP.roads) return MAP.roads; const L = ROAD.len; return [[ROAD.x, ROAD.z, ROAD.x + ROAD.dx * L, ROAD.z + ROAD.dz * L]]; }
+  /** A point `s` metres along road `q` (from its first end) and `off` metres to its right, and the road's heading there. */
+  along(q: number[], s: number, off = 0): [number, number] { const l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, dx = (q[2] - q[0]) / l, dz = (q[3] - q[1]) / l; return [q[0] + dx * s - dz * off, q[1] + dz * s + dx * off]; }
+  /** Puts down up to `n` props along the edges of every road (`around('road')` for a map with more than two starts). */
+  alongRoads(n: number, r: number, build: (g: THREE.Group, i: number) => void, tries = n * 14) {
+    const D = this.D, rs = this.roads(); let k = 0;
+    for (let i = 0; i < tries && k < n; i++) { const q = rs[i % rs.length], l = Math.hypot(q[2] - q[0], q[3] - q[1]), s = D(8, l - 14), off = (D() < .5 ? -1 : 1) * D(5.8 + r, 8.5 + r), [x, z] = this.along(q, s, off), [tx, tz] = this.along(q, s, 0);
+      if (!this.open(x, z, r, { road: true })) continue; const kk = k++; this.put(x, z, Math.atan2(tx - x, tz - z) + D(-.3, .3), r, g => build(g, kk)); }
+    return k;
+  }
   /** Keeps a spot so nothing else is put there (for a landmark's footprint). */ keep(x: number, z: number, r: number) { this.taken.push([x, z, r]); }
   /** A lamp at a point given in a prop's own frame. */
   lamp(g: THREE.Object3D, p: [number, number, number], r: number, c: [number, number, number], k = 1) { g.updateWorldMatrix(true, false); const v = new THREE.Vector3(...p).applyMatrix4(g.matrixWorld); SCENE_LAMPS.push([v.x, v.y, v.z, r, c, k]); }
   /** Merges everything put down into one mesh per material, and adds it and the moving props to the world. */
-  finish(w: THREE.Object3D) {
-    w.add(merge(this.flat));
+  finish(w: THREE.Object3D, tile = 0) {
+    w.add(merge(this.flat, tile));
     for (const g of this.live) { for (const c of [...g.children]) if (!(c as THREE.Mesh).isMesh && c.children.length) c.userData.keep = true; w.add(g); flattenStatic(g); }
   }
 }
 /** Every mesh under `root`, in world space, merged into one mesh per material. */
-export function merge(root: THREE.Object3D) {
-  root.updateMatrixWorld(true); const by = new Map<THREE.Material, THREE.BufferGeometry[]>(), out = new THREE.Group();
-  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); let l = by.get(m.material); if (!l) by.set(m.material, l = []); l.push(g); });
-  for (const [mat, gs] of by) { const mesh = new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], mat); mesh.frustumCulled = false; out.add(mesh); }
+export function merge(root: THREE.Object3D, tile = 0) {
+  root.updateMatrixWorld(true); const by = new Map<string, { mat: THREE.Material; gs: THREE.BufferGeometry[] }>(), out = new THREE.Group(), V = new THREE.Vector3();
+  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    // a tiled merge files each piece under the tile its middle stands in (each prop's parts are small beside a tile, so they stay together)
+    let key = m.material.uuid; if (tile > 0) { m.getWorldPosition(V); key += ':' + Math.floor(V.x / tile) + ',' + Math.floor(V.z / tile); }
+    let l = by.get(key); if (!l) by.set(key, l = { mat: m.material, gs: [] }); l.gs.push(g); });
+  for (const { mat, gs } of by.values()) { const geo = gs.length > 1 ? mergeGeometries(gs) : gs[0], mesh = new THREE.Mesh(geo, mat);
+    if (tile > 0) { geo.computeBoundingSphere(); geo.boundingSphere!.radius += 2; mesh.frustumCulled = true; } else mesh.frustumCulled = false; out.add(mesh); }
   return out;
 }
 /** A moving prop: the meshes that sit straight in its group are merged by material; groups inside it (the moving parts) are merged one by one. */

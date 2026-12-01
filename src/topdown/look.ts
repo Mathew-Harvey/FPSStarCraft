@@ -29,7 +29,7 @@ const DEF = { midPx: LOD.midPx, shadowLv: LOD.shadowLv };
 // Any draw that look() did not prepare (first person, the menu, a cut scene) gets the plain picture back, on that same frame.
 PRE_DRAW.unshift(() => { if (!stamped && active) reset(); stamped = false; });
 function reset() {
-  active = false; SHARED.uTop.value = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
+  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
   if (pipeSet) { pipeSet.farInk = -1; pipeSet.topVig = 0; }
   LOD.far = -1; LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1;
 }
@@ -110,13 +110,14 @@ export function look(g: Game, C: Command, s: number) {
   const t = g.pipe.time, dt = lastT < 0 ? 0 : clamp(t - lastT, 0, .1); lastT = t;
   const k = clamp(s * SW.look, 0, 1.5), far = clamp((C.h - 9) / 33, 0, 1);
   // the ink rule for a high view: inner lines back at the near stops, the night lift only from high up; side marks follow it (meshes.ts)
-  LOD.far = SW.look || SW.cam ? far : -1;
+  // building rings and body discs (meshes.ts reads LOD.far) stay off through the mid stop (19.7 m) and are full by 42 m
+  LOD.far = SW.look || SW.cam ? clamp((C.h - 16) / 26, 0, 1) : -1;
   if (s >= .5) levels(); else { LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1; }
-  SHARED.uTop.value = k;
+  SHARED.uTop.value = k; SHARED.uTopFogX.value.w = SW.seen ?? 1;   // stage K5: ground seen before greyed (bench key `seen`)
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back
   SHARED.uCloudK.value *= Math.max(0, 1 - k);
-  SHARED.uTopG.value = 1 + .5 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
+  SHARED.uTopG.value = 1 + .8 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
   P.farInk = far; P.topVig = .22 * Math.min(1, k);
   tagAll(g, dt); pools(g, C); easePools(dt);
 }

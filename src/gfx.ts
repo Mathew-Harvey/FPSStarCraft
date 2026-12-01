@@ -348,7 +348,11 @@ void main(){
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
-  { float wl=lit/(lit+.3*(1.-lit)); col*=mix(mix(uAmbT,uSunT,wl),vec3(1.),.45*tF); }
+  { float wl=lit/(lit+.3*(1.-lit)); vec3 hT=mix(uAmbT,uSunT,wl);
+    // [topdown] from above the hour is told in value more than hue: whatever is not a body takes half the tint's colour, and a building's
+    // paint keeps its own colour at night (its tint pulled 30% toward white)
+    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),.3*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
+    col*=mix(hT,vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
@@ -362,7 +366,7 @@ void main(){
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
   // [topdown] from above the ground is squeezed into a narrow, quiet band of tone so the bodies stand off it; inside a light pool it is let go
-  // and warmed. Rock and creep get the same at 80%, other set dressing steps back a little. Buildings and bodies are left as they are.
+  // and warmed. Rock and creep get the same at full strength, other set dressing steps back. Buildings and bodies are left as they are.
   if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
     float tp=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06; tp=max(tp,P.w*(1.-smoothstep(.55,1.,dd))); }
     // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
@@ -371,12 +375,14 @@ void main(){
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
     col=mix(col,mix(tg,col,.15*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.03,.98,.9)*TOP_POOL,tp*uTop);
 #elif defined(CLIFF)||defined(BLOOM)
-    col=mix(col,tg*tk*uTopG,uTop*.8);
+    // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
+    vec3 tc=mix(col,vec3(tL),.55+.35*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
+    col=mix(col,tc*tk*uTopG,uTop);
 #ifdef BLOOM
     col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
 #endif
 #else
-    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.2)*.82,uTop);
+    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.5)*.72,uTop);
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
 #endif
   }

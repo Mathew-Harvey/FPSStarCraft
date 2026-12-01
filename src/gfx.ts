@@ -398,7 +398,7 @@ void main(){
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
-    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-.18*nt*uTop*uTopM.y; }   // [topdown] (stage M3) a building: its pale roof or cap pulled down (darker walls are not), and by night most of its colour out (the post pass turns what is left electric)
+    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y*(1.-uTopQ)); col*=mix(1.,(.38+(bl2-.38)*.25)/max(bl2,.01),step(.38,bl2)*uTop*uTopM.y*uTopQ); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-mix(.18,mix(.18,.42,smoothstep(.2,.5,bl2)),uTopQ)*nt*uTop*uTopM.y; }   // [topdown] (stage M3, Q1, Q2) a building: paint over .38 bends to a quarter of its rise (a soft knee; darker walls are not touched), and by night some colour out and a bright cap loses 42% of its value, a dark wall 18%
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
     if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;

@@ -61,12 +61,12 @@ try {
   await p.evaluate(() => { __ore.opts.OPT.subs = 2; __ore.opts.apply(); });
   // the ear faces (dx, dz); the sound system's right is (-dz, dx) so a source at (dz, -dx) × 6 m is on the left
   const sub = await p.evaluate(async () => { const g = __ore.game, me = g.me, [dx, dz] = DIR, P = me.pos.clone(); P.x += dz * 6; P.z += -dx * 6;
-    g.vol(P); __ore.sounds.sfx.step(false); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return document.getElementById('subs').textContent; });
+    g.vol(P); __ore.sounds.sfx.step(false); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector('#hud #subs').textContent; });
   check(/footsteps/.test(sub), `subtitles show a line for a staged sound: "${sub}"`);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/play-subtitles.jpg`, type: 'jpeg', quality: 85 });
   await p.evaluate(() => { __ore.game.feed('Quartermaster', 'Mind the seam, it is rich.', ''); });
-  const say = await p.evaluate(() => document.getElementById('subs').textContent);
-  check(/Quartermaster/.test(say) && /seam/.test(say), `subtitles show a spoken line: "${say}"`);
+  const say = await p.evaluate(() => { const e = document.querySelector('#hud #subs'), r = e.getBoundingClientRect(); return (e.hidden || !r.height ? 'NOT SHOWN: ' : '') + e.textContent; });
+  check(/Quartermaster/.test(say) && /seam/.test(say) && !/NOT SHOWN/.test(say), `subtitles show a spoken line: "${say}"`);
 
   // ---- the frame counter
   await p.evaluate(() => { __ore.opts.OPT.fps = 2; __ore.opts.apply(); });

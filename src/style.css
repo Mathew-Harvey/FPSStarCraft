@@ -896,3 +896,5 @@ body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abi
 .hud .abil.kit div.kc b,.hud .abil.kit div.kc em{font-size:15px}
 .hud.slim .ammo .l .k,.ammo .l .k{font-size:15px}
 .hud.slim .feed b{font-size:15px}
+/* the kit row's names, at 15 px, are wider than their 40 px squares: every second one sits a line higher so neighbours do not overlap */
+.hud .abil.kit div.kc:nth-child(even) b{bottom:64px}

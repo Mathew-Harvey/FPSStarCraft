@@ -34,6 +34,7 @@ export function heardLine(name: string, p: Place) {
 export function clearSubs() { lines.length = 0; }
 /** Counts the lines down and draws them into `el` (the HUD's subtitle box). */
 export function subsFrame(dt: number, el: HTMLElement | null) {
+  dt = Math.min(dt, .1);   // a stalled frame (a slow machine, a page in the background) does not take a line away before it was shown
   for (let i = lines.length - 1; i >= 0; i--) { lines[i].t -= dt; if (lines[i].t <= 0) lines.splice(i, 1); }
   if (!el) return; const html = OPT.subs ? lines.map(l => `<div class="${l.snd ? 'snd' : ''}">${l.html}</div>`).join('') : '';
   if (html !== shown) { shown = html; el.innerHTML = html; } el.hidden = !html;

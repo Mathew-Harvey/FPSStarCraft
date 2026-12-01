@@ -743,7 +743,7 @@ function resetOld(sec: Sec) {
   if (sec === 'keys') { for (const m of [KB.fp, KB.fx, KB.cmd]) for (const k of Object.keys(m)) delete m[k]; KB.layout = 'name'; KB.ab = 'fixed'; touchPref = 'auto'; showKeys(); showTouch(); setTouch(touchWanted()); }
   save(); syncOpts(); syncHud(); resize();
 }
-startSubs(); const subsEl = $('subs');
+startSubs(); const subsEl = $('hud').querySelector('#subs') as HTMLElement;   // player one's box (player two's HUD is a copy with the same ids)
 optPage = buildOptions($('pOpts'), { changed: () => { save(); applyOpts(); syncOpts(); }, resetOld });
 const sensN = $('sensN') as HTMLInputElement;
 sensN.addEventListener('change', () => { const v = Math.max(.1, Math.min(5, +sensN.value || 1)); sens = Math.round(v * 100) / 100; game.sens = sens; pad.sens = sens; save(); syncOpts(); });

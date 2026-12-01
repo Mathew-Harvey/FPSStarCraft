@@ -352,8 +352,8 @@ void main(){
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); vec3 hT=mix(uAmbT,uSunT,wl);
     // [topdown] from above the hour is told in value more than hue: whatever is not a body takes half the tint's colour, and a building's
-    // paint keeps its own colour at night (its tint pulled 60% toward white)
-    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),.6*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
+    // paint keeps its own colour at night (its tint pulled 80% toward white; 60% before stage M)
+    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),mix(.6,.8,uTopM.y)*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
     col*=mix(hT,vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
@@ -397,6 +397,7 @@ void main(){
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y); col=mix(col,vec3(bl2),.65*nt*uTop*uTopM.y); }   // [topdown] (stage M3) a building: its pale roof or cap pulled down (darker walls are not), and by night most of its colour out (the post pass turns what is left electric)
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
     if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
@@ -407,7 +408,8 @@ void main(){
 #else
   float em=min(1.,uEmis+vEm);
   // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
-  em*=1.-.55*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
+  em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
+  em*=1.-.55*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3) a building's sacs, lamps and signs keep 45% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
 #ifndef VM

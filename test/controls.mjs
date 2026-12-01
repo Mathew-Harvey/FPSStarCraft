@@ -61,8 +61,8 @@ try {
   check(r.dom.length === r.ids.length && /M/.test(r.dom[0]), 'the HUD draws each button with its key on it');
   await shot('card-fighters');
 
-  // ---- Shift: orders lined up, and their waypoints
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, ls = g.own('linesman').slice(0, 3); pickAll(ls); look(20, 30); aim(14, 30, 0); click(2); aim(26, 40, 0); key('Mouse2', ['ShiftLeft']); aim(8, 46, 0); key('Mouse2', ['ShiftLeft']); step(1);
+  // ---- Shift: orders lined up, and their waypoints (the view is put over each spot: at the nearest zoom the three do not fit on one screen)
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, ls = g.own('linesman').slice(0, 3); pickAll(ls); look(14, 30); aim(14, 30, 0); click(2); look(26, 40); aim(26, 40, 0); key('Mouse2', ['ShiftLeft']); look(8, 46); aim(8, 46, 0); key('Mouse2', ['ShiftLeft']); look(20, 36); step(1);
     window.qtrace = ls.map(u => [Math.round(u.pos.x), Math.round(u.pos.z), u.order.x.toFixed(0), u.order.z.toFixed(0), C.cur.get(u)?.k]).join(' '); const q = ls.map(u => (C.queue.get(u) || []).length), first = ls.every(u => Math.hypot(u.order.x - 14, u.order.z - 30) < 5), lines = C['lines'] && C['lines'].visible ? C['lines'].geometry.drawRange.count : 0; return { q, first, lines }; });
   check(r.q.every(n => n === 2) && r.first, `Shift and a right click lines up orders: they go to the first spot with two more waiting (${r.q})`);
   check(r.lines >= 18, `the lined-up orders are drawn on the ground as waypoints (${r.lines} line ends)`);

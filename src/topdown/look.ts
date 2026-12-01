@@ -29,7 +29,7 @@ const DEF = { midPx: LOD.midPx, shadowLv: LOD.shadowLv };
 // Any draw that look() did not prepare (first person, the menu, a cut scene) gets the plain picture back, on that same frame.
 PRE_DRAW.unshift(() => { if (!stamped && active) reset(); stamped = false; });
 function reset() {
-  active = false; SHARED.uTop.value = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
+  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0;
   if (pipeSet) { pipeSet.farInk = -1; pipeSet.topVig = 0; }
   LOD.far = -1; LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1;
 }

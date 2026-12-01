@@ -16,7 +16,7 @@ import { isEnemy } from './core/sides';
 import { seenBy } from './core/sight';
 import { bldRule } from './core/registry';
 import { costOf, canPay } from './core/econ';
-import { V3, L_FX, fogSheetMaterial } from './gfx';
+import { V3, L_FX, fogSheetMaterial, SHARED } from './gfx';
 import { sfx, drillSound } from './audio';
 import { TOP, SW } from './topdown';
 import { FOGSHEET, SEEN_A } from './topdown/fogsheet';
@@ -616,6 +616,7 @@ export class Command {
     // the near-black sheet from above (src/topdown/fogsheet.ts), or the old survey paper with the bench switch off
     const top = SW.fog && TOP.fog; this.fogMesh.material = top ? TOP.fog!(this.fogTex, n) : this.fogMesh.userData.old; FOGSHEET.rule.value = 1 - Math.min(1, Math.max(0, (this.h - 30) / 10));
     this.fogMesh.visible = true; this.fogT += dt;
+    SHARED.uTopFog.value = this.fogTex; SHARED.uTopFogX.value.set(fog.x0, fog.z0, top ? 1 / (n * 4) : 0);   // [topdown] ground seen before goes grey in the toon shader
     if (this.fogT >= .05 || fresh) { const k = fresh ? 1 : 1 - Math.exp(-this.fogT * 7); this.fogT = 0; const c = fog.cells, a = this.fogA!, d = this.fogD!; for (let i = 0; i < c.length; i++) { const want = c[i] === 2 ? 0 : c[i] === 1 ? (top ? SEEN_A : 105) : 240; a[i] += (want - a[i]) * k; d[i * 4 + 3] = a[i]; } this.fogTex.needsUpdate = true; }
   }
 }

@@ -1,7 +1,7 @@
 // The sheet over ground the crew has not seen, from above (stage B). The old sheet (gfx.ts fogSheetMaterial) drew unknown ground as brown
 // survey paper ruled with pencil, which from high up was busier than the yard itself. This one is near black with a clean edge, the way an
 // action RPG leaves the dark: the same soft round brush and wandering edge, a 2 px ink line where the known ground stops, the pencil rules
-// kept at a third of their strength up close and gone from high up, and ground seen before under a cool dim veil.
+// kept at a third of their strength up close and gone from high up, and ground seen before under a light cool veil (the toon shader takes its colour out, see gfx.ts uTopFog).
 //
 // Made only when the view from above first opens (Command.veil), never at import.
 import * as THREE from 'three';
@@ -10,7 +10,7 @@ import { NOISE, FOG_SHEET, offDice } from '../gfx';
 /** Shared by every sheet: how strong the pencil rules are (1 up close, 0 from a 40 m half-height up). Command.veil sets it. */
 export const FOGSHEET = { rule: { value: 1 } };
 /** The alpha the veil writes for ground seen before but not watched now (0 to 255), against 105 for the old sheet. */
-export const SEEN_A = 125;
+export const SEEN_A = 70;   // the toon shader greys that ground too (gfx.ts, uTopFog), so the veil itself is light
 
 const CACHE = new WeakMap<THREE.Texture, THREE.ShaderMaterial>();
 /** Same use as fogSheetMaterial: `tex` holds the fog in alpha (0 seen now, SEEN_A seen before, 240 never), `n` is its width in cells. */

@@ -18,36 +18,38 @@ export const RING = { r: 1.35, minPx: 9, turn: 20 * Math.PI / 180, pop: 1.35, po
 const PAPER = rgb(0xf4ead2), GRN = rgb(0x8be04e), MAG = rgb(0xff4f9a), YEL = rgb(0xffc21a);
 
 let M: Marks | null = null, G: Game | null = null, live = false;
+/** What the last frame drew, for the browser tests: picked rings, pointed-at rings, wind-up arcs. */
+const LAST = (globalThis as any).__oreRings = { sel: 0, hot: 0, wind: 0 };
 const since = new Map<number, number>();
 
 /** Draws the rings for this frame (called from Command.show while the view is up), or hides them. */
 export function rings(g: Game, on: boolean) {
   G = g; const C = g.cmd; live = on && !C.map && !!SW.rings;
-  if (!live) { M?.hide(); if (!on) since.clear(); return; }
+  if (!live) { M?.hide(); if (!on) since.clear(); LAST.sel = LAST.hot = LAST.wind = 0; return; }
   if (!M) { M = makeMarks(g.scene, 400, 3, true); PRE_DRAW.push(hideOld); }
   const pxm = g.hud.H / (2 * C.h), mpp = 1 / pxm, now = g.pipe.time, spin = now * RING.turn, y = RING.y;
-  M.begin(mpp * 8);
+  M.begin(mpp * 8); LAST.sel = LAST.hot = LAST.wind = 0;
   // picked
   for (const id of [...since.keys()]) if (![...C.sel].some(u => u.id === id)) since.delete(id);
   for (const u of C.sel) {
     if (!u.alive || u.inside || !u.obj.visible) continue; if (!since.has(u.id)) since.set(u.id, now);
     const t = Math.min(1, (now - since.get(u.id)!) / RING.popT), pop = 1 + (RING.pop - 1) * (1 - t) * (1 - t);
     const r = Math.max(RING.minPx * mpp, UNIT[u.kind].rad * RING.r) * pop;
-    M.add(MK.Sel, u.pos.x, y, u.pos.z, r, r, spin + u.id * .7, 0, isWorker(u.kind) ? GRN : PAPER);
+    M.add(MK.Sel, u.pos.x, y, u.pos.z, r, r, spin + u.id * .7, 0, isWorker(u.kind) ? GRN : PAPER); LAST.sel++;
   }
   if (C.selB && C.selB.alive) { const b = C.selB; M.add(MK.Rect, b.pos.x, y, b.pos.z, b.hx + RING.pad, b.hz + RING.pad, 0, 0, PAPER); }
   // pointed at
   const hot = C.hot, foe = C.hotFoe;
-  if (hot && !C.sel.has(hot)) { const r = Math.max(RING.minPx * mpp, UNIT[hot.kind].rad * RING.r); M.add(MK.Thin, hot.pos.x, y, hot.pos.z, r, r, 0, 0, PAPER, RING.hotA); }
+  if (hot && !C.sel.has(hot)) { const r = Math.max(RING.minPx * mpp, UNIT[hot.kind].rad * RING.r); M.add(MK.Thin, hot.pos.x, y, hot.pos.z, r, r, 0, 0, PAPER, RING.hotA); LAST.hot++; }
   if (foe && !hot) {
     const r = Math.max(RING.minPx * mpp, UNIT[foe.kind].rad * RING.r) * 1.08, fighters = [...C.sel].some(u => !isWorker(u.kind));
-    if (fighters) M.add(MK.Tick, foe.pos.x, y, foe.pos.z, r, r, Math.PI / 4 - spin * .5, 0, MAG); else M.add(MK.Thin, foe.pos.x, y, foe.pos.z, r, r, 0, 0, MAG, RING.hotA);
+    if (fighters) M.add(MK.Tick, foe.pos.x, y, foe.pos.z, r, r, Math.PI / 4 - spin * .5, 0, MAG); else M.add(MK.Thin, foe.pos.x, y, foe.pos.z, r, r, 0, 0, MAG, RING.hotA); LAST.hot++;
   }
   // wind-ups, ours and the foes' that can be seen
   for (const u of g.units) {
     const c = u.cast; if (!c || !u.alive || u.inside || !u.obj.visible) continue; const a = abilityOf(u.kind, c.key); if (!a || a.cast <= 0) continue;
     const f = Math.max(0, Math.min(1, 1 - c.t / a.cast)), r = Math.max((RING.minPx + 4) * mpp, UNIT[u.kind].rad * RING.r + 4 * mpp);
-    M.add(MK.Wind, u.pos.x, y, u.pos.z, r, r, 0, f, isEnemy(u.team, g.myTeam) ? MAG : YEL);
+    M.add(MK.Wind, u.pos.x, y, u.pos.z, r, r, 0, f, isEnemy(u.team, g.myTeam) ? MAG : YEL); LAST.wind++;
   }
   M.end();
 }

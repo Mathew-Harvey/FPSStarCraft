@@ -40,8 +40,9 @@ try {
   await shot('command-near');
 
   // ---- picking and orders
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; wheel(1, 2); step(20); C.cx = 20; C.cy = 20; g.pressed.add('Mouse0'); g.lmb = true; step(1); C.cx = g.hud.W - 20; C.cy = g.hud.H - 20; step(1); const box = !!C.box; g.lmb = false; step(1); return { box, kinds: [...C.sel].map(u => u.kind), rings: g.units.filter(u => u.ring.visible).length }; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; wheel(1, 2); step(20); C.cx = 20; C.cy = 20; g.pressed.add('Mouse0'); g.lmb = true; step(1); C.cx = g.hud.W - 20; C.cy = g.hud.H - 20; step(1); const box = !!C.box; g.lmb = false; step(1); return { box, kinds: [...C.sel].map(u => u.kind), rings: g.units.filter(u => u.ring.visible).length, drawn: globalThis.__oreRings?.sel, top: globalThis.__oreTop?.rings }; });
   check(r.box && r.kinds.length === 6 && r.kinds.every(k => k === 'linesman'), `a box round the yard picks the six fighters and leaves the Riggers at work (${r.kinds.length})`);
+  if (r.top) check(r.drawn === 6 && r.rings === 0, `from above the six picked get the inked rings and no old flat ring shows (${r.drawn} drawn, ${r.rings} old)`);
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd; aim(34, 20, 0); click(2); const o = [...C.sel].map(u => u.order); g.dir.regroup(); const kept = [...C.sel].every(u => u.order.type === 'amove' && u.order.mine); step(240); const at = [...C.sel].map(u => Math.hypot(u.pos.x - 34, u.pos.z - 20)); return { o: o.every(x => x.type === 'amove' && x.mine && Math.hypot(x.x - 34, x.z - 20) < 6), kept, far: Math.max(...at) }; });
   check(r.o, 'a right click on the ground sends the picked bodies there');
   check(r.kept, "the squad's own brain leaves bodies under the player's orders alone");

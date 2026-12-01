@@ -35,7 +35,7 @@ export class FlowShow {
     // ping marks: in the world (first person) with a distance; the minimap draws its own (pingMap)
     const list = play && !g.tab ? pingsNow(g) : [], anchors = this.root.querySelector('#anchors') as HTMLElement | null; let n = 0;
     if (list.length && anchors && !cv) for (const p of list) { if (n >= 12) break; const y = p.kind === 'foe' ? (UNIT[(g.units.find(u => u.id === p.tid) as Unit | undefined)?.kind || 'linesman']?.headY ?? 2) + 1.4 : p.kind === 'bld' ? 6 : 1.6;
-      V.set(p.x, (g.units.find(u => u.id === p.tid)?.pos.y ?? 0) + y, p.z).project(cam); if (V.z > 1 || V.z < -1) continue; const x = (Math.max(-.96, Math.min(.96, V.x)) * .5 + .5) * W, yy = (-Math.max(-.92, Math.min(.92, V.y)) * .5 + .5) * H;
+      V.set(p.x, (g.units.find(u => u.id === p.tid)?.pos.y ?? 0) + y, p.z).project(cam); if (V.z > 1 || V.z < -1) continue; const x = Math.max(110, Math.min(W - 110, (V.x * .5 + .5) * W)), yy = (-Math.max(-.92, Math.min(.92, V.y)) * .5 + .5) * H;
       const e = this.marks[n] || (this.marks[n] = (() => { const d = document.createElement('div'); d.className = 'fping'; anchors.appendChild(d); return d; })()); n++;
       const d = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z)), cls = `fping k-${p.kind}${p.danger ? ' danger' : ''}`; if (e.className !== cls) e.className = cls;
       const CS = colorSet(), col = p.danger || p.kind === 'foe' ? CS.foe : CS.ping; e.style.setProperty('--pc', col); e.style.transform = `translate(${x.toFixed(1)}px,${yy.toFixed(1)}px)`;
@@ -60,7 +60,7 @@ export class FlowShow {
   }
   private wheel(g: Game, on: boolean, sel: number) {
     const e = this.part('wheel', 'fwheel'); this.show(e, on); if (!on) return;
-    const items = CALLS.map((_, i) => { const a = i * Math.PI / 4, x = Math.sin(a) * 150, y = -Math.cos(a) * 112; return `<div class="fw${i === sel ? ' on' : ''}" style="transform:translate(${x.toFixed(0)}px,${y.toFixed(0)}px) translate(-50%,-50%)">${esc(callText(g, i))}</div>`; }).join('');
+    const items = CALLS.map((_, i) => { const a = i * Math.PI / 4, x = Math.sin(a) * 230, y = -Math.cos(a) * 165; return `<div class="fw${i === sel ? ' on' : ''}" style="transform:translate(${x.toFixed(0)}px,${y.toFixed(0)}px) translate(-50%,-50%)">${esc(callText(g, i))}</div>`; }).join('');
     this.html(e, 'wheel', `${items}<div class="fwmid">${sel >= 0 ? 'Let go to send' : 'Move the mouse to pick'}</div>`); e.className = 'fwheel ' + SIDE_CLS[fac(g.myTeam)];
   }
   private swap(g: Game, on: boolean) {

@@ -928,7 +928,7 @@ body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abi
 .fwheel{left:50%;top:50%;width:0;height:0;z-index:6}
 .fwheel .fw{position:absolute;left:0;top:0;padding:6px 14px 7px;background:rgba(14,13,20,.9);border:3px solid var(--ink);border-left:6px solid var(--sc);font-size:19px;font-weight:700;white-space:nowrap;color:var(--paper)}
 .fwheel .fw.on{background:var(--sc);color:var(--ink)} .fwheel.s1 .fw{border-radius:12px;border:2px solid var(--sc)} .fwheel.s2 .fw{border-radius:18px 6px}
-.fwheel .fwmid{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:#d9cfb8;text-shadow:0 2px 0 var(--ink);white-space:nowrap}
+.fwheel .fwmid{position:absolute;left:0;top:0;transform:translate(-50%,34px);font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:#d9cfb8;text-shadow:0 2px 0 var(--ink);white-space:nowrap}
 .fswap{left:calc(21% + 430px);top:64%;width:300px;padding:7px 12px 8px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--sc);font-size:17px;color:var(--paper)}
 .fswap b{display:block;font-family:var(--display);font-weight:400;font-size:20px;text-transform:uppercase;color:var(--sc)} .fswap div{padding:2px 4px} .fswap div.on{background:var(--sc);color:var(--ink)}
 .fswap div .k{font-size:13px;padding:0 5px;margin-right:6px} .fswap small{opacity:.8} .fswap p{margin:5px 0 0;font-size:14px;color:#d9cfb8} .fswap p .k{font-size:12px;padding:0 4px}

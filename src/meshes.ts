@@ -20,9 +20,9 @@ export const hasFigure = (kind: string) => !!artBin(kind);
 const PAINTED: Record<string, THREE.ShaderMaterial> = {};
 function painted(kind: string) {
   let m = PAINTED[kind]; if (m) return m;
-  const ready = artImg(kind + '.tex'), img = ready || new Image(), tex = new THREE.Texture(img); tex.anisotropy = 4;
+  const ready = artImg(kind + '.tex'), img = ready || new Image(), tex = new THREE.Texture(img); tex.anisotropy = 8;
   if (ready) tex.needsUpdate = true; else { img.onload = () => { tex.needsUpdate = true; }; img.src = artTex(kind + '.tex') || ''; }
-  m = PAINTED[kind] = toonMaterial(tex); m.uniforms.uShine.value = 0; m.userData.fig = kind; return m;   // the tag survives the copies a mirror match tints (game.ts tintMirror)
+  m = PAINTED[kind] = toonMaterial(tex); m.uniforms.uShine.value = 0; m.userData.fig = kind; m.defines = { ...m.defines, BODY: 1 }; return m;   // sharp: BODY lights a figure so it reads in shade (gfx.ts SHARP)   // the tag survives the copies a mirror match tints (game.ts tintMirror)
 }
 // A building keeps the game's tiled skins and lays its own picture of wear over them (art/kit/bake.py `coat`): rust runs, bleached roofs,
 // dust up the foot of the walls. Each skin a building uses gets one copy of its material that reads that building's picture.
@@ -129,7 +129,10 @@ function lodState(root: THREE.Object3D, kind: string): LodState {
   return s;
 }
 /** Screen height, in pixels, a body would have to stand to keep each level: above NEAR_PX the near model, above MID_PX the middle one. */
-export const LOD = { nearPx: 260, midPx: 70, on: true, force: -1, counts: [0, 0, 0],
+// sharp: the full sculpt is kept until a body stands 110 dots tall (about 13 m in first person at 1080 lines; it was 260 dots, under
+// 6 m, so in a fight the sculpt was almost never what you saw), and the middle model until 56 (about 25 m, and the closest stop of the
+// view from above). Below that the far model and its crowds take over as before, which keeps the count of draw calls from high up.
+export const LOD = { nearPx: 110, midPx: 56, on: true, force: -1, counts: [0, 0, 0],
   /** Side marks from above: the side the viewer plays (bodies and buildings carry theirs as userData.team), and colour-blind colours. */
   myTeam: 0, cb: false, marks: true,
   /** The coarsest level a body's shadow is drawn from (0 keeps the level it is drawn with). */

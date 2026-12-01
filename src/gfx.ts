@@ -122,7 +122,7 @@ void main(){ vUv=uv*uRep;
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
-uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uBody; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -305,12 +305,24 @@ void main(){
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
   vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+#ifdef BODY
+  // sharp: a body keeps its paint on its shade side and in a cast shadow (uBody.x), the way light off the ground fills a figure. Without
+  // it a soldier under a mesa's shadow was a black shape on violet ground. Its drawn hatching and spotted blacks ease off by as much,
+  // and past uBody.y metres the hatching goes altogether (uBody.z where it is gone): at that size strokes are only speckle.
+  float bdD=length(vP), bdFar=smoothstep(uBody.y,uBody.z,bdD);
+  shc=mix(shc,base*vec3(.6,.57,.74)+vec3(.012,.01,.03),uBody.x); deep*=1.-uBody.x*.85;
+#endif
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
   // Inside each flat tone the form still turns a little, the way their painters grade a panel by hand, and hard things take a
   // streak of shine where the sun glances off them.
-  { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat));
+  { float soft=smoothstep(-.55,.95,t);
+#ifdef BODY
+    col*=mix(1.,mix(.66,.86,uBody.x)+mix(.46,.2,uBody.x)*soft,uGrit*(1.-uFlat));
+#else
+    col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat));
+#endif
     float shn=uShine+vSh; vec3 hv=normalize(normalize(vL)+normalize(-vP)); float sp=pow(max(dot(n,hv),0.),mix(6.,70.,shn));
     col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22)); }
   // A sculpted model says where it tucks in and where it stands proud. Tucks take the dark an inker lays into a fold, down to a
@@ -331,9 +343,14 @@ void main(){
   float term=smoothstep(-.42,-.3,t)*(1.-smoothstep(-.05,.03,t))*dk;
   float cst=smoothstep(-.03,.03,t)*(1.-smoothstep(.3,.7,sh))*ky;
   float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2;
+#ifdef BODY
+  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch*(1.-uBody.x*.45)*(1.-bdFar));
+  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uBody.x));
+#else
   col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch);
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
+#endif
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
@@ -372,7 +389,8 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** sharp: how bodies are lit (x fill on the shade side, y and z the metres over which their shading strokes go). See SHARP. */ uBody: { value: new THREE.Vector4(.85, 7, 18, 0) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
@@ -528,7 +546,7 @@ export function makeSky() {
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec4 uSh; uniform vec2 uSunUV; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
 float edgeAt(vec2 u, vec2 sp){
@@ -555,6 +573,9 @@ float edgeAt(vec2 u, vec2 sp){
     de=max(de,uFarInk*.8*smoothstep(26.,44.,(max(abs(dA-dB),abs(dC-dD)))/(foot*th*tk))); }
   }
   float nd=length(nA-nB)+length(nC-nD); float ne=smoothstep(.7,1.05,nd)*(1.-smoothstep(90.,220.,d0));
+  // sharp: the fine lines inside a thing are only lines while it is big on the screen. On a soldier twenty metres off every dot sits on
+  // one, and they fill him in black. They thin out from two fifths of uSh.w metres and are nearly gone by uSh.w; the outside line stays.
+  ne*=1.-.9*smoothstep(uSh.w*.4,uSh.w,d0);
   // and it fades with distance, measured to the nearer side of the edge
   float near=uOrtho>.5?0.:min(d0,min(min(dA,dB),min(dC,dD)));
   return max(de,ne*(1.-uFarInk*.9))*mix(mix(1.,.4,smoothstep(12.,110.,near)),.75,uFarInk);
@@ -572,12 +593,16 @@ float hollow(vec2 u, float d0){
 }
 void main(){
   vec2 sp=vUv*uRes/uPx;
-  vec2 wobv=(vec2(vnoise(sp/30.),vnoise(sp/30.+31.))-.5)*2.6*uPx/uRes;
+  vec2 wobv=(vec2(vnoise(sp/30.),vnoise(sp/30.+31.))-.5)*2.6*uSh.z*uPx/uRes;
   vec2 u=vUv+wobv; vec2 h=.3/uRes;
   // Four looks a third of a pixel apart smooth the line. Most of the page has no line near it, and there two looks are enough to know.
   float eA=edgeAt(u+h,sp), eB=edgeAt(u-h,sp), edge=(eA+eB)*.5;
   if(eA+eB>0.) edge=(eA+eB+edgeAt(u+h*vec2(1.,-1.),sp)+edgeAt(u+h*vec2(-1.,1.),sp))*.25;
   vec3 col=texture2D(tC,vUv).rgb;
+  // sharp: the picture is crispened where it has detail (uSh.x): each dot is pushed away from the average of its four neighbours, never
+  // past the lightest or darkest of them, so edges firm up and flat areas and the ink line are left as they are.
+  if(uSh.x>0.){ vec2 t=1./uRes; vec3 a=texture2D(tC,vUv+vec2(0.,t.y)).rgb, b=texture2D(tC,vUv-vec2(0.,t.y)).rgb, c=texture2D(tC,vUv+vec2(t.x,0.)).rgb, d=texture2D(tC,vUv-vec2(t.x,0.)).rgb;
+    vec3 mn=min(col,min(min(a,b),min(c,d))), mx=max(col,max(max(a,b),max(c,d))); col=clamp(col+(col*4.-a-b-c-d)*uSh.x,mn,mx); }
   if(uOrtho<.5&&uAO>0.){ float d0=lin(vUv); if(d0<140.){ float oc=hollow(vUv,d0)*uAO; col*=mix(vec3(1.),vec3(.42,.36,.56),oc); } }
   // Worn edges: a light line just inside the ink on the side that faces the sun, along an outside edge or a ridge.
   if(uOrtho<.5&&uGrit>0.){ float d0=lin(vUv); if(d0<60.){
@@ -615,8 +640,8 @@ void main(){
   // The grade: a firmer curve so darks go properly dark, colour held back a little, cool shadows under warm lights.
   { vec3 g=clamp(col,0.,1.); float l=dot(g,vec3(.3,.59,.11)); g=mix(g,g*g*(3.-2.*g),min(1.,.75+.13*uPunch)); { float gl2=dot(g,vec3(.3,.59,.11)), sa=max(g.r,max(g.g,g.b))-min(g.r,min(g.g,g.b)); g=mix(vec3(gl2),g,.9+uPunch*(.34-.2*sa)); }
     g*=mix(vec3(.9,.93,1.08),vec3(1.05,1.,.93),smoothstep(.08,.6,l)); col=mix(col,g,uGrit); }
-  col*=.95+.08*vnoise(sp*.5);
-  float v=smoothstep(1.3,.5,length((vUv-.5)*vec2(1.25,1.))); col*=mix(mix(.8,.68,uGrit),1.,v);
+  col*=1.-(.05-.08*vnoise(sp*.5))*uSh.y;   // sharp: the paper grain, eased (uSh.y): at full strength it speckled every flat colour
+  float v=smoothstep(1.3,.5,length((vUv-.5)*vec2(1.25,1.))); col*=mix(mix(mix(.8,.68,uGrit),1.,v),1.,.45*(1.-uSh.y));
   col=mix(col,vec3(1.,.97,.86),uFlash);
   if(uStatic>0.){ float s=hash(floor(sp/3.)+uTime*60.); float bar=step(.92,fract(vUv.y*6.+uTime*3.)); col=mix(col,vec3(s)*.9+bar*.1,uStatic); }
   gl_FragColor=vec4(col,1.);
@@ -635,6 +660,15 @@ void main(){ float z=texture2D(tD,vUv).x*2.-1., l=2.*uNear*uFar/(uFar+uNear-z*(u
 const SHAFT_BLUR = `precision highp float; varying vec2 vUv; uniform sampler2D tC; uniform vec2 uSunUV; uniform float uLen,uAsp,uOpen;
 void main(){ vec2 st=(uSunUV-vUv)*uLen/12., p=vUv+st*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float a=0., w=1., ws=0.;
   for(int i=0;i<12;i++){ float v; if(uOpen>.5&&(p.x<0.||p.x>1.||p.y<0.||p.y>1.)){ v=1.-smoothstep(0.,1.25,length((p-uSunUV)*vec2(uAsp,1.))); v=v*v*v; } else v=texture2D(tC,p).r; a+=v*w; ws+=w; w*=.92; p+=st; } gl_FragColor=vec4(vec3(a/ws),1.); }`;
+/** sharp: the dials of the clean, readable picture (thread "Make models sharp and readable like Borderlands", 2026-12-01). All for show.
+ *  fill: how much of its paint a body keeps on its shade side and in a cast shadow (0 the old near-black, 1 full).
+ *  hatch0, hatch1: a body's shading strokes fade out between these distances in metres.
+ *  sharpen: how hard the finished picture is crispened (0 off). grain: the paper grain and the dark corners, as a share of what they were.
+ *  wobble: how far the ink line wanders off the edge it draws, as a share of what it was (it left the line fuzzy against the colour).
+ *  inkFar: the distance in metres by which the fine lines inside things are gone (the outside line of a thing is kept).
+ *  Tests and benches reach this as globalThis.__oreSharp; it is read every frame. */
+export const SHARP = { fill: .85, hatch0: 7, hatch1: 18, sharpen: .3, grain: .3, wobble: .35, inkFar: 34 };
+(globalThis as any).__oreSharp = SHARP;
 const SUNV = new THREE.Vector3();
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
 export const farInkOf = (cam: THREE.Camera) => (cam as any).isOrthographicCamera ? 0 : Math.min(1, Math.max(0, (cam.position.y - 14) / 40));
@@ -697,7 +731,7 @@ export class Pipeline {
     SHARED.uShadow.value = this.rtS.depthTexture; SHARED.uShadowTex.value = 1 / S;
     this.rtC = new THREE.WebGLRenderTarget(4, 4); this.rtN = new THREE.WebGLRenderTarget(4, 4);
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() }, uSh: { value: new THREE.Vector4(0, 1, 1, 220) } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -774,7 +808,7 @@ export class Pipeline {
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
 
-    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
+    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uSh.value.set(SHARP.sharpen, SHARP.grain, SHARP.wobble, SHARP.inkFar); SHARED.uBody.value.set(SHARP.fill, SHARP.hatch0, SHARP.hatch1, 0); u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();
     SHARED.uGrit.value = this.grit; u.uGlow.value = this.glow * .9 * ENV.glow; SKYU.uTime.value = this.time; SHARED.uCloudO.value.set(this.time * .011 * (1 + ENV.wind * .6), this.time * .004);
     if (this.glow > 0) { const [a, b] = this.rtG, g = this.glowMat, bl = this.blurMat;

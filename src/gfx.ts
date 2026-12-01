@@ -121,8 +121,11 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
+#define TOP_POOL 1.9
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+// [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
+uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4];
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -305,6 +308,7 @@ void main(){
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
   vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  float tF=uTop*step(.75,uFig); shc=mix(shc,base*vec3(.56,.5,.66),.8*tF);   // [topdown] from above a body's dark side is a tone, not a hole
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
@@ -338,16 +342,38 @@ void main(){
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
-  { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
+  { float wl=lit/(lit+.3*(1.-lit)); col*=mix(mix(uAmbT,uSunT,wl),vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
+  // [topdown] seen from above a body takes light on its top and a hard bright edge along its top left, fixed to the camera, at any hour
+  if(tF>0.){ col+=tF*base*.38*smoothstep(.3,.85,wn.y); vec3 Lb=normalize(vec3(-.35,.8,-.48));
+    col+=tF*smoothstep(.56,.64,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
       if(dd<r*r){ float q=1.-sqrt(dd)/r+nz*.05, nl=dot(wn,dl)*inversesqrt(dd+1e-4); pl+=uPLc[i]*(smoothstep(0.,.55,q)*.4+smoothstep(.42,.47,q)*.28+smoothstep(.72,.77,q)*.32)*(smoothstep(-.3,.2,nl)*.82+.18); } }
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
+  // [topdown] from above the ground is squeezed into a narrow, quiet band of tone so the bodies stand off it; inside a light pool it is let go
+  // and warmed. Rock and creep get the same at 80%, other set dressing steps back a little. Buildings and bodies are left as they are.
+  if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
+    float tp=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06; tp=max(tp,P.w*(1.-smoothstep(.55,1.,dd))); }
+    // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
+    vec3 tg=mix(col,vec3(tL),.35+.45*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
+#if defined(GROUND)
+    // a pool lights the squeezed ground and warms it, and gives back some of its colour
+    col=mix(col,mix(tg,col,.4*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.06,.96,.82)*TOP_POOL,tp*uTop);
+#elif defined(CLIFF)||defined(BLOOM)
+    col=mix(col,tg*tk*uTopG,uTop*.8);
+#ifdef BLOOM
+    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
+#endif
+#else
+    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.2)*.82,uTop);
+    else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+#endif
+  }
 #ifdef BLOOM
   float em=min(1.,uEmis+vEm+bl.a*.8);
 #else
@@ -372,12 +398,14 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
+  uTop: { value: 0 }, uTopG: { value: 1 }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, uFig: { value: 0 }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
   });
 }
@@ -670,6 +698,8 @@ export class Pipeline {
   bold = .5;
   /** How much the ink keeps its width on screen for a view from high up (0 first person, 1 the map). -1 works it out from the camera's height. */
   farInk = -1;
+  /** [topdown] extra corner fall-off from above (src/topdown/look.ts). */
+  topVig = 0;
   /** The moody grade: soft shading and shine, deeper darks, held-back colour, worn edges. 0 is the bright flat comic look. */
   grit = 1;
   /** How far lights spill into the air round them. 0 turns the glow off (Low picture quality does). */
@@ -744,7 +774,7 @@ export class Pipeline {
     const e = ENV, S = SHARED, u = this.postMat.uniforms;
     S.uSunT.value.fromArray(e.sun); S.uAmbT.value.fromArray(e.amb); S.uKey.value = e.key; S.uFogD.value = e.fogK; S.uMist.value = e.mist; FOG.fromArray(e.fog); FOGS.fromArray(e.fogS);
     SKYU.uTop.value.fromArray(e.top); SKYU.uMid.value.fromArray(e.mid); SKYU.uCloud.value.fromArray(e.cloud); SKYU.uDisc.value.fromArray(e.disc); SKYU.uStars.value = e.stars; SKYU.uCover.value = e.cover;
-    u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16; u.uNight.value = e.stars;
+    u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16 + this.topVig; u.uNight.value = e.stars;
     S.uRimK.value = e.rim * e.key; S.uRimC.value.fromArray(e.disc); S.uCloudK.value = Math.min(.85, e.key * 1.2) * (e.cover > .82 ? Math.max(0, (.95 - e.cover) / .13) : 1) * .62; S.uCloudTh.value = 1.1 - e.cover * 1.04;
     this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30));   // thick air is bright all over, and must not all glow
     // by night the ringed planet is what lights the land, so it shines

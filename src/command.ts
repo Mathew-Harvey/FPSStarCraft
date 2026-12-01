@@ -18,7 +18,8 @@ import { bldRule } from './core/registry';
 import { costOf, canPay } from './core/econ';
 import { V3, L_FX, fogSheetMaterial } from './gfx';
 import { sfx, drillSound } from './audio';
-import { TOP } from './topdown';
+import { TOP, SW } from './topdown';
+import { FOGSHEET, SEEN_A } from './topdown/fogsheet';
 import { onBelt } from './topdown/belt';
 
 /** Leading in person. Fighters the game is driving, within `reach` metres of a body one of their own side's players is driving, deal `dmg`
@@ -32,7 +33,7 @@ export const LEAD = { reach: 30, dmg: 1.15, guard: .92 };
  *  aim died 6 to 9 times in a match, did 12 to 19% of its side's damage, and needed 40 rifle hits for one Cantor. */
 export const DRIVE = { dmg: 1.8, guard: .5, /** After a death the player goes to the nearest body, but one under this share of its health counts as this many metres further off, and the new body cannot be hurt for `safe` seconds. */ hurt: .5, far: 60, safe: 1.5 };
 /** The zoom: 0 is first person, `lift` and above is the command view, `map` and above is the whole map. */
-export const ZOOM = { lift: .12, map: .9, step: .1, near: .2, far: .8, /** how tall a slice of ground the view shows at its nearest and furthest, in metres */ h0: 13, h1: 105, fov: 22 };
+export const ZOOM = { lift: .12, map: .9, step: .1, near: .2, far: .8, /** how tall a slice of ground the view shows at its nearest and furthest, in metres */ h0: 5.8, h1: 105, fov: 22 };
 
 const A = V3(), B = V3(), P3 = V3(), AUX = new THREE.Object3D();
 /** One order for one body: go and fight on the way (m), go without fighting (v), attack (a), work a seam (o), build or mend (b), or walk back and forth fighting (p, between x,z and x2,z2).
@@ -563,12 +564,14 @@ export class Command {
   /** Moves the camera from where first person put it toward the view from above, by as much as the zoom says. Returns how wide the shadows should reach. */
   view(cam: THREE.PerspectiveCamera) {
     const t = clamp((this.z - ZOOM.lift) / (ZOOM.map - ZOOM.lift), 0, 1), s0 = Math.min(1, this.z / ZOOM.lift), s = s0 * s0 * (3 - 2 * s0);
-    this.h = ZOOM.h0 * Math.pow(ZOOM.h1 / ZOOM.h0, t); this.pitch = (50 + 16 * t) * Math.PI / 180;
+    // h0 was 13 m until the command view drew bodies big enough to read (a Linesman 85 px tall at the nearest stop, 60 at N's) (src/topdown); the bench switch __oreTop.cam puts it back
+    const h0 = SW.cam ? ZOOM.h0 : 13; this.h = h0 * Math.pow(ZOOM.h1 / h0, t); this.pitch = (50 + 16 * t) * Math.PI / 180;
     const D = this.h / Math.tan(ZOOM.fov * Math.PI / 360);
     AUX.position.set(this.focus.x, D * Math.sin(this.pitch), this.focus.z + D * Math.cos(this.pitch)); AUX.lookAt(this.focus.x, 0, this.focus.z); AUX.rotateY(Math.PI);   // a camera looks down its own -z
     cam.position.lerp(AUX.position, s); cam.quaternion.slerp(AUX.quaternion, s); cam.fov += (ZOOM.fov - cam.fov) * s;
     // From this far up the near plane moves out, so the depth the ink lines are drawn from stays sharp, and the air is thinned so the yard is not lost in haze.
     const far = cam.position.distanceTo(this.focus); cam.near = s >= 1 ? Math.max(.06, far * .25) : .06 + (far * .1 - .06) * Math.max(0, s - .5) * 2; this.fogK = Math.min(1, 55 / Math.max(1, far));
+    TOP.look?.(this.g, this, s);   // the picture from above (src/topdown/look.ts)
     return Math.max(110, this.h * 3.2);
   }
 
@@ -589,10 +592,12 @@ export class Command {
       // One flat sheet over the whole world, three times the size of the survey so the dark runs past its edge.
       const sz = n * 4, x0 = fog.x0 - sz, z0 = fog.z0 - sz, x1 = fog.x0 + sz * 2, z1 = fog.z0 + sz * 2, geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute([x0, .3, z0, x1, .3, z0, x0, .3, z1, x1, .3, z1], 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute([-1, -1, 2, -1, -1, 2, 2, 2], 2)); geo.setIndex([0, 2, 1, 1, 2, 3]);
-      const m = this.fogMesh = new THREE.Mesh(geo, fogSheetMaterial(tex, n)); m.frustumCulled = false; m.renderOrder = 40; m.layers.set(L_FX); g.scene.add(m); this.fogT = 0;
+      const m = this.fogMesh = new THREE.Mesh(geo, fogSheetMaterial(tex, n)); m.userData.old = m.material; m.frustumCulled = false; m.renderOrder = 40; m.layers.set(L_FX); g.scene.add(m); this.fogT = 0;
     }
     // The dark eases in and out as the crew's sight moves, and is right at once when the view first opens.
+    // the near-black sheet from above (src/topdown/fogsheet.ts), or the old survey paper with the bench switch off
+    const top = SW.fog && TOP.fog; this.fogMesh.material = top ? TOP.fog!(this.fogTex, n) : this.fogMesh.userData.old; FOGSHEET.rule.value = 1 - Math.min(1, Math.max(0, (this.h - 30) / 10));
     this.fogMesh.visible = true; this.fogT += dt;
-    if (this.fogT >= .05 || fresh) { const k = fresh ? 1 : 1 - Math.exp(-this.fogT * 7); this.fogT = 0; const c = fog.cells, a = this.fogA!, d = this.fogD!; for (let i = 0; i < c.length; i++) { const want = c[i] === 2 ? 0 : c[i] === 1 ? 105 : 240; a[i] += (want - a[i]) * k; d[i * 4 + 3] = a[i]; } this.fogTex.needsUpdate = true; }
+    if (this.fogT >= .05 || fresh) { const k = fresh ? 1 : 1 - Math.exp(-this.fogT * 7); this.fogT = 0; const c = fog.cells, a = this.fogA!, d = this.fogD!; for (let i = 0; i < c.length; i++) { const want = c[i] === 2 ? 0 : c[i] === 1 ? (top ? SEEN_A : 105) : 240; a[i] += (want - a[i]) * k; d[i * 4 + 3] = a[i]; } this.fogTex.needsUpdate = true; }
   }
 }

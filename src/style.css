@@ -133,7 +133,7 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 /* world-anchored bits */
 .hb{left:0;top:0;width:64px;height:11px;margin:-6px 0 0 -32px;background:var(--ink);border:2px solid var(--ink);transform-origin:50% 50%;will-change:transform}
 .hb i{display:block;height:100%;background:var(--grn)}
-.hb.e i{background:var(--mag)} .hb.f i{background:#5ab4ff} .hb.s i{background:var(--teal)} .hb.p i{background:var(--cyan)}
+.hb.e i{background:var(--mag)} .hb.f i{background:var(--ally,#5ab4ff)} .hb.s i{background:var(--teal)} .hb.p i{background:var(--cyan)}
 .hb.big{width:120px;margin-left:-60px;height:13px}
 .lab{left:0;top:0;white-space:nowrap;will-change:transform}
 .lab>div{transform:translate(-50%,-100%)}
@@ -141,11 +141,11 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .tag.bad{border-color:var(--red)}
 .mark{font-size:15px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;text-align:center;color:var(--teal)}
 .mark::after{content:"";display:block;margin:2px auto 0;width:14px;height:14px;background:var(--teal);border:3px solid var(--ink);transform:rotate(45deg)}
-.mark.ping{color:var(--yel)} .mark.ping::after{background:var(--yel)}
-.fl{left:0;top:0;font-family:var(--comic);font-size:34px;color:var(--paper);white-space:nowrap;will-change:transform,opacity;letter-spacing:.03em}
-.fl.shield{color:var(--teal)} .fl.crit{color:var(--yel);font-size:46px}
+.mark.ping{color:var(--ping,var(--yel))} .mark.ping::after{background:var(--ping,var(--yel))}
+.fl{left:0;top:0;font-family:var(--comic);font-size:34px;color:var(--dmg,var(--paper));white-space:nowrap;will-change:transform,opacity;letter-spacing:.03em}
+.fl.shield{color:var(--teal)} .fl.crit{color:var(--crit,var(--yel));font-size:46px}
 /* damage numbers that add up: plain hits paper white, a weak point gold, bigger, with a heavier ink line */
-.fl.num{font-size:32px} .fl.num.crit{color:var(--yel);font-size:52px;-webkit-text-stroke:.26em var(--ink);paint-order:stroke fill;text-shadow:0 .1em 0 var(--ink),0 0 0 var(--red)} .fl.ore{color:var(--ore);font-size:30px} .fl.ko{color:var(--yel);font-size:60px} .fl.kobad{color:var(--red);font-size:52px}
+.fl.num{font-size:32px} .fl.num.crit{color:var(--crit,var(--yel));font-size:52px;-webkit-text-stroke:.26em var(--ink);paint-order:stroke fill;text-shadow:0 .1em 0 var(--ink),0 0 0 var(--red)} .fl.ore{color:var(--ore);font-size:30px} .fl.ko{color:var(--yel);font-size:60px} .fl.kobad{color:var(--red);font-size:52px}
 
 /* raid banner, objectives, boss bar */
 .raid{left:50%;top:112px;transform:translateX(-50%) skewX(-7deg);background:var(--red);color:var(--ink);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);font-family:var(--display);font-size:26px;text-transform:uppercase;padding:2px 18px 5px;white-space:nowrap;animation:pulse .5s ease-in-out infinite alternate}
@@ -854,3 +854,38 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .kitrad .kr.on{background:rgba(70,52,30,.95);border-color:var(--yel)}
 .kitrad .kr img{display:block;margin:0 auto}.kitrad .kr b{display:block;font-size:11px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.touch .hud.slim .abil.kit{left:14px;bottom:auto;top:200px}
+
+/* ---- stage 10 options: the crosshair from Options (src/options.ts crossSvg), subtitles, the frame counter */
+.ccross{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;pointer-events:none}.ccross svg{display:block;overflow:visible}
+.hud.cmdv .ccross,.hud.cmdv .subs{display:none}
+.subs{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);max-width:62%;display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:none;--sbg:.6;--ssz:1}
+.subs div{font:600 calc(17px * var(--ssz)) var(--cond, sans-serif);line-height:1.25;color:#fff;background:rgba(10,9,14,var(--sbg));padding:2px 10px;text-align:center}
+.subs div b{color:var(--yel)}
+.subs div.snd{color:#e8e2d4;font-style:italic}
+/* ---- stage 10: the Options page in sections (src/optpage.ts) */
+.otabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:3px solid var(--ink);padding-bottom:8px}
+.otabs button{font:700 15px var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);background:rgba(32,29,42,.9);border:2px solid var(--ink);padding:5px 12px;cursor:pointer}
+.otabs button.on{color:var(--ink);background:var(--yel)}
+.osec{display:flex;flex-direction:column;gap:12px}.osec[hidden]{display:none}
+.osec>h3{margin:0;font:400 26px var(--display);text-transform:uppercase;letter-spacing:.04em}
+.orows,.ogen{display:flex;flex-direction:column;gap:10px}
+.orow{display:grid;grid-template-columns:minmax(150px,240px) 1fr;gap:2px 16px;align-items:center}
+.orow .olab{font:700 16px var(--cond);letter-spacing:.08em;text-transform:uppercase}
+.orow .octl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.orow small{grid-column:2;font-size:13px;color:var(--muted);line-height:1.25}
+.orow input[type=range]{accent-color:var(--yel);width:220px;max-width:46vw}
+.orow input[type=number],.orow input[type=text],.orow select{font:600 15px var(--cond);background:#12111a;color:var(--paper);border:2px solid #3a3550;padding:3px 6px;width:90px}
+.orow input[type=text]#xhCode{width:300px;max-width:60vw;font-family:monospace;font-size:13px}
+.orow select{width:auto}.orow input[type=checkbox]{width:20px;height:20px;accent-color:var(--yel)}
+.orow b{font:700 15px var(--cond);color:var(--paper);min-width:46px}
+.swatches{display:flex;gap:4px}.sw{width:22px;height:22px;border:2px solid var(--ink);outline:1px solid #555;cursor:pointer;padding:0}.sw.on{outline:3px solid var(--yel)}
+.xhprev{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.xhs{width:150px;height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid var(--ink);position:relative}
+.xhs span{position:absolute;top:3px;left:6px;font:700 12px var(--cond);text-transform:uppercase;letter-spacing:.08em}
+.xhs.light{background:linear-gradient(160deg,#e9dfc6,#c9b996)}.xhs.light span{color:#3a3020}.xhs.dark{background:linear-gradient(160deg,#2a2733,#121018)}.xhs.dark span{color:#bbb}
+.xhs em{position:absolute;bottom:3px;font:600 12px var(--cond);color:#888}
+.xhprev>.orow{flex-basis:100%}
+.oreset{align-self:flex-start;margin-top:6px}
+@media (max-width:700px){.orow{grid-template-columns:1fr}.orow small{grid-column:1}}
+/* stage 10 colour sets: the charged move's meter takes the set's charged colour in place of its family colour (the bodies' art keeps its own) */
+body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abil.kit div.kq{--fam:var(--chg)!important}

@@ -653,9 +653,11 @@ export class Pipeline {
   flashShown() {
     const dt = this.flashAt < 0 ? 0 : Math.max(0, Math.min(.1, this.time - this.flashAt)); this.flashAt = this.time;
     this.flashTired = Math.min(1, Math.max(0, this.flashTired - dt * .4) + this.flash * dt * 2.4);
-    return this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired);
+    return (this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired)) * this.flashOpt;
   }
 
+  /** Options: Screen flash, 0 to 1 (src/options.ts flashK). Scales the white flash drawn; the game's own flash value is unchanged. */
+  flashOpt = 1;
   renderer: THREE.WebGLRenderer;
   w = 1; h = 1; px = 1;
   private rtC: THREE.WebGLRenderTarget; private rtN: THREE.WebGLRenderTarget; private rtS: THREE.WebGLRenderTarget;

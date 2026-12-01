@@ -72,6 +72,7 @@ import { camLift, fovAdd, fitView, startPitch, seatCam, turnCap, flyMove, resetS
 import { arcStep, NADE_G, NADE_FLOOR } from './arc';
 import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
 import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun, vmFit } from './gunplay';
+import { OPT, MOUSE_RAD, aimedK, shakeK } from './options';
 import { sideDrive, resetSide } from './sides/drive';
 import { sideView, sideFrame, contactCam } from './sides/show';
 import { KINDS, STYLE, MOVED } from './sides/table';
@@ -803,8 +804,9 @@ export class Game {
     const kr = fixedKeys() ? KIT[me.kind] : null, peer = !!kr?.second.kit && NEW[kr.second.kit].verb === 'look';   // a body with nothing on right mouse looks further with it
     const aiming = (!!gun || peer || (!!arm && (arm.rmb === 'focus' || arm.rmb === 'brace'))) && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
     adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
-    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(found ? viewKind(this) : me.kind).shot?.sens ?? .2)) * (1 + (this.adsSens - 1) * this.ads);
-    { const p0 = this.pitch, y0 = this.yaw; this.yaw -= turnCap(this, this.mdx * sens, dt) /* a heavy seat turns slowly (src/seats.ts) */; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens)); aimInput(this, this.pitch - p0, this.yaw - y0); }
+    // Aimed, a count of mouse movement turns by aimedK less (src/options.ts): the same share of the screen per centimetre as unaimed, times the Aimed sensitivity option.
+    const hipV = vfov(this.fovH + fovAdd(me.kind)), zoomV = heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6, sens = MOUSE_RAD * this.sens * (1 + (aimedK(hipV, hipV - zoomV, this.adsSens) - 1) * this.ads);
+    { const p0 = this.pitch, y0 = this.yaw; this.yaw -= turnCap(this, this.mdx * sens, dt) /* a heavy seat turns slowly (src/seats.ts) */; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens * OPT.vmul * (OPT.invY ? -1 : 1))); aimInput(this, this.pitch - p0, this.yaw - y0); }
     this.swayX += (-this.mdx * .0006 - this.swayX) * Math.min(1, dt * 10); this.swayY += (this.mdy * .0006 - this.swayY) * Math.min(1, dt * 10);
     let fx = 0, fz = 0; if (K.has('KeyW')) fz += 1; if (K.has('KeyS')) fz -= 1; if (K.has('KeyD')) fx += 1; if (K.has('KeyA')) fx -= 1;
     const sprint = K.has('ShiftLeft') && fz > 0 && !aiming; me.moving = false; if (sprint && this.reloadT > 0) this.cancelReload();
@@ -1298,9 +1300,9 @@ export class Game {
     if (me) {
       if (me.alive) this.bodyLayer(me, true);
       const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH + fovAdd(me.kind)) /* a low body sees wider (src/seats.ts) */, fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
-      const bobY = me.moving ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03;
+      const bobY = me.moving && !OPT.calm ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03 * shakeK();   /* Options: camera shake, and Reduce motion turns off head bob (src/options.ts) */
       if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
-      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - eyeDip(this) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt);   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
+      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - (OPT.calm ? 0 : eyeDip(this)) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving && !OPT.calm ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt);   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
       const intro = this.introT > 0 ? 1 - this.introT / 1.8 : 1;
       if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {

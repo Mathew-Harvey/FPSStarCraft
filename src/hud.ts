@@ -22,6 +22,8 @@ import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
 import { deathCard, deathLine, feelHud } from './feel';
+import { OPT, flashK, famOf, shapeFor, crossSvg, colorSet } from './options';
+import { sayLine } from './subs';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -94,6 +96,7 @@ export class Hud {
   private img(id: string, kind: string) { const k = 'i:' + id; if (this.cache.get(k) === kind) return; this.cache.set(k, kind); const src = this.portraits[kind]; (this.$(id) as HTMLImageElement).src = src || BLANK; if (!src) this.cache.delete(k); }
 
   feed(who: string, msg: string, cls = '') {
+    if (who && cls !== 'chat' && this.root.id === 'hud') sayLine(who, msg);   // subtitles for spoken lines (src/subs.ts), player one's HUD only
     const box = this.$('feed'), d = document.createElement('div'); if (cls) d.className = cls; const b = document.createElement('b'); b.textContent = who; d.appendChild(b); d.appendChild(document.createTextNode(this.words ? this.words(msg) : msg)); box.appendChild(d);
     while (box.children.length > 4) box.firstElementChild!.remove();
     setTimeout(() => d.classList.add('old'), 6500); setTimeout(() => d.remove(), 7200);
@@ -229,7 +232,12 @@ export class Hud {
     { const c = cone(g), fov = (cam as THREE.PerspectiveCamera).fov || 68, want = c >= 0 ? conePx(c, fov, this.H) : 5.4 * (1 + g.bloom * .9 + (me.moving ? .12 : 0));
       this.crossG += (want - this.crossG) * .6; const px = this.crossG.toFixed(1), vk = viewKind(g), iron = (vk === 'linesman' || vk === 'patch') && g.ads > .6;
       const sideOn = !!KINDS[me.kind] && !(heldItem(g)?.kind === 'gun') && !g.cmd.on;
-      this.cls('cross', 'cross' + (sideOn ? ' off' : '') + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : vk === 'longshot' && g.ads > .6 ? ' scope' : ''));
+      // Options' crosshair (src/options.ts): a shape other than Game default for this body's weapon family is drawn in its own layer, and
+      // the game's lines and ring are hidden. The scope stays (it is the sight, not a crosshair). Its gap follows the spread when Show spread is on.
+      const scope = vk === 'longshot' && g.ads > .6, shp = scope ? 0 : shapeFor(famOf(vk, KINDS[vk]?.style)), cust = shp > 0;
+      this.cls('cross', 'cross' + (sideOn || cust ? ' off' : '') + (vk === 'breacher' || vk === 'gantry' ? ' ring' : iron ? (this.crossG < 9 ? ' sight' : ' sight wide') : scope ? ' scope' : ''));
+      { const hc = OPT.hitColor; if (this.cache.get('hitc') !== hc) { this.cache.set('hitc', hc); const e = this.$('hitm').style; if (hc) { e.setProperty('--paper', hc); e.setProperty('--red', hc); } else { e.removeProperty('--paper'); e.removeProperty('--red'); } } }   // Options: hit mark colour
+      this.vis('ccross', cust); if (cust) { const sv = crossSvg(shp, Math.max(0, Math.round(this.crossG - 5.4))); if (this.cache.get('ccross') !== sv) { this.cache.set('ccross', sv); this.$('ccross').innerHTML = `<svg viewBox="-60 -60 120 120" width="120" height="120">${sv}</svg>`; } }
       if (this.cache.get('crossG') !== px) { this.cache.set('crossG', px); this.$('cross').style.setProperty('--g', px + 'px'); }
       // A driven Veyl or Gloam fighter has its own crosshair (src/sides/show.ts): its charge, heat or gland, chain and lock, drawn over the middle.
       const sv = sideOn ? sideCross(g, fov, this.H) : ''; this.vis('scross', !!sv); if (sv && this.cache.get('scross') !== sv) { this.cache.set('scross', sv); this.$('scross').innerHTML = `<svg viewBox="-80 -80 160 160" width="160" height="160">${sv}</svg>`; } }
@@ -314,8 +322,8 @@ export class Hud {
   private feel(g: Game, cv: boolean) {
     const F = feelHud(g), h = this.$('hurt'), r = (n: number) => n.toFixed(2);
     // In first person the red of a hit and the dark of low health are two layers on the screen edge (CSS variables on the hurt layer).
-    h.style.setProperty('--hurt', r(this.hurtA)); h.style.setProperty('--low', r(cv ? 0 : F.low));
-    const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
+    const fk = flashK(); h.style.setProperty('--hurt', r(this.hurtA * fk)); h.style.setProperty('--low', r(cv ? 0 : F.low * fk));   /* Options: Screen flash (src/options.ts) */
+    const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK * fk : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
     // the shooter's mark round the crosshair for CUE.mark seconds when its hit broke a guard (src/feel.ts)
     this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
     // the death card, lower centre-left: who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
@@ -511,12 +519,12 @@ export class Hud {
     for (const b of g.buildings) { if (!b.alive || b.team !== g.myTeam) continue; if (pic('b:' + b.kind, X(b.pos.x), Z(b.pos.z), bSize(b.kind, b.hx, b.hz), -b.obj.rotation.y, b.built ? '#ffc21a' : '#7ef0ff', !b.built)) continue; const w = Math.max(5, b.hx * 2 * k), h = Math.max(5, b.hz * 2 * k); c.fillStyle = b.built ? '#ffc21a' : '#7ef0ff'; c.fillRect(X(b.pos.x) - w / 2, Z(b.pos.z) - h / 2, w, h); c.strokeRect(X(b.pos.x) - w / 2, Z(b.pos.z) - h / 2, w, h); }
     // Their buildings are drawn as your side last saw them: a new one shows when somebody looks at it, and a fallen one stays until somebody looks again.
     for (const r of I.seen[mi].values()) { const B = BLD[r.kind], w = Math.max(5, B.hx * 2 * k), h = Math.max(5, B.hz * 2 * k); if (pic('b:' + r.kind, X(r.x), Z(r.z), bSize(r.kind, B.hx, B.hz), 0, r.kind === 'reedgate' ? '#c58bff' : '#35e0c8')) continue; c.fillStyle = r.kind === 'reedgate' ? '#c58bff' : '#35e0c8'; c.fillRect(X(r.x) - w / 2, Z(r.z) - h / 2, w, h); c.strokeRect(X(r.x) - w / 2, Z(r.z) - h / 2, w, h); }
-    for (const u of g.units) { if (!u.alive || (u === g.me && !g.cmd.on) || (u.team !== g.myTeam && !isFriend(u.team, g.myTeam) && !fog.sees(u.pos.x, u.pos.z))) continue; const foeU = u.team !== g.myTeam, ally = foeU && isFriend(u.team, g.myTeam); const ucol = ally ? FRIEND : foeU ? (u.kind === 'tender' ? '#c58bff' : this.cb ? '#ff9d1a' : '#ff4f9a') : isWorker(u.kind) ? (this.cb ? '#4da3ff' : '#8be04e') : '#f4ead2'; if (u.inside) continue; if (pic(u.kind, X(u.pos.x), Z(u.pos.z), uSize(u.kind), -u.yaw, ucol)) continue; c.fillStyle = ucol; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), u.kind === 'warden' ? 5 : foeU ? 2.6 : 2.2, 0, 7); c.fill(); c.strokeStyle = '#0e0d14'; c.lineWidth = big ? .5 : .9; c.stroke(); }
+    for (const u of g.units) { if (!u.alive || (u === g.me && !g.cmd.on) || (u.team !== g.myTeam && !isFriend(u.team, g.myTeam) && !fog.sees(u.pos.x, u.pos.z))) continue; const foeU = u.team !== g.myTeam, ally = foeU && isFriend(u.team, g.myTeam); const CS = colorSet(), ucol = ally ? CS.ally : foeU ? (u.kind === 'tender' ? '#c58bff' : CS.foe) : isWorker(u.kind) ? CS.mine : '#f4ead2';   /* Options: colour set (src/options.ts) */ if (u.inside) continue; if (pic(u.kind, X(u.pos.x), Z(u.pos.z), uSize(u.kind), -u.yaw, ucol)) continue; c.fillStyle = ucol; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), u.kind === 'warden' ? 5 : foeU ? 2.6 : 2.2, 0, 7); c.fill(); c.strokeStyle = '#0e0d14'; c.lineWidth = big ? .5 : .9; c.stroke(); }
     if (g.seam) { c.strokeStyle = '#5dff7a'; c.lineWidth = 3; c.beginPath(); c.arc(X(g.seam.x), Z(g.seam.z), 6 + g.time % 1 * 6, 0, 7); c.stroke(); c.fillStyle = '#5dff7a'; c.beginPath(); c.arc(X(g.seam.x), Z(g.seam.z), 3, 0, 7); c.fill(); }
-    for (const p of g.pings) { c.strokeStyle = '#ffc21a'; c.lineWidth = 2.5; c.beginPath(); c.arc(X(p.x), Z(p.z), 4 + (8 - p.t) % 1 * 7, 0, 7); c.stroke(); }
+    for (const p of g.pings) { c.strokeStyle = colorSet().ping; c.lineWidth = 2.5; c.beginPath(); c.arc(X(p.x), Z(p.z), 4 + (8 - p.t) % 1 * 7, 0, 7); c.stroke(); }
     for (const u of g.units) if (u.alive && u.pilot && u !== g.me && u.team === g.myTeam) { c.fillStyle = '#ffc21a'; c.strokeStyle = '#0e0d14'; c.lineWidth = 1.5; c.beginPath(); c.arc(X(u.pos.x), Z(u.pos.z), 3.6, 0, 7); c.fill(); c.stroke(); }
     const D = g.dir; if (g.myTeam === SIDE.home && !g.eco && (D.raidIn < 15 || D.raidLive) && g.stones().length && Math.floor(performance.now() / 300) % 2) { c.fillStyle = '#ff4b3a'; c.strokeStyle = '#0e0d14'; c.lineWidth = 2; c.beginPath(); { const n = NORTH_PATH.length, p = D.raidDir === 'north' ? [(NORTH_PATH[n - 1][0] + NORTH_PATH[n - 2][0]) / 2, (NORTH_PATH[n - 1][1] + NORTH_PATH[n - 2][1]) / 2] : roadPt(62), a = Math.atan2(-p[1], -p[0]); c.moveTo(X(p[0]) + Math.cos(a) * 9, Z(p[1]) + Math.sin(a) * 9); c.lineTo(X(p[0]) + Math.cos(a + 2.4) * 8, Z(p[1]) + Math.sin(a + 2.4) * 8); c.lineTo(X(p[0]) + Math.cos(a - 2.4) * 8, Z(p[1]) + Math.sin(a - 2.4) * 8); } c.closePath(); c.fill(); c.stroke(); }
-    if (this.pingT > 0) { c.strokeStyle = '#ffc21a'; c.lineWidth = 2; c.beginPath(); c.arc(X(this.pingPos.x), Z(this.pingPos.z), 5, 0, 7); c.stroke(); }
+    if (this.pingT > 0) { c.strokeStyle = colorSet().ping; c.lineWidth = 2; c.beginPath(); c.arc(X(this.pingPos.x), Z(this.pingPos.z), 5, 0, 7); c.stroke(); }
     if (hid) { const rd = I.read(g.myTeam), txt = knows ? 'THEM: ' + rd.short.toUpperCase() : 'NOT FOUND · H SENDS A SCOUT'; c.fillStyle = 'rgba(14,13,20,.82)'; c.fillRect(0, big ? 172 : 161, S, big ? 8 : 19); c.fillStyle = knows ? '#35e0c8' : '#ffc21a'; c.font = `700 ${big ? 5.6 : 14}px "Barlow Condensed", sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillText(txt, big ? 4 : 8, big ? 176.2 : 171); c.textBaseline = 'alphabetic'; }
     const me = g.me, C = g.cmd;
     // picked bodies are ringed, and the ground the command view is looking at is framed

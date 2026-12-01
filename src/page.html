@@ -21,7 +21,7 @@
       <div class="feed" id="feed"></div>
       <div class="crew" id="crew" hidden></div>
       <input class="chat" id="chat" maxlength="120" placeholder="Say something to the crew, then Enter" hidden>
-      <div class="cross" id="cross"></div>
+      <div class="cross" id="cross"></div><div class="ccross" id="ccross" hidden></div><div class="subs" id="subs" hidden></div>
       <div class="scross" id="scross" hidden></div>
       <div class="hitm" id="hitm"></div>
       <div class="brkm" id="brkm" hidden></div>
@@ -189,22 +189,8 @@
       </div>
       <div class="panel" id="pRack" hidden></div>
       <div class="panel" id="pOpts" hidden>
-      <div class="opts">
-      <label><span id="sensL2">Mouse speed</span> <input type="range" id="sens2" min="0.3" max="2.5" step="0.1" value="1"></label>
-      <label>Field of view <input type="range" id="fovH" min="70" max="105" step="1" value="100"> <b id="fovV">100°</b></label>
-      <label>Mouse speed while aiming <input type="range" id="adsSens" min="0.3" max="2" step="0.05" value="1"> <b id="adsV">×1.00</b></label>
-      <label>HUD size <input type="range" id="hudScale" min="70" max="130" step="5" value="100"> <b id="hudScaleV">100%</b></label>
-      <label>Margin inside the screen edges <input type="range" id="hudSafe" min="0" max="8" step="1" value="0"> <b id="hudSafeV">0%</b></label>
-      <label>Volume <input type="range" id="vol2" min="0" max="1" step="0.05" value="0.5"></label>
-      <label><input type="checkbox" id="mus2" checked> Music</label>
-      <label><input type="checkbox" id="cb"> Colour-blind friendly team colours</label>
-      <label><input type="checkbox" id="fpsOn"> Show frame rate</label>
-      </div>
+      <section class="osec" data-sec="keys"><h3>Controls</h3>
       <div class="row"><span class="lbl">Touch controls</span><div class="diff" id="touchPick" role="group" aria-label="Touch controls"><button type="button">Auto<small>On for phones and tablets</small></button><button type="button">On<small>Always show them</small></button><button type="button">Off<small>Keyboard and mouse</small></button></div></div>
-      <div class="row"><span class="lbl">Key hints</span><div class="diff" id="hintPick" role="group" aria-label="Key hints"><button type="button">Always<small>Keep the row of keys on screen</small></button><button type="button">First matches<small>The first minutes, and each new key</small></button><button type="button">Never<small>Hold I to see them</small></button></div></div>
-      <div class="row"><span class="lbl">Weapon in view</span><div class="diff" id="vmPick" role="group" aria-label="Weapon size in first person"><button type="button">Small<small>Lower and further off</small></button><button type="button">Normal<small>The standard size</small></button><button type="button">Large<small>Closer, as before</small></button></div></div>
-      <div class="row"><span class="lbl">Arc guides</span><div class="diff" id="arcPick" role="group" aria-label="Arc guides for thrown and lobbed shots"><button type="button">On<small>While firing or braced</small></button><button type="button">Braced only<small>With right mouse held</small></button><button type="button">Off<small>No guide</small></button></div></div>
-      <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Adjusts to your machine</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
       <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want (a mouse side button works too). The two main mouse buttons stay as they are. Crouch starts on Left Ctrl: careful, Ctrl+W closes the browser tab and no page can stop that (and Left Alt, the dash, may open the browser's menu bar: move the dash if it does), so the mouse's back button crouches as well, and you can move crouch to any key.</p>
       <div class="row only-keys"><span class="lbl">Key set</span><div class="diff" id="keySet" role="group" aria-label="Key set"><button type="button">First person<small>Walking, shooting, building</small></button><button type="button">Command view<small>Orders and groups from above</small></button></div></div>
       <div class="row only-keys" id="abKeysRow"><span class="lbl">Ability keys</span><div class="diff" id="abKeys" role="group" aria-label="Ability keys"><button type="button">Fixed<small>Every body: C, E, Q charged, F use</small></button><button type="button">Classic<small>Each ability on its own key, as before</small></button></div></div>
@@ -253,6 +239,27 @@
       </div>
       </details>
       <p class="small only-keys">Needs a keyboard and mouse. The Quartermaster runs your economy by default, so you can mine, fight or wander and the base keeps growing.</p>
+            </section>
+      <section class="osec" data-sec="mouse" hidden><h3>Mouse</h3><div class="orows">
+      <div class="orow"><span class="olab"><span id="sensL2">Mouse speed</span></span><span class="octl"><input type="range" id="sens2" min="0.1" max="5" step="0.01" value="1"><input type="number" id="sensN" min="0.1" max="5" step="0.01" value="1"><b id="cm360">—</b></span><small>How far the view turns for a move of the mouse. The read-out is centimetres of mouse movement for one full turn at your DPI.</small></div>
+      <div class="orow"><span class="olab">Aimed sensitivity</span><span class="octl"><input type="range" id="adsSens" min="0.3" max="2" step="0.01" value="1"> <b id="adsV">×1.00</b></span><small>1.00 turns the same share of the screen per centimetre aimed as unaimed (scaled by the zoom); lower is slower.</small></div>
+      </div></section>
+      <section class="osec" data-sec="pad" hidden><h3>Controller</h3><div class="orows"></div></section>
+      <section class="osec" data-sec="cross" hidden><h3>Crosshair</h3><div class="orows"></div></section>
+      <section class="osec" data-sec="video" hidden><h3>Video</h3><div class="orows">
+      <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Steps down when slow, up when fast</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
+      <div class="orow"><span class="olab">Field of view</span><span class="octl"><input type="range" id="fovH" min="70" max="105" step="1" value="100"> <b id="fovV">100°</b></span><small>How wide the view is, in degrees across a 16:9 screen.</small></div>
+      <div class="orow"><span class="olab">HUD size</span><span class="octl"><input type="range" id="hudScale" min="70" max="130" step="5" value="100"> <b id="hudScaleV">100%</b></span><small>Size of the HUD's text and boxes.</small></div>
+      <div class="orow"><span class="olab">Margin inside the screen edges</span><span class="octl"><input type="range" id="hudSafe" min="0" max="8" step="1" value="0"> <b id="hudSafeV">0%</b></span><small>Moves the HUD in from the edges, for a screen that crops them.</small></div>
+      <div class="row"><span class="lbl">Key hints</span><div class="diff" id="hintPick" role="group" aria-label="Key hints"><button type="button">Always<small>Keep the row of keys on screen</small></button><button type="button">First matches<small>The first minutes, and each new key</small></button><button type="button">Never<small>Hold I to see them</small></button></div></div>
+      <div class="row"><span class="lbl">Weapon in view</span><div class="diff" id="vmPick" role="group" aria-label="Weapon size in first person"><button type="button">Small<small>Lower and further off</small></button><button type="button">Normal<small>The standard size</small></button><button type="button">Large<small>Closer, as before</small></button></div></div>
+      <div class="row"><span class="lbl">Arc guides</span><div class="diff" id="arcPick" role="group" aria-label="Arc guides for thrown and lobbed shots"><button type="button">On<small>While firing or braced</small></button><button type="button">Braced only<small>With right mouse held</small></button><button type="button">Off<small>No guide</small></button></div></div>
+      </div></section>
+      <section class="osec" data-sec="sound" hidden><h3>Sound</h3><div class="orows">
+      <div class="orow"><span class="olab">Volume</span><span class="octl"><input type="range" id="vol2" min="0" max="1" step="0.05" value="0.5"></span><small>Loudness of everything the game plays.</small></div>
+      <div class="orow"><span class="olab">Music</span><span class="octl"><input type="checkbox" id="mus2" checked></span><small>The score that follows how hot the fighting is.</small></div>
+      </div></section>
+      <section class="osec" data-sec="aids" hidden><h3>Seeing and hearing</h3><div class="orows"></div></section>
       </div>
       <div class="panel" id="pMulti" hidden>
       <div class="brief" id="mLocked">

@@ -58,6 +58,13 @@ function shoo(g: Game, cam: P3, look: P3) {
 const gary = (g: Game, x: number, z: number, fx: number, fz: number) => who(g, 'Gary', 'cantor', 1, x, z, fx, fz);
 const black = (): ReturnType<Panel['shot']> => ({ cam: [0, 30, 0], look: [0, 0, 1], fov: 40 });
 const eye = (): [number, number] => roadPt(MAP.arch || 68, 0);
+/** The blast furnace on the Slagworks, [x, z, reach], and the way out of it toward the road (its stoves stand across the road from it). */
+const furnace = (g: Game) => { const q = g.props.find(p => p.name === 'Blast furnace'), s = g.props.find(p => p.name === 'Hot blast stoves'), x = q ? q.x : (MAP.mark || [0, 0])[0], z = q ? q.z : (MAP.mark || [0, 0])[1];
+  const dx = s ? s.x - x : ROAD.x - x, dz = s ? s.z - z : ROAD.z - z, l = Math.hypot(dx, dz) || 1; return { x, z, r: q ? q.r : 8, ux: dx / l, uz: dz / l }; };
+/** A point off the furnace: `out` metres toward the road from its middle, `side` metres to the right of that line, at height `y`. */
+const offF = (g: Game, out: number, side: number, y: number): P3 => { const f = furnace(g); return [f.x + f.ux * out - f.uz * side, y, f.z + f.uz * out + f.ux * side]; };
+/** A point off the fallen cap on Capwood, in the frame of the road: `along` metres toward the far end, `across` to the right, at height `y`. */
+const offCap = (along: number, across: number, y: number): P3 => { const [x, z] = eye(); return [x + ROAD.dx * along - ROAD.dz * across, y, z + ROAD.dz * along + ROAD.dx * across]; };
 
 export const CUTS: Record<string, Cut> = {
   // ---- full-depth scenes: each one shows the new bodies and buildings of the job it opens
@@ -78,11 +85,13 @@ export const CUTS: Record<string, Cut> = {
     { shot: () => ({ cam: [VHOME.x - 18, 5, VHOME.z + 16], look: [VHOME.x - 6, 4, VHOME.z + 4], fov: 46 }), stage: g => { bld(g, 'skyloft', 1, VHOME.x - 6, VHOME.z + 4); put(g, 'swift', 1, VHOME.x - 10, VHOME.z + 8, VHOME.x - 18, VHOME.z + 16); put(g, 'ferry', 1, VHOME.x - 3, VHOME.z + 10, VHOME.x - 18, VHOME.z + 16); put(g, 'omen', 1, VHOME.x - 8, VHOME.z + 12, VHOME.x - 18, VHOME.z + 16); who(g, 'Held Fifth', 'warden', 1, VHOME.x - 12, VHOME.z + 4, VHOME.x - 18, VHOME.z + 16); },
       cap: 'Held Fifth wakes the Skyloft. The Chorus has not used it in two hundred years.', say: [['Held Fifth', 'WE STOPPED FLYING WHEN THE GLASS WAS THICK ENOUGH. IT IS NOT THICK ENOUGH NOW.']] },
   ] },
-  elder: { id: 'elder', title: 'An older Cap', sides: [1, 2], map: 3, dusk: .4, panels: [
+  elder: { id: 'elder', title: 'An older Cap', sides: [1, 2], map: 8, dusk: .9, panels: [
     { shot: () => ({ cam: [VHOME.x - 16, 6, VHOME.z + 18], look: [VHOME.x, 5, VHOME.z], to: [VHOME.x - 14, 5, VHOME.z + 16], fov: 48 }), stage: g => { put(g, 'keeper', 2, VHOME.x - 6, VHOME.z + 8, VHOME.x - 16, VHOME.z + 18); put(g, 'grazer', 2, VHOME.x - 3, VHOME.z + 9, VHOME.x - 16, VHOME.z + 18); },
       cap: 'Moss has learned how the Gloam grows. A Mother Cap that eats enough ore grows into an Elder Cap, and an Elder Cap grows things a Mother Cap cannot.', say: [['Moss', 'I named it the Elder Cap. Nobody else was going to.']] },
     { shot: () => ({ cam: [VHOME.x - 9, 2.2, VHOME.z + 12], look: [VHOME.x - 4, 1.6, VHOME.z + 6], fov: 42 }), stage: g => { bld(g, 'rotden', 2, VHOME.x + 4, VHOME.z + 10); put(g, 'smother', 2, VHOME.x - 4, VHOME.z + 6, VHOME.x - 9, VHOME.z + 12); put(g, 'seeder', 2, VHOME.x - 1, VHOME.z + 7, VHOME.x - 9, VHOME.z + 12); },
       say: [['The Gloam', 'THE SMOTHER BREATHES ON AN ENEMY AND THE ENEMY FIGHTS FOR US. KEEP AWAY FROM HEAVY MACHINERY.'], ['Moss', 'Twelve seconds of it. Then they go back to hating you.']] },
+    { shot: () => ({ cam: offCap(-15, 7, 3.2), look: offCap(0, 0, 3.4), to: offCap(-13, 6, 3), fov: 46 }), stage: g => { const [bx, , bz] = offCap(0, 0, 0), [cx, , cz] = offCap(-15, 7, 0); put(g, 'bell', 1, bx, bz, cx, cz); put(g, 'lancer', 1, bx - ROAD.dz * 3, bz + ROAD.dx * 3, cx, cz); },
+      cap: 'Held Fifth\'s Chorus has put a Bell under the fallen cap on the middle lane.', say: [['Moss', 'A Smother can borrow that Bell for twelve seconds. I\'d like it for longer.']] },
   ] },
   threevoices: { id: 'threevoices', title: 'Three voices', sides: [0, 1], map: 0, dusk: .7, panels: [
     { shot: () => ({ cam: [12, 3.6, 18], look: [2, 2.6, 6], to: [10, 3.2, 16], fov: 46 }), stage: g => { who(g, 'Aggie', 'rigger', 0, 0, 6, 12, 18); who(g, 'Held Fifth', 'warden', 1, 5, 3, 12, 18); who(g, 'Moss', 'mulcher', 2, -4, 2, 12, 18); },
@@ -102,6 +111,22 @@ export const CUTS: Record<string, Cut> = {
     { shot: () => ({ cam: [-30, 5, 14], look: [-22, 2, 4], to: [-28, 4, 12], fov: 44 }), stage: g => { bld(g, 'assay', 0, -22, 4); who(g, 'Aggie', 'rigger', 0, -26, 9, -22.5, 12.5); who(g, 'Moss', 'linesman', 0, -28.4, 10.6, -22.5, 12.5); }, cap: 'The Assay Office, after midnight. Aggie has cut the core sample in half.' },
     { shot: () => ({ cam: [-22.5, 2.2, 12.5], look: [-27, 1.5, 9.8], fov: 44 }), cap: 'The ore in the core is laid down in rings, one inside the next, like the rings in a tree trunk.', say: [['Aggie', 'Ore doesn\'t grow in rings.'], ['Moss', 'Ten says it\'s a tree.'], ['Aggie', 'It\'s not a tree, Moss.'], ['Moss', 'Twenty says it\'s a tree.']] },
     { shot: () => ({ cam: [-12, 9, 22], look: [-22, 3, 4], fov: 50 }), bal: -11240, stamp: 'NOTED', sfx: 'card', say: [['Quartermaster', 'Core sample logged as geological settling. One saw blade, worn out, added to Nineteen\'s balance.']] },
+  ] },
+  lastmelt: { id: 'lastmelt', title: 'The last melt', sides: [0, 1], map: 9, dusk: .6, panels: [
+    { shot: g => { const f = furnace(g); return { cam: offF(g, f.r + 55, 26, 6), look: offF(g, 0, 0, 19), to: offF(g, f.r + 51, 24, 6), fov: 52 }; }, stage: g => { const f = furnace(g), [ax, , az] = offF(g, f.r + 2, 8.6, 0), [rx, , rz] = offF(g, f.r + 2.6, 10, 0); who(g, 'Aggie', 'rigger', 0, ax, az, f.x, f.z); put(g, 'rigger', 0, rx, rz, f.x, f.z); },
+      cap: 'The blast furnace at the Slagworks. Nobody has opened its tap hole since the Charter shut the works thirty-one years ago.', say: [['Aggie', 'I was on the crew that lit this furnace. We lit it once.']] },
+    { shot: g => { const f = furnace(g); return { cam: offF(g, f.r + 5, 2.5, 2.2), look: offF(g, f.r, 0, 1.2), fov: 42 }; },
+      cap: 'Behind the plug is clear glass. It is laid down in rings, one inside the next, the same as the core from the ledge. It is still warm.', say: [['Aggie', 'We put in a hundred tonnes of green ore and this came out. Then the furnace split down the side and we ran.']] },
+    { shot: g => { const f = furnace(g); return { cam: offF(g, f.r + 20, -15, 2.3), look: offF(g, f.r + 12, -9, 1.7), fov: 36 }; }, stage: g => { const f = furnace(g), [px, , pz] = offF(g, f.r + 12, -10, 0), [mx, , mz] = offF(g, f.r + 12.8, -8, 0), [cx, , cz] = offF(g, f.r + 20, -15, 0); who(g, 'Pim', 'linesman', 0, px, pz, cx, cz); who(g, 'Moss', 'linesman', 0, mx, mz, cx, cz); },
+      say: [['Pim', 'Why didn\'t they mend it?'], ['Aggie', 'A new furnace cost more than shipping the rock. And the Veyl came every night it was lit. They stopped the night it went cold.'], ['Moss', 'Ten says they come back now you\'ve opened it.']] },
+    { shot: black, black: true, bal: -11300, stamp: 'NOTED', sfx: 'card', cap: 'QUARTERMASTER: The Slagworks was closed due to geological settling. One tap hole plug, company property, removed without a permit. The fine is on Nineteen\'s balance.' },
+  ] },
+  timber: { id: 'timber', title: 'Timber', sides: [0, 2], map: 8, dusk: .9, charter: 'home', panels: [
+    { shot: () => ({ cam: offCap(-26, 9, 6), look: offCap(0, 0, 7), to: offCap(-22, 8, 5), fov: 50 }), cap: 'Capwood. The biggest cap in the wood grew too tall for its stem and fell across the middle lane. Its gills still glow.' },
+    { shot: () => ({ cam: [10, 3, 14], look: [3, 1.8, 6], to: [9, 2.8, 13], fov: 44 }), stage: g => { put(g, 'linesman', 0, 3, 6, 10, 14); put(g, 'breacher', 0, 5, 4.6, 10, 14); put(g, 'dustbike', 0, .6, 4, 10, 14); },
+      say: [['Abbot-Lyle', 'The fallen cap at Capwood has been sold to a buyer off-world as building timber, in twelve-metre lengths. Kind regards.'], ['Quartermaster', '(Charter Security channel) Three cutting crews are booked for the fallen cap. Pay is by the length.']] },
+    { shot: () => ({ cam: offCap(-9, -10, 2.4), look: offCap(-2, -3, 1.6), fov: 44 }), stage: g => { const [mx, , mz] = offCap(-3, -4, 0), [cx, , cz] = offCap(-9, -10, 0); who(g, 'Moss', 'mulcher', 2, mx, mz, cx, cz); for (let i = 0; i < 4; i++) { const [x, , z] = offCap(-1 + i * 1.6, -6.5 + (i % 2), 0); put(g, i % 2 ? 'grazer' : 'snapper', 2, x, z, cx, cz); } },
+      say: [['Moss', 'They\'ve sold it. They don\'t own it, and they\'ve sold it.'], ['The Gloam', 'THE CAP IS OURS. NO UNAUTHORISED CUTTING.'], ['Moss', 'Three to one they get it cut. I\'d like to lose this one.']] },
   ] },
   queue: { id: 'queue', title: 'The message queue', sides: [0, 1], map: 2, dusk: .85, panels: [
     { shot: () => ({ cam: [14, 4, 20], look: [0, 8, 0], to: [12, 3, 18], fov: 48 }), stage: g => { bld(g, 'mast', 0, -6, -10); who(g, 'Aggie', 'rigger', 0, 4, 8, 6, 13); }, cap: 'The Signal Mast reaches head office. A message takes forty minutes to get there, and the reply takes forty minutes to come back.' },
@@ -183,9 +208,9 @@ export const CUTS: Record<string, Cut> = {
     { shot: () => ({ cam: [9, 3, 12], look: [0, 6, 0], fov: 46 }), bal: -14882, stamp: 'NOTED', sfx: 'card', say: [['Quartermaster', 'Welcome back, Nineteen. Your balance has gathered interest while you were a fungus.']] },
     { shot: () => ({ cam: [8, 2.2, 12], look: [5.6, 1.6, 8.4], fov: 40 }), stage: g => { who(g, 'Pim', 'linesman', 0, 7, 8.4, 8, 12); }, say: [['Pim', 'Moss didn\'t come with you. He says he\'s fine where he is, and can he have his mug back.']] },
   ] },
-  mossstays: { id: 'mossstays', title: 'Moss stays', sides: [0, 2], map: 25, dusk: .85, charter: 'home', panels: [
-    { shot: () => ({ cam: [OUTPOST.x - 12, 5, OUTPOST.z + 24], look: [OUTPOST.x - 3, 1.5, OUTPOST.z + 8], fov: 48 }), stage: g => { for (let i = 0; i < 12; i++) put(g, i % 3 ? 'snapper' : 'grazer', 2, OUTPOST.x - 8 + (i % 4) * 3, OUTPOST.z + 4 + Math.floor(i / 4) * 3, OUTPOST.x - 12, OUTPOST.z + 24); }, say: [['Moss', 'I\'m staying, Nineteen. The odds are good down here.'], ['Moss', 'I bet against you twenty-three times and lost every one. That was the idea. Here\'s what I owe.']] },
-    { shot: () => ({ cam: [OUTPOST.x - 11, 1.4, OUTPOST.z + 11], look: [OUTPOST.x - 6, .6, OUTPOST.z + 6], fov: 44 }), sfx: 'bank', cap: 'The Grazers cough up three hundred and twelve ore at your feet, in chewed lumps.', say: [['Moss', 'Count it. I know it\'s damp.']] },
+  mossstays: { id: 'mossstays', title: 'Moss stays', sides: [0, 2], map: 29, dusk: .6, charter: 'home', panels: [
+    { shot: () => ({ cam: [OUTPOST.x - 12, 4, OUTPOST.z + 24], look: [OUTPOST.x - 3, 2, OUTPOST.z + 8], fov: 48 }), stage: g => { who(g, 'Moss', 'mulcher', 2, OUTPOST.x - 6, OUTPOST.z + 11.5, OUTPOST.x - 12, OUTPOST.z + 24); for (let i = 0; i < 12; i++) put(g, i % 3 ? 'snapper' : 'grazer', 2, OUTPOST.x - 8 + (i % 4) * 3, OUTPOST.z + 4 + Math.floor(i / 4) * 3, OUTPOST.x - 12, OUTPOST.z + 24); }, say: [['Moss', 'I\'m staying, Nineteen. The odds are good down here.'], ['Moss', 'I bet against you twenty-three times and lost every one. That was the idea. Here\'s what I owe.']] },
+    { shot: () => ({ cam: [OUTPOST.x - 11, 1.4, OUTPOST.z + 11], look: [OUTPOST.x - 6, .6, OUTPOST.z + 6], fov: 44 }), stage: g => { who(g, 'Moss', 'mulcher', 2, OUTPOST.x - 6, OUTPOST.z + 11.5, OUTPOST.x - 11, OUTPOST.z + 11); }, sfx: 'bank', cap: 'The Grazers cough up three hundred and twelve ore at your feet, in chewed lumps.', say: [['Moss', 'Count it. I know it\'s damp.']] },
   ] },
   reserve: { id: 'reserve', title: 'Reserve price', sides: [0, 1], map: 0, dusk: .65, panels: [
     { shot: black, black: true, sfx: 'blip', cap: 'Forty minutes later, head office replies. The Deep Charge did not go off. Claim 4471-T is written off and put up for auction. Reserve price: one ore.' },

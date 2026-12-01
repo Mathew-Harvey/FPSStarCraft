@@ -234,6 +234,7 @@ function moveParts(g: Game, b: Building, dt: number) {
 // Every screen poses its bodies each frame (online too), so the kit ticks from there: the Rigger's pose (every Ironhold yard has
 // Riggers) and each new kind's. The look files load after the rules, so this waits until every file has run before wrapping.
 const SHOWN = new WeakMap<Game, number>();
+/** Forgets when the kit last ticked, for a game whose clock starts over (src/flyover.ts). */ export function resetShowClock(g: Game) { SHOWN.delete(g); }
 function frame(g: Game, dt: number) { if (SHOWN.get(g) === g.time) return; SHOWN.set(g, g.time); showTick(g, dt); }
 queueMicrotask(() => {
   wrapCasts();

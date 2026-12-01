@@ -1,8 +1,9 @@
 // The battlefields: the map tables, sizes and codes, setMap (which lays out the road, the rallies and the far base for a map code), the
 // painted roads, and where the ore fields go (layoutSites). Everything else reads these through src/data.ts, which re-exports them.
 import { LAYOUT, SIDE, fac, swapEnd } from './data';
-import { layoutTerrain, MADE, PK, madeHere } from './terrain';
+import { layoutTerrain, MADE, PK, madeHere, keepZones } from './terrain';
 import { startsOf, ringSites } from './teammaps';
+import { themeOf } from './theme';
 
 /** One battlefield. The Ironhold yard always sits at the origin; everything else hangs off these numbers. */
 export interface MapDef {
@@ -20,14 +21,34 @@ export interface MapDef {
   /** A map with more than two starts (see teammaps.ts): how many, the radius of the circle they stand on at Medium size, and the bearing from
    *  the yard to the middle. `starts` is filled in by setMap; `mains` lists the sites that are empty main bases (a game with more sides drops them). */
   ring?: number; ringR?: number; ringA?: number; starts?: [number, number][]; mains?: number[];
+  /** The look of the place (theme.ts): what is drawn and heard there, never what the rules read. A story map without one takes its `like` map's. */
+  theme?: string; /** Where the theme's landmark stands, worked out by setMap (the camera fly-over aims at it). */ mark?: [number, number] | null;
+  /** Ground nobody walks on, laid as lines in the frame of the two bases (terrain.ts barGround): each point is [along, across], along being the share of
+   *  the way from the middle to the far base (minus toward the yard) and across metres to one side at Medium size. Every piece gets its twin turned
+   *  round the middle, and a piece is left out (with its twin) where a road, the flank, an ore field or high ground needs the room. */
+  bars?: { kind: 'wood' | 'lava'; r: number; lines: number[][][] };
+  /** Room kept clear of the ground's pieces, as [along, across, reach] in the same frame (a landmark's footprint). */ keep?: number[][];
+  /** High ground laid by hand in the same frame, in place of the ledges beside the road: the line [a0, b0, a1, b1], its reach in metres, and its
+   *  ramps as [share of the way along, side it comes down on: 1 across to the left, -1 to the right]. */ shelves?: { at: number[]; r: number; ramps: number[][] }[];
+  /** How far from the middle anyone can walk at Medium size, if not the usual 200 m. */ world?: number;
+  /** Cover laid by hand (the first person cover kit, src/cover.ts, reads MAP.cover): pieces in the yard's half, mirrored to the far end by the
+   *  kit. Set by setMap at Medium size only, on the layout as drawn; every other size, a turned map and a made map keep the generated layout. */
+  cover?: CoverHint[];
 }
+/** One hand laid piece of cover, in the shape src/cover.ts takes (written here, as that file is not on this branch yet): its kind, where it
+ *  stands in world metres at Medium size, and its heading in degrees (0 runs its length along +x; positive turns from +x toward +z). */
+export type CoverHint = [kind: 'low' | 'tall' | 'perch' | 'screen', x: number, z: number, headingDeg?: number];
+/** A point in the frame of the two bases, worked out from where the far base stands: `a` is the share of the way from the middle toward it, `b`
+ *  metres across to its left. Used to lay out a map's flank and natural from the same frame its bars are laid in. */
+const lanePt = (out: [number, number], a: number, b: number): [number, number] => { const L = Math.hypot(out[0], out[1]), ux = out[0] / L, uz = out[1] / L; return [Math.round(out[0] / 2 + ux * a * L / 2 - uz * b), Math.round(out[1] / 2 + uz * a * L / 2 + ux * b)]; };
+const CAP_OUT: [number, number] = [96, 92], SLAG_OUT: [number, number] = [-116, -61];
 export const MAPS: MapDef[] = [
   { name: 'Needle\'s Eye', blurb: 'One road east, one ridge north', out: [124, 13], flank: [[118, -40], [62, -50], [20, -30]], road: 'east road', flankName: 'north ridge', exp: [61, -28], arch: 68, wreck: [46, 30],
-    rocks: 260, spireEvery: 8, buttes: 9, crystals: 22, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .3 },
+    rocks: 260, spireEvery: 8, buttes: 9, crystals: 22, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .3, theme: 'canyon' },
   { name: 'Switchback', blurb: 'Tight canyon, long way round', out: [92, -98], flank: [[118, -62], [112, 4], [44, 22]], road: 'canyon road', flankName: 'south bend', exp: [-52, -44], arch: 0, wreck: [64, -22],
-    rocks: 420, spireEvery: 4, buttes: 14, crystals: 14, ground: [1, .85, .72], mesa: [1, .79, .65], rock: [.91, .78, .7], dusk: .55 },
+    rocks: 420, spireEvery: 4, buttes: 14, crystals: 14, ground: [1, .85, .72], mesa: [1, .79, .65], rock: [.91, .78, .7], dusk: .55, theme: 'storm' },
   { name: 'Glass Flats', blurb: 'Wide open, nowhere to hide', out: [-136, 62], flank: [[-96, 104], [-30, 92], [4, 40]], road: 'west causeway', flankName: 'salt shelf', exp: [-58, -30], arch: 76, wreck: null,
-    rocks: 110, spireEvery: 14, buttes: 4, crystals: 60, ground: [.78, 1.2, 1.85], mesa: [.8, .92, 1.6], rock: [.8, 1, 1.5], dusk: .1 },
+    rocks: 110, spireEvery: 14, buttes: 4, crystals: 60, ground: [.78, 1.2, 1.85], mesa: [.8, .92, 1.6], rock: [.8, 1, 1.5], dusk: .1, theme: 'glass' },
   // Story maps. Each one keeps a base map's roads and spacing, so the bots and the balance still hold, and builds its own set on top.
   { name: 'The Crack', blurb: 'Switchback after the seal broke', out: [92, -98], flank: [[118, -62], [112, 4], [44, 22]], road: 'canyon road', flankName: 'south bend', exp: [-52, -44], arch: 0, wreck: [64, -22],
     rocks: 360, spireEvery: 5, buttes: 12, crystals: 30, ground: [.86, .9, .78], mesa: [.82, .74, .78], rock: [.8, .76, .8], dusk: .4, set: 'crack', like: 1 },
@@ -37,10 +58,32 @@ export const MAPS: MapDef[] = [
     rocks: 120, spireEvery: 12, buttes: 4, crystals: 40, ground: [.62, .82, 1.25], mesa: [.66, .72, 1.1], rock: [.7, .8, 1.1], dusk: .8, set: 'drill', like: 2 },
   // Team maps (see teammaps.ts). Their roads, flank, far base and natural are worked out from the circle of starts.
   { name: 'Crossing', blurb: 'Four starts round a crossroads', out: [0, 0], flank: [], road: 'cross road', flankName: 'side road', exp: [0, 0], arch: 0, wreck: null,
-    rocks: 300, spireEvery: 7, buttes: 10, crystals: 18, ground: [1, .93, .84], mesa: [1, .9, .8], rock: [.95, .88, .82], dusk: .35, ring: 4, ringR: 108, ringA: .3 },
+    rocks: 300, spireEvery: 7, buttes: 10, crystals: 18, ground: [1, .93, .84], mesa: [1, .9, .8], rock: [.95, .88, .82], dusk: .35, ring: 4, ringR: 108, ringA: .3, theme: 'crossing' },
   { name: 'Wheel', blurb: 'Eight starts round a hub', out: [0, 0], flank: [], road: 'spoke road', flankName: 'rim road', exp: [0, 0], arch: 0, wreck: null,
-    rocks: 520, spireEvery: 6, buttes: 16, crystals: 26, ground: [.9, 1.02, 1.12], mesa: [.88, .95, 1.1], rock: [.86, .92, 1.05], dusk: .2, ring: 8, ringR: 152, ringA: -.2 },
+    rocks: 520, spireEvery: 6, buttes: 16, crystals: 26, ground: [.9, 1.02, 1.12], mesa: [.88, .95, 1.1], rock: [.86, .92, 1.05], dusk: .2, ring: 8, ringR: 152, ringA: -.2, theme: 'wheel' },
+  // Two more skirmish maps, each with ground of its own that nobody walks on (bars, see terrain.ts). Capwood: three lanes between walls of giant
+  // mushroom trunks, the fallen cap over the middle of the road. The Slagworks: two lava channels across the map, crossed only at the bridges.
+  { name: 'Capwood', blurb: 'Three lanes under the giant caps', out: CAP_OUT, flank: [lanePt(CAP_OUT, .78, -44), lanePt(CAP_OUT, .1, -50), lanePt(CAP_OUT, -.6, -40)], road: 'middle lane', flankName: 'north lane', exp: lanePt(CAP_OUT, -.42, 42), arch: 66, wreck: null,
+    rocks: 230, spireEvery: 3, buttes: 12, crystals: 18, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .9, theme: 'capwood',
+    bars: { kind: 'wood', r: 3.6, lines: [[[-.66, -18], [-.3, -24], [0, -18], [.2, -23]], [[.36, -22], [.66, -17]], [[-.9, -74], [-.45, -82], [0, -78], [.45, -84], [.95, -72]]] },
+    shelves: [{ at: [0, -68, .22, -70], r: 6.5, ramps: [[.2, 1], [.85, 1]] }], world: 170 },
+  { name: 'The Slagworks', blurb: 'Lava channels, and a bridge to fight over', out: SLAG_OUT, flank: [lanePt(SLAG_OUT, .78, -46), lanePt(SLAG_OUT, .05, -54), lanePt(SLAG_OUT, -.62, -42)], road: 'furnace road', flankName: 'rail yard', exp: lanePt(SLAG_OUT, -.62, 48), arch: 0, wreck: null,
+    rocks: 200, spireEvery: 5, buttes: 10, crystals: 14, ground: [1, 1, 1], mesa: [1, 1, 1], rock: [1, 1, 1], dusk: .75, theme: 'slag',
+    bars: { kind: 'lava', r: 5.2, lines: [[[.35, -260], [.33, -60], [.28, 0], [.33, 60], [.35, 260]]] }, keep: [[0, 34, 14]],
+    shelves: [{ at: [-.2, 19, -.06, 21], r: 6.5, ramps: [[.5, -1]] }] },
 ];
+// Cover for the five skirmish maps at Medium size, as the kit's layout would lay it: a perch 10 m short of the middle and off to one flank, a
+// sight screen by the middle, low walls and tall blocks in a ring round the yard and in the pocket between the road and the flank. Each spot was
+// checked (for both ends) against the kit's own tests and the clearances a hint skips: 7 m from every lane, 6 m from every worker walk, 20 m from
+// a base, 14 m from a field, 3 m from rock walls and cliffs. Capwood's pieces sit in the gaps between its trunk walls; the Slagworks' keep off the lava.
+const COVER: Record<number, CoverHint[]> = {
+  0: [['perch', 31.3, 46, 186], ['screen', 54.2, -10.2, 142], ['low', 45.2, -12.5, 6], ['tall', 34.7, 24.5, 6], ['low', 38.9, -8.6, 62], ['low', 25.1, 25.8, 136], ['tall', 35.1, -28.5, -17], ['low', 45.1, -30.8, 0], ['tall', 28.6, 34.9, 6]],   // Needle's Eye,
+  1: [['perch', 79.5, -28.1, 156], ['screen', 58.1, -40, 133], ['low', 20.8, -39.4, -24], ['tall', 51.3, -11.5, -47], ['low', 6.9, -23.3, 9], ['tall', 41, -16, 49], ['low', 35.8, -3, 83], ['tall', 3, -47.6, -47], ['low', 9.4, -40, -7], ['tall', 49.2, -2.6, -47]],   // Switchback,
+  2: [['perch', -86.8, 1.9, 336], ['screen', -66.4, 11.9, 336], ['low', -43.7, 57.6, 156], ['tall', -48.9, 3.2, 156], ['low', -12.4, 36.2, 211], ['tall', -41.8, -3, 251], ['tall', -27.1, 45.2, 156], ['low', -28.8, 37.4, 173], ['tall', -47.9, -16.2, 156]],   // Glass Flats,
+  8: [['perch', 26.9, 69.3, 201], ['screen', 47.4, 28.7, 224], ['low', 63, 16.3, 44], ['tall', 15.5, 51, 44], ['low', 37.6, 4.6, 100], ['tall', 18.2, 41.7, 140], ['tall', 48.7, 5.3, 21], ['low', 37.5, 16.7, 61], ['tall', 6.5, 43.1, 44]],   // Capwood,
+  9: [['perch', -41.6, 9.5, -152], ['screen', -51.9, -10.3, -108], ['tall', -45.7, -1.6, -152], ['tall', -24.2, -35, -56], ['low', -17, -40, -22], ['tall', -15.5, -46.9, -152]],   // The Slagworks
+};
+for (const i in COVER) MAPS[+i].cover = COVER[i];
 export let MAP: MapDef = MAPS[0];
 /** Map sizes. A map number carries its size in the tens: 0 to 2 are Medium, 10 to 12 Small, 20 to 22 Large. */
 export const SIZES = [{ name: 'Medium', k: 1, sites: 4, blurb: 'Four ore fields to take' }, { name: 'Small', k: .75, sites: 3, blurb: 'Close quarters, three fields' }, { name: 'Large', k: 1.4, sites: 7, blurb: 'A long way out, seven fields' }, { name: 'Vast', k: 2, sites: 12, blurb: 'Twelve fields, and nobody tells you where they are' }];
@@ -91,7 +134,8 @@ export function setMap(code: number) {
   NORTH_PATH.length = 0; for (const p of MAP.flank) NORTH_PATH.push([p[0], p[1]]);
   const e = MAP.flank[MAP.flank.length - 1], el = Math.hypot(e[0], e[1]) || 1; RALLY_N.x = e[0] - e[0] / el * 7; RALLY_N.z = e[1] - e[1] / el * 7;
   const vr = roadPt(ROAD.len - 24, 3); VRALLY.x = vr[0]; VRALLY.z = vr[1]; const f0 = MAP.flank[0]; VRALLY_N.x = ox + (f0[0] - ox) * .5; VRALLY_N.z = oz + (f0[1] - oz) * .5; const vh = veylPt(8, 1); VHOME.x = vh[0]; VHOME.z = vh[1];
-  MAP.code = code; MAP.turn = turn; MAP.hid = turn > 0; MAP.mid = [ox / 2, oz / 2]; MAP.rad = 200 * k;
+  MAP.cover = size === 0 && !turn && !MP ? B0.cover : undefined;
+  MAP.code = code; MAP.turn = turn; MAP.hid = turn > 0; MAP.mid = [ox / 2, oz / 2]; MAP.rad = (B0.world || 200) * k;
   if (starts) { const n = starts.length; VHOME.x = starts[n / 2][0]; VHOME.z = starts[n / 2][1]; MAP.starts = starts; MAP.mid = [VHOME.x / 2, VHOME.z / 2]; MAP.rad = Math.hypot(VHOME.x, VHOME.z) / 2 + 80 * k; MAP.rocks = Math.round(B.rocks * k * k); }
   if (turn) {
     // The world is a disc with room behind both bases, and its middle sits off to one side, so neither the skyline nor the edge of the rock says which way to look.
@@ -103,6 +147,8 @@ export function setMap(code: number) {
       let qx = ox, qz = oz; for (const [fx, fz] of MAP.flank) { if (segD(x, z, qx, qz, fx, fz) < 28) far = false; qx = fx; qz = fz; } if (segD(x, z, qx, qz, 0, 0) < 28) far = false; if (far) { MAP.exp = [x, z]; break; } }
     MAP.road = compass(ox, oz) + ' road'; const fm = MAP.flank[Math.floor(MAP.flank.length / 2)], fn = compass(fm[0] - ox / 2, fm[1] - oz / 2); MAP.flankName = (fn + ' road' === MAP.road ? 'far' : fn) + ' ridge';
   }
+  // The look: the theme this map takes, and where its landmark stands. Nothing here moves anything the rules read.
+  const TH = themeOf(B0, MAPS); MAP.theme = TH.id; MAP.mark = TH.mark({ arch: MAP.arch, hid: MAP.hid, set: MAP.set, ring: MAP.ring, mid: MAP.mid, roadLen: ROAD.len, roadPt, keep: keepZones() });
   layoutSites();
 }
 /** The compass bearing of a point from the yard, as a word. East is +x and north is -z. */
@@ -146,7 +192,7 @@ export function layoutSites() {
         const [x, z] = ring.splice(best, 1)[0]; sites.push([x, z], [...swapEnd(x, z).map(Math.round), 1]); } }   // the twin's seams are the first one's turned round (see Game)
     MAP.sites = sites; SITES.set(key, sites); layoutRoads(); layoutTerrain(); return;
   }
-  const ok = (x: number, z: number) => { if (Math.hypot(x, z) < 52 * k || Math.hypot(x - ox, z - oz) < 58 * k || Math.hypot(x - cx, z - cz) > 168 * k) return false; if (segD(x, z, ROAD.x, ROAD.z, end[0], end[1]) < 20) return false;
+  const ok = (x: number, z: number) => { if (Math.hypot(x, z) < 52 * k || Math.hypot(x - ox, z - oz) < 58 * k || Math.hypot(x - cx, z - cz) > ((MAP.world || 200) - 32) * k) return false; if (segD(x, z, ROAD.x, ROAD.z, end[0], end[1]) < 20) return false;
     let qx = ox, qz = oz; for (const [fx, fz] of MAP.flank) { if (segD(x, z, qx, qz, fx, fz) < 16) return false; qx = fx; qz = fz; } return segD(x, z, qx, qz, 0, 0) >= 16; };
   const cand: number[][] = []; for (let a = 0; a < 32; a++) for (const f of [.5, .72, .95]) { const x = Math.round(cx + Math.cos(a / 32 * 6.2832) * f * 150 * k), z = Math.round(cz + Math.sin(a / 32 * 6.2832) * f * 120 * k); if (ok(x, z)) cand.push([x, z]); }
   if (fair) {

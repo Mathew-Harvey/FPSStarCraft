@@ -21,6 +21,9 @@ export interface Beacon { x: number; z: number; /** Which sides have a body besi
 export type Wall = [number, number, number, number];
 /** An ore field the engine adds on top of MAP.sites: [x, z, seams, amount each, richness]. */
 export type Field = { x: number; z: number; seams: number[][]; amount: number; rich: number; island: boolean };
+/** Ground nobody walks on: every point within `r` of the line a-b, at ground height. A wall of giant trunks, or a channel of lava. Only a map that
+ *  names bars (MapDef.bars) has any. `line` and `i` say which of the map's lines it was cut from and where along it, so the art can find the gaps. */
+export interface Bar { ax: number; az: number; bx: number; bz: number; r: number; kind: 'wood' | 'lava'; line: number; i: number; x0: number; x1: number; z0: number; z1: number }
 
 export const BEACON = { REACH: 4.5, SEE: 40 };
 /** The whole of this file's ground, on or off: off gives the flat maps every bot table before it was played on. */
@@ -32,9 +35,9 @@ const LEDGE_H = 3.6, RIDGE_H = 4.2, ISLAND_H = 5.2, /** Half the width of a natu
 
 /** A patch of painted ground: [x, z, reach, kind] (see PAINTS). Only a made map has any. */
 export type Paint = [number, number, number, number];
-export interface Terrain { ridges: Ridge[]; vents: [number, number][]; beacons: Beacon[]; walls: Wall[]; fields: Field[]; /** Indexes into MAP.sites of the bright fields. */ bright: number[]; paint: Paint[]; key: string }
-export const TER: Terrain = { ridges: [], vents: [], beacons: [], walls: [], fields: [], bright: [], paint: [], key: '' };
-const none = (): Terrain => ({ ridges: [], vents: [], beacons: [], walls: [], fields: [], bright: [], paint: [], key: '' });
+export interface Terrain { ridges: Ridge[]; bars: Bar[]; vents: [number, number][]; beacons: Beacon[]; walls: Wall[]; fields: Field[]; /** Indexes into MAP.sites of the bright fields. */ bright: number[]; paint: Paint[]; key: string }
+export const TER: Terrain = { ridges: [], bars: [], vents: [], beacons: [], walls: [], fields: [], bright: [], paint: [], key: '' };
+const none = (): Terrain => ({ ridges: [], bars: [], vents: [], beacons: [], walls: [], fields: [], bright: [], paint: [], key: '' });
 /** The kinds of ground a map maker can paint. */
 export const PAINTS = ['Sand', 'Scorch', 'Stone', 'Paving'];
 
@@ -72,7 +75,8 @@ export function zone(x: number, z: number) {
 }
 /** True when a building's footprint sits on one level, off every ramp and clear of every vent. `vent` lets a building that must stand on a vent through. */
 export function flat(x: number, z: number, hx: number, hz: number, vent = false) {
-  if (!TER.ridges.length && !TER.vents.length) return true;
+  if (!TER.ridges.length && !TER.vents.length && !TER.bars.length) return true;
+  for (const B of TER.bars) if (segD(x, z, B.ax, B.az, B.bx, B.bz) < B.r + Math.max(hx, hz) + .5) return false;
   const y = h(x, z); for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (Math.abs(h(x + px * hx, z + pz * hz) - y) > .05) return false;
   for (const R of TER.ridges) for (const m of R.ramps) if (segD(x, z, m.tx, m.tz, m.fx, m.fz) < m.w / 2 + Math.max(hx, hz) + 1) return false;
   if (!vent) for (const [vx, vz] of TER.vents) if (Math.abs(vx - x) < hx + 2.2 && Math.abs(vz - z) < hz + 2.2) return false;
@@ -85,6 +89,7 @@ export function near(x: number, z: number, pad: number) {
   for (const [vx, vz] of TER.vents) if (Math.abs(vx - x) < 2.5 + pad && Math.abs(vz - z) < 2.5 + pad) return true;
   for (const b of TER.beacons) if (Math.hypot(b.x - x, b.z - z) < BEACON.REACH + 1 + pad) return true;
   for (const [wx, wz, , len] of TER.walls) if (Math.hypot(wx - x, wz - z) < len / 2 + 2 + pad) return true;
+  for (const B of TER.bars) if (x > B.x0 - pad && x < B.x1 + pad && z > B.z0 - pad && z < B.z1 + pad && segD(x, z, B.ax, B.az, B.bx, B.bz) < B.r + pad + 1) return true;
   return false;
 }
 
@@ -95,7 +100,7 @@ const ok = (x: number, z: number, y: number) => Math.abs(h(x, z) - y) <= STEP;
  *  level, so it slides along the cliff; a body the computer walks is also nudged along the cliff toward where it is going (gx, gz), the way it
  *  walks round a rock spire. Leaves p.y at the ground's height. */
 export function block(p: P, gx: number, gz: number, ai: boolean) {
-  const rs = TER.ridges; if (!rs.length) { p.y = 0; return; }
+  const rs = TER.ridges; if (TER.bars.length) unbar(p, gx, gz, ai); if (!rs.length) { p.y = 0; return; }
   const was = p.y, now = h(p.x, p.z); if (Math.abs(now - was) <= STEP) { p.y = now; return; }
   // Every way back onto this level that one cliff or ramp edge offers; the nearest that really is on this level wins.
   let bx = 0, bz = 0, bd = 1e9; const tryAt = (x: number, z: number) => { const d = (x - p.x) ** 2 + (z - p.z) ** 2; if (d < bd && ok(x, z, was)) { bd = d; bx = x; bz = z; } };
@@ -109,6 +114,13 @@ export function block(p: P, gx: number, gz: number, ai: boolean) {
   if (bd > 9) { p.y = now; return; }
   if (ai) { const nx = bx - p.x, nz = bz - p.z, l = Math.hypot(nx, nz); if (l > 1e-4) { const tx = -nz / l, tz = nx / l, sg = Math.sign(tx * (gx - bx) + tz * (gz - bz)) || 1, cx = bx + tx * sg * .08, cz = bz + tz * sg * .08; if (ok(cx, cz, was)) { bx = cx; bz = cz; } } }
   p.x = bx; p.z = bz; p.y = h(bx, bz);
+}
+/** A body that has stepped onto ground nobody walks on goes back to its edge; one the computer walks slides along the edge toward its goal. */
+function unbar(p: P, gx: number, gz: number, ai: boolean) {
+  for (const B of TER.bars) { if (p.x < B.x0 || p.x > B.x1 || p.z < B.z0 || p.z > B.z1) continue;
+    const t = segT(p.x, p.z, B.ax, B.az, B.bx, B.bz), qx = B.ax + (B.bx - B.ax) * t, qz = B.az + (B.bz - B.az) * t, dx = p.x - qx, dz = p.z - qz, d = Math.hypot(dx, dz); if (d >= B.r) continue;
+    const nx = d > 1e-4 ? dx / d : -(B.bz - B.az), nz = d > 1e-4 ? dz / d : B.bx - B.ax, l = Math.hypot(nx, nz) || 1; p.x = qx + nx / l * (B.r + .02); p.z = qz + nz / l * (B.r + .02);
+    if (ai) { const tx = -nz / l, tz = nx / l, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } }
 }
 /** Shortest distance between two segments. */
 function segSeg(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number) {
@@ -129,6 +141,7 @@ export function clear(ax: number, az: number, bx: number, bz: number, walls = tr
     // The upper part of a ramp is a wall to anyone walking past its side.
     for (const m of R.ramps) { const t = m.len * (1 - STEP / R.h); if (segSeg(ax, az, bx, bz, m.tx, m.tz, m.tx + m.ux * t, m.tz + m.uz * t) < m.w / 2 + BODY) return false; } }
   if (walls) for (let i = 0; i < TER.walls.length; i++) if (WALL_UP[i] && wallHit(i, ax, az, bx, bz)) return false;
+  for (const B of TER.bars) { if (Math.max(ax, bx) < B.x0 || Math.min(ax, bx) > B.x1 || Math.max(az, bz) < B.z0 || Math.min(az, bz) > B.z1) continue; if (segSeg(ax, az, bx, bz, B.ax, B.az, B.bx, B.bz) < B.r - .05) return false; }
   return true;
 }
 /** Which rock walls still stand (a broken wall opens its gap). Kept by the world builder. */
@@ -136,7 +149,11 @@ export const WALL_UP: boolean[] = [];
 function wallHit(i: number, ax: number, az: number, bx: number, bz: number) { const [x, z, a, len] = TER.walls[i], tx = -Math.sin(a), tz = Math.cos(a); return segSeg(ax, az, bx, bz, x - tx * len / 2, z - tz * len / 2, x + tx * len / 2, z + tz * len / 2) < 1.6 + BODY; }
 function graph(): Graph {
   if (GRAPH) return GRAPH; const xs: number[] = [], zs: number[] = [], [mx, mz] = MAP.mid || [0, 0], rad = (MAP.rad || 200) - 2;
-  const put = (x: number, z: number) => { if (h(x, z) > 0 || Math.hypot(x - mx, z - mz) > rad) return; for (const R of TER.ridges) { if (segD(x, z, R.ax, R.az, R.bx, R.bz) < R.r + BODY + .3) return; for (const m of R.ramps) if (segD(x, z, m.tx, m.tz, m.fx, m.fz) < m.w / 2 + BODY) return; } xs.push(x); zs.push(z); };
+  const put = (x: number, z: number) => { if (h(x, z) > 0 || Math.hypot(x - mx, z - mz) > rad) return; for (const R of TER.ridges) { if (segD(x, z, R.ax, R.az, R.bx, R.bz) < R.r + BODY + .3) return; for (const m of R.ramps) if (segD(x, z, m.tx, m.tz, m.fx, m.fz) < m.w / 2 + BODY) return; }
+    for (const B of TER.bars) if (segD(x, z, B.ax, B.az, B.bx, B.bz) < B.r + .3) return; xs.push(x); zs.push(z); };
+  // round the ends of every bar, and along its sides at each end
+  for (const B of TER.bars) { const dx = B.bx - B.ax, dz = B.bz - B.az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, nx = -uz, nz = ux, o = B.r + 1.4;
+    for (const [px, pz] of [[B.ax - ux * o, B.az - uz * o], [B.bx + ux * o, B.bz + uz * o], [B.ax + nx * o, B.az + nz * o], [B.ax - nx * o, B.az - nz * o], [B.bx + nx * o, B.bz + nz * o], [B.bx - nx * o, B.bz - nz * o], [B.ax + (nx - ux) * o * .72, B.az + (nz - uz) * o * .72], [B.ax - (nx + ux) * o * .72, B.az - (nz + uz) * o * .72], [B.bx + (nx + ux) * o * .72, B.bz + (nz + uz) * o * .72], [B.bx + (ux - nx) * o * .72, B.bz + (uz - nz) * o * .72]]) put(px, pz); }
   for (const R of TER.ridges) { const dx = R.bx - R.ax, dz = R.bz - R.az, L = Math.hypot(dx, dz), ux = L > .01 ? dx / L : 1, uz = L > .01 ? dz / L : 0, nx = -uz, nz = ux, o = R.r + BODY + 1.4;
     if (L < .01) { for (let k = 0; k < 8; k++) put(R.ax + Math.cos(k * .785) * o, R.az + Math.sin(k * .785) * o); }
     else for (const [px, pz] of [[R.ax - ux * o, R.az - uz * o], [R.bx + ux * o, R.bz + uz * o], [R.ax + nx * o, R.az + nz * o], [R.ax - nx * o, R.az - nz * o], [R.bx + nx * o, R.bz + nz * o], [R.bx - nx * o, R.bz - nz * o], [R.ax + (nx - ux) * o * .72, R.az + (nz - uz) * o * .72], [R.ax - (nx + ux) * o * .72, R.az - (nz + uz) * o * .72], [R.bx + (nx + ux) * o * .72, R.bz + (nz + uz) * o * .72], [R.bx + (ux - nx) * o * .72, R.bz + (uz - nz) * o * .72]]) put(px, pz);
@@ -160,7 +177,7 @@ function route(ax: number, az: number, bx: number, bz: number): [number, number]
 /** Where a body should walk next to reach (x, z): by way of a ramp when the two are on different levels, and round the cliffs on the ground
  *  below. Null when it can walk straight there. A body remembers its last answer for a moment, so a squad does not work its route out each step. */
 export function via(u: { pos: P; tp?: number[] }, x: number, z: number): [number, number] | null {
-  const rs = TER.ridges; if (!rs.length) return null; const p = u.pos;
+  const rs = TER.ridges; if (!rs.length && !TER.bars.length) return null; const p = u.pos;
   const zf = Math.abs(h(p.x, p.z) - p.y) <= STEP ? zone(p.x, p.z) : -1, zt = zone(x, z);
   const inRect = (m: Ramp) => { const ax = p.x - m.tx, az = p.z - m.tz, t = ax * m.ux + az * m.uz, s = -ax * m.uz + az * m.ux; return t > -3 && t < m.len + 3 && Math.abs(s) < m.w / 2 + .2; };
   let gx = x, gz = z;
@@ -238,7 +255,7 @@ export function layoutTerrain() {
   const had = CACHE.get(key); if (had) { Object.assign(TER, had, { beacons: had.beacons.map(b => ({ ...b, held: 0, alive: true })) }); MAP.vents = TER.vents; settle(); return; }
   const T = none(); T.key = key; const k = MAP.k || 1, D = dice(MAP.code * 131 + 17), sites = MAP.sites || [], hx = VHOME.x, hz = VHOME.z;
   const [mx, mz] = MAP.mid || [OUTPOST.x / 2, OUTPOST.z / 2], rad = MAP.rad || 200 * k, segs = paths(), cx = hx / 2, cz = hz / 2;
-  const homeD = (x: number, z: number) => Math.min(Math.hypot(x, z), Math.hypot(x - hx, z - hz));
+  const homeD = (x: number, z: number) => Math.min(Math.hypot(x, z), Math.hypot(x - hx, z - hz)), keeps = keepZones();
   /** Room for a raised piece of ground of reach r round (x, z): off every path, away from both bases and every field, inside the world, apart from the rest. */
   const room = (x: number, z: number, r: number, pathGap = 9, siteGap = 18) => {
     if (homeD(x, z) < 50 + r || Math.hypot(x - mx, z - mz) > rad - r - 14) return false;
@@ -246,14 +263,18 @@ export function layoutTerrain() {
     for (const s of segs) if (segD(x, z, s[0], s[1], s[2], s[3]) < r + pathGap) return false;
     for (const s of sites) if (Math.hypot(x - s[0], z - s[1]) < r + siteGap) return false;
     for (const R of T.ridges) if (segD(x, z, R.ax, R.az, R.bx, R.bz) < r + R.r + 12) return false;
+    for (const B of T.bars) if (segD(x, z, B.ax, B.az, B.bx, B.bz) < r + B.r + 6) return false;
+    for (const [qx, qz, q] of keeps) if (Math.hypot(x - qx, z - qz) < r + q + 4) return false;
     return true;
   };
   const both = (R: Ridge) => { T.ridges.push(R, twin(R)); };
   if (madeHere()) { planGround(T, MADE.plan!); for (const R of T.ridges) box(R); T.ridges.forEach((R, i) => R.id = i); CACHE.set(key, T); Object.assign(TER, T); MAP.vents = T.vents; settle(); return; }
   if (MAP.starts) { ringGround(T, D, room); for (const R of T.ridges) box(R); T.ridges.forEach((R, i) => R.id = i); CACHE.set(key, T); Object.assign(TER, T); MAP.vents = T.vents; settle(); return; }
 
+  // 0. A map with ground of its own (MapDef.bars and shelves) lays it first, and takes no ledges beside the road: its shelves are its high ground.
+  if (MAP.bars) laneGround(T, segs, keeps);
   // 1. Ledges beside the road: high ground with one ramp down to the road, so whoever holds it shoots down on anyone passing.
-  let ledges = 0;
+  let ledges = MAP.bars ? 2 : 0;
   for (const f of [.3, .42, .22, .36, .48]) { if (ledges >= 2) break;
     const r = Math.round((8 + D(0, 3)) * Math.min(1.2, k)), side0 = D() < .5 ? -1 : 1; let placed = false;
     for (const off of [r + 14, r + 18, r + 23, r + 29]) for (const side of [side0, -side0]) { if (placed) break; const s = f * ROAD.len, [x, z] = roadPt(s, side * off), [x2, z2] = swapEnd(x, z); if (!room(x, z, r, 0, 14) || !room(x2, z2, r, 0, 14)) continue;
@@ -267,7 +288,7 @@ export function layoutTerrain() {
   for (const [nx0, nz0] of nat) {
     const R0 = 27 * Math.min(1.15, Math.max(.85, k)), N = 24, homeA = Math.atan2(-nz0, -nx0), chokeA = Math.atan2(hz - nz0, hx - nx0), gapA = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
     const keep: boolean[] = []; for (let i = 0; i < N; i++) { const a = (i + .5) / N * 6.2832, x = nx0 + Math.cos(a) * R0, z = nz0 + Math.sin(a) * R0;
-      keep.push(gapA(a, homeA) > .95 && gapA(a, chokeA) > .42 && homeD(x, z) > 46 && Math.hypot(x - mx, z - mz) < rad - 16 && !segs.some((s, j) => segD(x, z, s[0], s[1], s[2], s[3]) < (j ? 5.5 : 9)) && !sites.slice(1).some(s => Math.hypot(x - s[0], z - s[1]) < 22)); }
+      keep.push(gapA(a, homeA) > .95 && gapA(a, chokeA) > .42 && homeD(x, z) > 46 && Math.hypot(x - mx, z - mz) < rad - 16 && !segs.some((s, j) => segD(x, z, s[0], s[1], s[2], s[3]) < (j ? 5.5 : 9)) && !sites.slice(1).some(s => Math.hypot(x - s[0], z - s[1]) < 22) && !T.bars.some(B => segD(x, z, B.ax, B.az, B.bx, B.bz) < B.r + RIDGE_R + 3)); }
     // A gap where a path had to cross gets its neighbours dropped too, so it is as wide as the choke.
     const cut = keep.map((v, i) => v && keep[(i + 1) % N] && keep[(i + N - 1) % N]);
     // The back door: the kept stretch furthest round from the choke, two pieces wide, sealed with rocks.
@@ -330,6 +351,7 @@ export const BRIGHT = 1.4;
 export function drawMap(c: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number, k: number, team: number, seen: (x: number, z: number) => boolean) {
   if (!TER.ridges.length && !TER.vents.length && !TER.beacons.length) return;
   c.save(); c.lineCap = 'round';
+  for (const pass of [0, 1]) for (const B of TER.bars) { c.strokeStyle = pass ? (B.kind === 'lava' ? '#ff7a26' : '#3a2c48') : '#120c10'; c.lineWidth = Math.max(2, (2 * B.r - (B.kind === 'lava' ? 1.6 : .6) + (pass ? 0 : 2.4)) * k); c.beginPath(); c.moveTo(X(B.ax), Z(B.az)); c.lineTo(X(B.bx) + .01, Z(B.bz)); c.stroke(); }
   for (const pass of [0, 1]) for (const R of TER.ridges) { c.strokeStyle = pass ? (R.island ? '#a58f86' : '#8a6a58') : '#22140f'; c.lineWidth = Math.max(2, (2 * R.r + (pass ? 0 : 2.4)) * k); c.beginPath(); c.moveTo(X(R.ax), Z(R.az)); c.lineTo(X(R.bx) + .01, Z(R.bz)); c.stroke(); }
   c.lineCap = 'butt';
   for (const R of TER.ridges) for (const m of R.ramps) { c.strokeStyle = '#b48d6c'; c.lineWidth = Math.max(1.5, m.w * k); c.beginPath(); c.moveTo(X(m.tx - m.ux), Z(m.tz - m.uz)); c.lineTo(X(m.fx), Z(m.fz)); c.stroke(); }
@@ -339,6 +361,43 @@ export function drawMap(c: CanvasRenderingContext2D, X: (x: number) => number, Z
   for (const B of TER.beacons) { if (!seen(B.x, B.z)) continue; const mine = B.alive && B.held & (1 << team); c.strokeStyle = !B.alive ? '#5a463e' : mine ? '#ffe36a' : B.held ? '#ff6a4a' : '#d8c7b0'; c.lineWidth = 1.6; c.beginPath(); c.arc(X(B.x), Z(B.z), Math.max(3, BEACON.REACH * k), 0, 7); c.stroke();
     if (mine) { c.strokeStyle = 'rgba(255,227,106,.35)'; c.beginPath(); c.arc(X(B.x), Z(B.z), BEACON.SEE * k, 0, 7); c.stroke(); } }
   c.restore();
+}
+
+/** The ground nobody walks on (MapDef.bars): each line cut into pieces about four metres long, a piece kept only where it and its twin turned round
+ *  the middle both stand clear of every path, ore field, base, rock wall, kept spot and piece of high ground, and the kept pieces of each straight
+ *  run joined back into one bar. So the gaps come in twins too, and every road and the flank cross where they need to. */
+/** A point in the frame of the two bases: `a` the share of the way from the middle toward the far base, `b` metres across (at Medium size) to the left. */
+export function framePt(a: number, b: number): [number, number] { const k = MAP.k || 1, hx = VHOME.x, hz = VHOME.z, L = Math.hypot(hx, hz) || 1, ux = hx / L, uz = hz / L; return [hx / 2 + ux * a * L / 2 - uz * b * k, hz / 2 + uz * a * L / 2 + ux * b * k]; }
+/** The spots a map keeps clear for its landmark (MapDef.keep), and their twins: [x, z, reach]. A hidden map keeps none: a landmark halfway between the bases would say where the far one is. */
+export const keepZones = () => (MAP.hid ? [] : MAP.keep || []).flatMap(([a, b, q]) => [[...framePt(a, b), q * Math.min(1.3, MAP.k || 1)], [...framePt(-a, -b), q * Math.min(1.3, MAP.k || 1)]]);
+function laneGround(T: Terrain, segs: number[][], keep: number[][]) {
+  const S = MAP.bars!, k = MAP.k || 1, hx = VHOME.x, hz = VHOME.z, L = Math.hypot(hx, hz) || 1, ux = hx / L, uz = hz / L, cx = hx / 2, cz = hz / 2, r = S.r, sites = MAP.sites || [];
+  const P = framePt;
+  // The shelves: high ground laid where the map says, each with its ramps (a share of the way along it, and the side it comes down on), and its twin.
+  // The across-the-map direction is (-uz, ux); a ramp comes down that way (side 1) or the other (side -1).
+  // A shelf that would stand on a path or an ore field slides along its line a little way at a time until it is clear, and is left out if it never is.
+  const shelfOK = (R: Ridge) => [R, twin(R)].every(Q => segs.every(q => segSeg(Q.ax, Q.az, Q.bx, Q.bz, q[0], q[1], q[2], q[3]) > Q.r + 6) && sites.every(q => segD(q[0], q[1], Q.ax, Q.az, Q.bx, Q.bz) > Q.r + 28) && Q.ramps.every(m => sites.every(q => Math.hypot(q[0] - m.fx, q[1] - m.fz) > 14)) && [[0, 0], [hx, hz]].every(([x, z]) => segD(x, z, Q.ax, Q.az, Q.bx, Q.bz) > Q.r + 40));
+  for (const sh of MAP.shelves || []) for (const da of [0, .06, -.06, .12, -.12, .18, -.18, .24, -.24]) { const [a0, b0, a1, b1] = sh.at, [ax, az] = P(a0 + da, b0), [bx, bz] = P(a1 + da, b1), R = ridge(ax, az, bx, bz, sh.r * Math.min(1.2, k), LEDGE_H, 'ledge');
+    for (const [t, side] of sh.ramps) { const nx = -uz * side, nz = ux * side; ramp(R, ax + (bx - ax) * t + nx * R.r, az + (bz - az) * t + nz * R.r, nx, nz, 10, 5.2); }
+    if (shelfOK(R)) { T.ridges.push(R, twin(R)); break; } }
+  const free = (ax: number, az: number, bx: number, bz: number) => {
+    for (const s of segs) if (segSeg(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < r + (S.kind === 'lava' ? 4 : 5)) return false;
+    for (const s of sites) if (segD(s[0], s[1], ax, az, bx, bz) < r + (S.kind === 'lava' ? 12 : 20)) return false;
+    for (const [x, z] of [[0, 0], [hx, hz]]) if (segD(x, z, ax, az, bx, bz) < r + 44) return false;
+    for (const R of T.ridges) { if (segSeg(ax, az, bx, bz, R.ax, R.az, R.bx, R.bz) < R.r + r + 2.5) return false; for (const m of R.ramps) if (segSeg(ax, az, bx, bz, m.tx, m.tz, m.fx + m.ux * 4, m.fz + m.uz * 4) < m.w / 2 + r + 3) return false; }
+    for (const [x, z, , len] of T.walls) if (segD(x, z, ax, az, bx, bz) < len / 2 + r + 3) return false;
+    for (const [x, z, q] of keep) if (segD(x, z, ax, az, bx, bz) < q + r) return false;
+    return true;
+  };
+  S.lines.forEach((line, li) => { let n = 0;
+    for (let j = 0; j + 1 < line.length; j++) { const [a0, b0] = P(line[j][0], line[j][1]), [a1, b1] = P(line[j + 1][0], line[j + 1][1]), len = Math.hypot(a1 - a0, b1 - b0), cut = Math.max(1, Math.ceil(len / 4));
+      let run = -1; const flush = (e: number) => { if (run < 0) return; const t0 = run / cut, t1 = e / cut, ax = a0 + (a1 - a0) * t0, az = b0 + (b1 - b0) * t0, bx = a0 + (a1 - a0) * t1, bz = b0 + (b1 - b0) * t1, [sx, sz] = swapEnd(ax, az), [tx, tz] = swapEnd(bx, bz);
+        T.bars.push({ ax, az, bx, bz, r, kind: S.kind, line: li * 2, i: n, x0: 0, x1: 0, z0: 0, z1: 0 }, { ax: sx, az: sz, bx: tx, bz: tz, r, kind: S.kind, line: li * 2 + 1, i: n, x0: 0, x1: 0, z0: 0, z1: 0 }); n++; run = -1; };
+      for (let i = 0; i < cut; i++) { const ax = a0 + (a1 - a0) * i / cut, az = b0 + (b1 - b0) * i / cut, bx = a0 + (a1 - a0) * (i + 1) / cut, bz = b0 + (b1 - b0) * (i + 1) / cut, [sx, sz] = swapEnd(ax, az), [tx, tz] = swapEnd(bx, bz);
+        if (free(ax, az, bx, bz) && free(sx, sz, tx, tz)) { if (run < 0) run = i; } else { flush(i); n++; } }
+      flush(cut); }
+  });
+  for (const B of T.bars) { B.x0 = Math.min(B.ax, B.bx) - B.r - 1; B.x1 = Math.max(B.ax, B.bx) + B.r + 1; B.z0 = Math.min(B.az, B.bz) - B.r - 1; B.z1 = Math.max(B.az, B.bz) + B.r + 1; }
 }
 
 /** The ground of a team map: everything for start 0's share of the map, then the same turned round to every other start. */

@@ -10,9 +10,12 @@
 // Each recipe takes `v`, the 0..1 level for how far off it is, and plays placed left or right of the listener.
 import type { Game } from './game';
 import type { Unit, Building } from './data';
-import { UNIT, fac } from './data';
+import { UNIT, fac, MAP } from './data';
 import type { AbilityDef, Target } from './core/ability';
-import { kit, panOf, loop, setEar, setWind, type Loop } from './audio';
+import { kit, panOf, loop, setEar, setWind, placeTick, type Loop } from './audio';
+import { THEMES } from './theme';
+import { SKYX } from './light';
+import { LOOK } from './gfx';
 import { ENV } from './light';
 
 const { S, sub, pure, swell, bell, chime, far } = kit;
@@ -176,6 +179,8 @@ export function tickSound(g: Game, playing: boolean) {
   // beds: wind with the weather, crickets after dark, the Bloom's bubbling near Gloam buildings
   if (!beds) { beds = true; night = loop('crickets', 7000); bloom = loop('swamp', 4000); }
   setWind(ENV.wind);
+  // the place's own bed (theme.ts): rain, running water and thunder in a storm, loose tin and a far pump in mining country, the glass tone on the salt
+  placeTick(THEMES[MAP.theme || '']?.bed || '', { wind: ENV.wind, rain: SKYX.rain + LOOK.rain, dark: Math.min(1, ENV.stars), flash: SKYX.flashN });
   night?.set(.06 * Math.max(0, Math.min(1, ENV.stars * 1.2)));
   let nb = 1e9; for (const b of g.buildings) if (b.alive && fac(b.team) === 2) nb = Math.min(nb, Math.hypot(b.pos.x - ex, b.pos.z - ez));
   bloom?.set(.12 * Math.max(0, 1 - nb / 30) ** 1.5);

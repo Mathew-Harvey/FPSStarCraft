@@ -93,6 +93,7 @@ export function setAutocast(g: Game, u: Unit, key: string, on: boolean) {
 }
 /** Each game's own think timer: a server runs many matches, and a replay must start the clock where the match did (K). */
 const AIT = new WeakMap<Game, number>();
+/** Starts a game's think timer over, so a replayed film thinks on the same beats each time (src/flyover.ts). */ export function resetAbilityClock(g: Game) { AIT.delete(g); }
 export function tickAbilities(g: Game, dt: number) {
   let aiT = (AIT.get(g) ?? 0) - dt; const think = aiT <= 0; if (think) aiT = .5; AIT.set(g, aiT);
   for (const u of g.units) {

@@ -15,7 +15,8 @@ export const gloamB = (k: string, anim: ((t: number) => void)[]) => bake(GLOAM_B
 import { lathe, hard, spl, capsule, rbox, blob, nub, rod, blade, tube, plate, rrect, ring, shard, slab, warp, crag, boulder } from './sculpt';
 import { figure } from './meshes';
 import { buildTerrain } from './terrain-art';
-import { near as nearGround, h as groundH } from './terrain';
+import { near as nearGround, h as groundH, keepZones, TER } from './terrain';
+import { themeWorld, type Pending } from './theme-art';
 export { brighten } from './terrain-art';
 
 export interface Rig { body: THREE.Object3D; head?: THREE.Object3D; arms?: THREE.Object3D; armL?: THREE.Object3D; armR?: THREE.Object3D; legL?: THREE.Object3D; legR?: THREE.Object3D; flash?: THREE.Object3D; halo?: THREE.Object3D; pack?: THREE.Object3D; height: number }
@@ -576,8 +577,11 @@ function tufts() {
     for (let k = 0; k < m; k++) { const a = k / m * 6.28 + D(-.5, .5), l = D(.2, .5), o = D(.5, 1.2), d = D(.08, .26), ca = Math.cos(a), sa = Math.sin(a); out.push(blade([ca * d, 0, sa * d], [ca * (d + l * o * .5), l * .6, sa * (d + l * o * .5)], [ca * (d + l * o), l * .85, sa * (d + l * o)], D(.022, .032))); }
     return [mergeGeometries(out)]; });
 }
-export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number) => void)[]) {
+export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number) => void)[], extra?: 'rigs') {
   const w = new THREE.Group(); scene.add(w); reseed(7919 + Math.round(MAP.out[0] * 31 + MAP.out[1] * 17));
+  // The theme's own shapes for rock (theme-art.ts): each piece is noted here with the numbers it was laid out with, and built over the plain one at
+  // the end on dice of its own. Nothing about the pieces themselves changes: where they stand, how big, how tough, and the dice that laid them out.
+  const pend: Pending[] = [], note = (kind: Pending['kind'], a: Record<string, number>) => { pend.push({ id: props.length - 1, kind, a }); };
   // Scenery is drawn as a few big merged meshes. Each prop remembers which vertices are its own, so it can crumble or vanish without costing a draw call.
   const batches = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; recs: { p: Prop; start: number; count: number }[]; n: number }>();
   type Opt = { solid?: boolean; stages?: number; y0?: number; at?: [number, number, number] };
@@ -600,39 +604,46 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
   // far mesas: the skyline. A long walk away, but they are real: they block you, take damage and come down like everything else.
   for (let i = 0; i < 36; i++) {
     const a = i / 36 * 6.283 + R(-.06, .06), d0 = R(250, 430), d = HID ? RAD + 70 + (d0 - 250) : d0 * Math.max(1, (MAP.k || 1) * .95), r = R(34, 80), h = R(24, 90), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, top = r * R(.55, .8), sides = 7 + (i % 3), ry = R(0, 3), cap = i % 3 === 0, kx = x + R(-10, 10), kz = z + R(-10, 10), cry = R(0, 3);
-    prop('mesa', 'Mesa', x, z, r * .9, cap ? h * 1.45 : h, 9000 + r * h * 3, { solid: true, stages: 3 }, g => { mk(crag(top, r, h, sides + 4, rnd), M.mesa, [x, h / 2 - 1, z], 0, [0, ry, 0], g); if (cap) mk(crag(r * .3, r * .42, h * .5, 9, rnd, 3), M.mesa, [kx, h + h * .22, kz], 0, [0, cry, 0], g); });
+    prop('mesa', 'Mesa', x, z, r * .9, cap ? h * 1.45 : h, 9000 + r * h * 3, { solid: true, stages: 3 }, g => { mk(crag(top, r, h, sides + 4, rnd), M.mesa, [x, h / 2 - 1, z], 0, [0, ry, 0], g); if (cap) mk(crag(r * .3, r * .42, h * .5, 9, rnd, 3), M.mesa, [kx, h + h * .22, kz], 0, [0, cry, 0], g); note('mesa', { x, z, r, h, top, sides, ry, cap: cap ? 1 : 0, kx, kz, cry }); });
   }
   // nearer buttes inside the map: big, slow to bring down, but they do come down
   for (let i = 0; i < MAP.buttes; i++) { const a = i / MAP.buttes * 6.283 + .4, d0 = R(150, 185), d = (HID ? d0 / 190 * RAD : d0 * (MAP.k || 1)) * (i % 2 && MAP.buttes > 10 ? .62 : 1), r = R(10, 20), h = R(14, 34), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * (HID ? 1 : .8); if (isClear(x, z, r + 6)) continue;
-    prop('mesa', 'Butte', x, z, r * .95, h * 1.3, 2600 + r * h * 6, { solid: true, stages: 3 }, g => { mk(crag(r * .7, r, h, 11, rnd), M.mesa, [x, h / 2 - .5, z], 0, [0, R(0, 3), 0], g); mk(crag(r * .4, r * .55, h * .4, 9, rnd, 3), M.mesa, [x + R(-3, 3), h * 1.18, z + R(-3, 3)], 0, [0, R(0, 3), 0], g); }); }
+    prop('mesa', 'Butte', x, z, r * .95, h * 1.3, 2600 + r * h * 6, { solid: true, stages: 3 }, g => { mk(crag(r * .7, r, h, 11, rnd), M.mesa, [x, h / 2 - .5, z], 0, [0, R(0, 3), 0], g); mk(crag(r * .4, r * .55, h * .4, 9, rnd, 3), M.mesa, [x + R(-3, 3), h * 1.18, z + R(-3, 3)], 0, [0, R(0, 3), 0], g); note('butte', { x, z, r, h }); }); }
   // A vast map is broken up by buttes standing out in the open, so you cannot see from one end to the other. Each stands alone with room to walk round it: nothing here finds a path, so a wall of rock would trap a squad.
   if ((MAP.k || 1) >= 1.9) { const put: number[][] = [], K = MAP.k || 1;
     for (let i = 0; i < (HID ? 120 : 64); i++) { const [x, z] = HID ? disc(.93) : [cx + R(-158, 158) * K, cz + R(-128, 128) * K], r = R(8, 17), h = R(12, 32), ry = R(0, 3), ry2 = R(0, 3), ox = R(-3, 3), oz = R(-3, 3); if (isClear(x, z, r + 7) || put.some(q => Math.hypot(x - q[0], z - q[1]) < r + q[2] + 16)) continue; put.push([x, z, r]);
-      prop('mesa', 'Butte', x, z, r * .95, h * 1.3, 2600 + r * h * 6, { solid: true, stages: 3 }, g => { mk(crag(r * .7, r, h, 11, rnd), M.mesa, [x, h / 2 - .5, z], 0, [0, ry, 0], g); mk(crag(r * .4, r * .55, h * .4, 9, rnd, 3), M.mesa, [x + ox, h * 1.18, z + oz], 0, [0, ry2, 0], g); }); } }
+      prop('mesa', 'Butte', x, z, r * .95, h * 1.3, 2600 + r * h * 6, { solid: true, stages: 3 }, g => { mk(crag(r * .7, r, h, 11, rnd), M.mesa, [x, h / 2 - .5, z], 0, [0, ry, 0], g); mk(crag(r * .4, r * .55, h * .4, 9, rnd, 3), M.mesa, [x + ox, h * 1.18, z + oz], 0, [0, ry2, 0], g); note('butte', { x, z, r, h }); }); } }
   // rocks, spires and plants
   for (let i = 0; i < MAP.rocks; i++) {
     const [x, z] = HID ? disc(.97) : [cx + R(-170, 170) * (MAP.k || 1), cz + R(-140, 140) * (MAP.k || 1)];
     if (i % MAP.spireEvery === 0) { const h = R(8, 20), ww = h * .34; if (isClear(x, z, ww + 2)) continue;
-      prop('rock', 'Rock spire', x, z, ww * .5, h + 1, 350 + h * 45, { solid: true, stages: 2 }, g => { mk(crag(ww * .36, ww * .5, h, 8, rnd, 6), M.rockB, [x, h / 2 - .5, z], 0, [R(-.08, .08), R(0, 3), R(-.08, .08)], g); mk(rocks(i), M.rockB, [x + 1, h + .6, z], [h * .3, h * .22, h * .3], [0, R(0, 3), 0], g); if (i % (MAP.spireEvery * 2) === 0) mk(crag(ww * .25, ww * .35, h * .5, 7, rnd, 4), M.rockB, [x + ww * .9, h * .22, z + ww * .5], 0, [R(-.2, .2), R(0, 3), R(-.2, .2)], g); }); }
-    else if (i % 8 < 5) { if (isClear(x, z, -3) && i % 3) continue; const sc = R(.4, 2.0); prop('rock', 'Boulder', x, z, sc * .55, sc * .6, 40 + sc * 70, {}, g => { mk(rocks(i), M.rockB, [x, sc * .25, z], [sc * 1.15, sc * R(.6, 1.0), sc * R(.8, 1.3)], [0, R(0, 3), 0], g); }); }
+      prop('rock', 'Rock spire', x, z, ww * .5, h + 1, 350 + h * 45, { solid: true, stages: 2 }, g => { mk(crag(ww * .36, ww * .5, h, 8, rnd, 6), M.rockB, [x, h / 2 - .5, z], 0, [R(-.08, .08), R(0, 3), R(-.08, .08)], g); mk(rocks(i), M.rockB, [x + 1, h + .6, z], [h * .3, h * .22, h * .3], [0, R(0, 3), 0], g); if (i % (MAP.spireEvery * 2) === 0) mk(crag(ww * .25, ww * .35, h * .5, 7, rnd, 4), M.rockB, [x + ww * .9, h * .22, z + ww * .5], 0, [R(-.2, .2), R(0, 3), R(-.2, .2)], g); note('spire', { x, z, h, ww, i }); }); }
+    else if (i % 8 < 5) { if (isClear(x, z, -3) && i % 3) continue; const sc = R(.4, 2.0); prop('rock', 'Boulder', x, z, sc * .55, sc * .6, 40 + sc * 70, {}, g => { mk(rocks(i), M.rockB, [x, sc * .25, z], [sc * 1.15, sc * R(.6, 1.0), sc * R(.8, 1.3)], [0, R(0, 3), 0], g); note('rock', { x, z, sc, i }); }); }
     else if (!isClear(x, z, -6) || Math.hypot(x, z) > 30) { const sc = R(.7, 1.5); prop('plant', 'Bulb weed', x, z, .5 * sc, 1.8 * sc, 8, {}, g => flora(g, x, z, sc)); }
   }
   // The Needle's Eye: a rock arch over the road halfway to the outpost. Knock out a leg and the lintel comes down.
-  if (MAP.arch) { const legs: Prop[] = [], at: [number, number, number] = [...roadPt(MAP.arch), -ang] as any, mid = roadPt(MAP.arch);
-    for (const sz of [-1, 1]) { const z = sz * 8.5, q = roadPt(MAP.arch, z); legs.push(prop('rock', 'Needle\'s Eye', q[0], q[1], 2.6, 12, 1500, { solid: true, stages: 2, at }, g => { mk(crag(2.0, 2.6, 13, 9, rnd, 6), M.rockB, [0, 6, z], 0, [0, sz, sz * .06], g); mk(rocks(sz + 2), M.rockB, [.5, .8, z + sz * 2.6], [3.4, 2.4, 3.4], [0, 2, 0], g); })); }
-    const top = prop('rock', 'Needle\'s Eye', mid[0], mid[1], 2.4, 16, 900, { y0: 11.2, at }, g => { mk(slab(4.4, 3, 22, 5, .7), M.rockB, [0, 12.6, 0], 0, [0, 0, .04], g); mk(rocks(1), M.rockB, [0, 14.6, -4], [5.6, 3.4, 6.6], [0, 1, 0], g); mk(rocks(4), M.rockB, [.4, 14.2, 5], [4.6, 3, 5.6], [0, 2, 0], g); beam([-1, 11, -3], [-1, 8.6, -3], .03, M.rubber, g); mk(G.box, M.sign, [-1, 7.9, -3], [.1, 1.3, 3.6], 0, g); });
+  // In Capwood the same three pieces are the fallen giant's cap and its two stems, and go by its name.
+  if (MAP.arch) { const legs: Prop[] = [], at: [number, number, number] = [...roadPt(MAP.arch), -ang] as any, mid = roadPt(MAP.arch), archName = MAP.theme === 'capwood' ? 'Fallen cap' : 'Needle\'s Eye';
+    for (const sz of [-1, 1]) { const z = sz * 8.5, q = roadPt(MAP.arch, z); legs.push(prop('rock', archName, q[0], q[1], 2.6, 12, 1500, { solid: true, stages: 2, at }, g => { mk(crag(2.0, 2.6, 13, 9, rnd, 6), M.rockB, [0, 6, z], 0, [0, sz, sz * .06], g); mk(rocks(sz + 2), M.rockB, [.5, .8, z + sz * 2.6], [3.4, 2.4, 3.4], [0, 2, 0], g); note('archLeg', { x: at[0], z: at[1], ry: at[2], side: sz }); })); }
+    const top = prop('rock', archName, mid[0], mid[1], 2.4, 16, 900, { y0: 11.2, at }, g => { mk(slab(4.4, 3, 22, 5, .7), M.rockB, [0, 12.6, 0], 0, [0, 0, .04], g); mk(rocks(1), M.rockB, [0, 14.6, -4], [5.6, 3.4, 6.6], [0, 1, 0], g); mk(rocks(4), M.rockB, [.4, 14.2, 5], [4.6, 3, 5.6], [0, 2, 0], g); beam([-1, 11, -3], [-1, 8.6, -3], .03, M.rubber, g); mk(G.box, M.sign, [-1, 7.9, -3], [.1, 1.3, 3.6], 0, g); note('archTop', { x: at[0], z: at[1], ry: at[2] }); });
     for (const l of legs) l.link.push(top); }
   // crashed ore hauler south of the road
   if (MAP.wreck) { const [wx, wz] = MAP.wreck; const hull = prop('metal', 'Wrecked hauler', wx, wz, 3.2, 3.6, 1400, { solid: true, stages: 1 }, gg => { const g = new THREE.Group(); g.position.set(wx, 0, wz); g.rotation.set(0, .5, .12); gg.add(g);
       mk(slab(9, 3, 3.6, 3, .14), M.wallR, [0, 1.6, 0], 0, 0, g); mk(slab(3.6, 2.6, 3.4, 3, .12), M.wallT, [-6.6, 1.3, .4], 0, [0, .2, .1], g); mk(slab(2.2, 2.6, 3.2, 2.6, .2), M.wallD, [5.4, 1.9, 0], 0, 0, g); mk(plate(rrect(2.4, .9, .1), .1, .03), M.visG, [6.5, 2.3, 0], 0, [0, H2, 0], g);
       for (const x of [-3, 0, 3, 5.4]) for (const sz of [-1, 1]) { mk(can(.75, .7, .12), M.rib, [x, .5, sz * 1.9], 0, [Math.PI / 2, 0, 0], g); mk(blob(.7, .7, .2), M.nD, [x, .5, sz * 2.24], 0, 0, g); }
       mk(G.cyl, M.steelD, [4.6, 3.9, -1], [.3, 1.6, .3], 0, g); for (let i = 0; i < 5; i++) mk(shard(.3, 1.4, 5, .3), M.ore, [-2.5 + i * 1.2 + R(-.3, .3), 3.2, R(-.8, .8)], [1, R(.8, 1.3), 1], [R(-.4, .4), 0, R(-.4, .4)], g); });
+    note('hauler', { x: wx, z: wz });
     for (const [x, z] of [[wx - 4, wz - 2], [wx + 4, wz + 2.4]]) { const part = prop('metal', 'Wrecked hauler', x, z, 2.6, 3.4, 1, { solid: true }); part.owner = hull; hull.link.push(part); }
     prop('crystal', 'Spilled ore', wx - 8, wz + 4, 3.5, 1.2, 80, {}, g => { for (let i = 0; i < 6; i++) mk(shard(.25, 1.1, 5, .3), M.ore, [wx - 8 + R(-4, 4), .4, wz + 4 + R(-3, 3)], [1, R(.8, 1.3), 1], [R(-1, 1), 0, R(-1, 1)], g); }); }
+  // The Slagworks: the cold blast furnace beside the middle of the road, and its hot blast stoves across the road from it, standing where the ground
+  // was kept clear for them (MapDef.keep). Each is one solid block that takes a long time to bring down; the theme draws them (theme-slag.ts).
+  if (MAP.bars?.kind === 'lava' && keepZones().length) { const [[fx, fz, q], [sx, sz]] = keepZones(), r = q * .62, ry = Math.atan2(sx - fx, sz - fz);
+    prop('metal', 'Blast furnace', fx, fz, r, 34, 20000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 22, 10, rnd, 3), M.steelD, [fx, 10.5, fz], 0, 0, g); note('furnace', { x: fx, z: fz, r, ry }); });
+    prop('metal', 'Hot blast stoves', sx, sz, r, 28, 16000, { solid: true, stages: 2 }, g => { mk(crag(r * .8, r, 18, 10, rnd, 3), M.steelD, [sx, 8.5, sz], 0, 0, g); note('stoves', { x: sx, z: sz, r, ry: ry + Math.PI }); }); }
   // base dressing
   for (const [x, z, r] of [[-9, 13, 0], [12, 16, .4], [-14, -4, 1.2], [9, -14, 2]] as P3[]) prop('metal', 'Floodlight', x, z, .4, 7.8, 160, {}, gg => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = r; gg.add(g); beam([0, 0, 0], [0, 7, 0], .12, M.steelD, g); beam([0, 7, 0], [1.2, 7.6, 0], .08, M.steelD, g); mk(G.box, M.visor, [1.4, 7.5, 0], [.9, .3, .7], [0, 0, -.5], g); mk(G.box, M.concrete, [0, .2, 0], [.8, .4, .8], 0, g); });
-  for (const [x, z] of [[-8, 9], [-9.4, 9.6], [-8.6, 10.6], [8.5, 8.2], [14, -4], [15.2, -3.4], ...(MAP.hid ? [] : [roadPt(30, 6), roadPt(31.2, 6.6), roadPt(58, -5), roadPt(59, -4.1), roadPt(88, 5), roadPt(96, -5.5), roadPt(97.2, -5.8)])]) prop('barrel', 'Fuel drum', x, z, .48, 1.25, 30, { solid: x < -7 }, g => { mk(can(.4, 1.2, .04), i3(x) ? M.wallR : M.bY, [x, .6, z], 0, [0, R(0, 3), 0], g); mk(ring(.405, .04), M.red, [x, 1.0, z], 0, [H2, 0, 0], g); mk(ring(.405, .03), M.nD, [x, .3, z], 0, [H2, 0, 0], g); });
-  for (const [x, z, m] of [[-11.5, 6, 0], [-11.2, 4.6, 1], [-11.6, 5.3, 2]] as P3[]) prop('metal', 'Crate', x, z, .75, m === 2 ? 2.4 : 1.2, 90, { solid: m !== 2, y0: m === 2 ? 1.15 : 0 }, g => { mk(slab(1.2, 1.2, 1.2, 1.2, .07), [M.wallT, M.wallR, M.wallY][m], [x, m === 2 ? 1.75 : .6, z], 0, [0, R(0, 1), 0], g); });
+  for (const [x, z] of [[-8, 9], [-9.4, 9.6], [-8.6, 10.6], [8.5, 8.2], [14, -4], [15.2, -3.4], ...(MAP.hid ? [] : [roadPt(30, 6), roadPt(31.2, 6.6), roadPt(58, -5), roadPt(59, -4.1), roadPt(88, 5), roadPt(96, -5.5), roadPt(97.2, -5.8)])]) prop('barrel', 'Fuel drum', x, z, .48, 1.25, 30, { solid: x < -7 && !MAP.bars }, g => { mk(can(.4, 1.2, .04), i3(x) ? M.wallR : M.bY, [x, .6, z], 0, [0, R(0, 3), 0], g); mk(ring(.405, .04), M.red, [x, 1.0, z], 0, [H2, 0, 0], g); mk(ring(.405, .03), M.nD, [x, .3, z], 0, [H2, 0, 0], g); });
+  for (const [x, z, m] of [[-11.5, 6, 0], [-11.2, 4.6, 1], [-11.6, 5.3, 2]] as P3[]) prop('metal', 'Crate', x, z, .75, m === 2 ? 2.4 : 1.2, 90, { solid: m !== 2 && !MAP.bars, y0: m === 2 ? 1.15 : 0 }, g => { mk(slab(1.2, 1.2, 1.2, 1.2, .07), [M.wallT, M.wallR, M.wallY][m], [x, m === 2 ? 1.75 : .6, z], 0, [0, R(0, 1), 0], g); });
   { const pipe = prop('metal', 'Pipeline', 13.5, -5, .5, .6, 260, {}, g => { beam([7, .25, 1], [20, .25, -11], .22, M.steelD, g); beam([7, .25, 1], [7, .25, 4], .22, M.steelD, g); for (let i = 0; i < 5; i++) mk(G.box, M.concrete, [8.6 + i * 2.6, .2, -.5 - i * 2.4], [.6, .5, .6], 0, g); });
     for (let i = 0; i <= 6; i++) { if (i === 3) continue; const part = prop('metal', 'Pipeline', 7 + 13 * i / 6, 1 - 12 * i / 6, .5, .6, 1, {}); part.owner = pipe; pipe.link.push(part); } }
   for (let i = 0; i < 7; i++) { const a = -2.2 + i * .34, x = Math.cos(a) * 36, z = Math.sin(a) * 36; prop('metal', 'Fence', x, z, .35, 1.6, 40, {}, g => { beam([x, 0, z], [x, 1.5, z], .07, M.steelD, g); if (i) beam([x, 1.2, z], [Math.cos(a - .34) * 36, 1.2, Math.sin(a - .34) * 36], .04, M.rubber, g); }); }
@@ -652,7 +663,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
   for (let i = 0; i < MAP.crystals; i++) { const a = R(0, 6.3), far = i >= 22, d = far ? R(40, 150) : R(18, 38), x = OUTPOST.x + 2 * ROAD.dx + Math.cos(a) * d, z = OUTPOST.z + 2 * ROAD.dz + Math.sin(a) * d, re = roadPt(ROAD.len + 6); if (segDist(x, z, ROAD.x, ROAD.z, re[0], re[1]) < 6 || (far && isClear(x, z, 2))) continue; const n = 2 + Math.floor(R(0, 3));
     prop('crystal', GL ? 'Fungus clump' : 'Crystal growth', x, z, 1, 3.4, 120, { solid: i % 4 === 0 }, g => { for (let k = 0; k < n; k++) { const h = R(1.2, 4.5), px = x + R(-.8, .8), pz = z + R(-.8, .8), rx = R(-.5, .5), ry = R(0, 3), rz = R(-.5, .5);
       if (GL) { const s = h / 3; mk(tube([[0, 0, 0], [rx * .3, 1.4, rz * .3], [rx * .6, 2.6, rz * .6]], [.22, .17, .14], 7), M.gB, [px, 0, pz], [s, s, s], 0, g); mk(lathe(spl([[.05, .5], [1.0, .32], [1.15, .05], [.9, -.08], [.2, -.05]], 7), 14), k % 3 ? M.gC : M.gCb, [px + rx * .6 * s, 2.55 * s, pz + rz * .6 * s], [s, s, s], [rx * .4, ry, rz * .4], g); }
-      else mk(shard(.5, 3, 5 + (k % 2), .28), k % 3 ? M.vC : M.vL, [px, h * .26, pz], [h / 3, h / 3, h / 3], [rx, ry, rz], g); } }); }
+      else mk(shard(.5, 3, 5 + (k % 2), .28), k % 3 ? M.vC : M.vL, [px, h * .26, pz], [h / 3, h / 3, h / 3], [rx, ry, rz], g); } if (!GL) note('crystal', { x, z, n }); }); }
   // Veyl outpost dressing: brood domes, tall reeds and a dais in the middle
   for (const [x, z, sc] of [[-12, -19, 1], [12, -17, 1.2], [17, 14, 1], [4, 21, 1.3], [-17, 19, .9]].map(([a, b, c]) => [...veylPt(a, b), c])) prop('veyl', GL ? 'Puffball' : 'Brood dome', x, z, 3 * sc, 4.6 * sc, 900, { solid: true, stages: 2 }, gg => { const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(sc); g.rotation.y = R(0, 6); gg.add(g);
     if (GL) { mk(lathe(spl([[2.6, 0], [3.1, .7], [3.0, 1.9], [2.2, 2.9], [1.0, 3.4], [0, 3.5]], 12), 22), M.gH, [0, 0, 0], 0, 0, g); for (let i = 0; i < 7; i++) { const a = i * .9, e = 1.2 + (i % 3) * .55; mk(blob(.5, .32, .5), M.gS, [Math.cos(a) * e * 1.6, 3.35 - e * .55, Math.sin(a) * e * 1.6], 0, [0, a, 0], g); } mk(G.disc, M.gMaw, [0, 1.1, 2.95], [1.0, 1.3, 1], 0, g); mk(ring(.5, .12), M.gB, [0, 1.1, 2.9], [1.4, 1.8, 2], 0, g); for (let i = 0; i < 4; i++) { const a = i * 1.57 + .8; mk(blob(.6, .4, .6), M.gD, [Math.cos(a) * 3, .2, Math.sin(a) * 3], 0, 0, g); } return; }
@@ -660,6 +671,7 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + .8; mk(shard(.2, 1.3, 5, .28), M.vC, [Math.cos(a) * 3, .4, Math.sin(a) * 3], 0, [R(-.4, .4), 0, R(-.4, .4)], g); } });
   for (const [x, z] of [[-20, -15], [22, -5], [10, 25], [-24, 11], [-6, 27], [20, -21]].map(([a, b]) => veylPt(a, b))) prop('veyl', GL ? 'Stalk stand' : 'Reed stand', x, z, 2.4, 9, 140, {}, g => { for (let k = 0; k < 6; k++) { const h = R(5, 11), rx = x + R(-2, 2), rz = z + R(-2, 2), lean = R(-.6, .6); const tz = rz + R(-.5, .5); mk(tube([[rx, 0, rz], [rx + lean * .2, h * .5, (rz + tz) / 2], [rx + lean, h, tz]], [.12, .09, .04], 6), (GL ? M.gB : M.vL), 0, 0, 0, g); mk(shard(.13, .8, 4, .35), (GL ? M.gS : M.teal), [rx + lean, h + .1, tz], 0, 0, g); } });
   if (MAP.set) storySet(MAP.set, prop, w, scene, anim);
+  if (extra === 'rigs' && MAP.set !== 'drill') chargeRigs(prop, scene, anim, props);
   if (!GL) { mk(G.hexT, M.indigoL, [OUTPOST.x, .06, OUTPOST.z], [11, .12, 11], 0, w); mk(G.torusF, M.teal, [OUTPOST.x, .16, OUTPOST.z], [4.6, 4.6, .6], [Math.PI / 2, 0, 0], w); } mk(G.torusF, GL ? M.gD : M.mag, [OUTPOST.x, .16, OUTPOST.z], [2.2, 2.2, .6], [Math.PI / 2, 0, 0], w);
   buildTerrain(prop, w, anim);
   // Set dressing: the litter of a working frontier. Dry scrub, loose stones, scrap, old bones and spoil heaps, none of it in anybody's way.
@@ -695,7 +707,11 @@ export function buildWorld(scene: THREE.Scene, props: Prop[], anim: ((t: number)
       for (let k = 0; k < n; k++) { const a = a0 + k / n * 6.28 + D(-.3, .3), d = D(2.2, 3.7), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (free(px, pz, .3)) junk(k === 0 ? 1 : k === 1 ? 0 : k === 2 ? 4 : Math.floor(D(0, 7)), i + k, px, pz); } }
   }
   bake(w);
-  for (const [mat, b] of batches) { const geo = b.geos.length > 1 ? mergeGeometries(b.geos) : b.geos[0], mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; w.add(mesh); const attr = geo.attributes.position as THREE.BufferAttribute; for (const r of b.recs) r.p.ranges.push({ attr, start: r.start, count: r.count }); }
+  const merged: THREE.Mesh[] = [];
+  for (const [mat, b] of batches) { const geo = b.geos.length > 1 ? mergeGeometries(b.geos) : b.geos[0], mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; w.add(mesh); merged.push(mesh); const attr = geo.attributes.position as THREE.BufferAttribute; for (const r of b.recs) r.p.ranges.push({ attr, start: r.start, count: r.count }); }
+  // The theme: its own rock over the plain rock, its props, its landmark and its lamps, all on dice of their own (offDice), so the match's dice
+  // and every piece the rules can touch are exactly as they were.
+  offDice(() => themeWorld(w, scene, anim, props, pend, merged));
   // floating shards over the outpost
   for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, d = 12 + (i % 3) * 7, y0 = 9 + (i % 4) * 2.5, x = OUTPOST.x + 2 * ROAD.dx + Math.cos(a) * d, z = OUTPOST.z + 2 * ROAD.dz + Math.sin(a) * d; const m = GL ? mk(G.sph, i % 2 ? M.gS : M.gGlow, [x, y0, z], [.35, .35, .35], 0, scene) : mk(shard(.6, 2.6, 6, .4), i % 2 ? M.vC : M.vIp, [x, y0, z], [1, 1 + (i % 3) * .38, 1], [R(-.3, .3), 0, R(-.3, .3)], scene); anim.push(t => { m.position.y = y0 + Math.sin(t * .6 + i) * .7; m.rotation.y = t * .2 + i; });
     prop('crystal', 'Sky shard', x, z, .9, y0 + 2.6, 90, { y0: y0 - 2.4 }).obj = m; }
@@ -749,11 +765,31 @@ function storySet(set: 'crack' | 'stone' | 'drill', prop: PropFn, w: THREE.Group
       for (const [x, z] of c) mk(G.box, M.visor, [tx + x * .4, top + 4.4, tz + z * .4], [.8, .4, .8], 0, g); });
     for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, x = tx + Math.cos(a) * 14, z = tz + Math.sin(a) * 14; prop('metal', 'Fence', x, z, .35, 2.2, 60, {}, g => { beam([x, 0, z], [x, 2.1, z], .08, M.steelD, g); beam([x, 1.8, z], [tx + Math.cos(a + .52) * 14, 1.8, tz + Math.sin(a + .52) * 14], .05, M.hazard1, g); }); }
     for (const [x, z, r] of [[tx + 10, tz - 9, .6], [tx - 11, tz + 8, 2.4], [tx + 9, tz + 10, 4]] as P3[]) prop('metal', 'Floodlight', x, z, .4, 9, 160, {}, gg => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = r; gg.add(g); beam([0, 0, 0], [0, 8.4, 0], .14, M.steelD, g); mk(G.box, M.visor, [1.2, 8.6, 0], [1.4, .5, 1], [0, 0, -.5], g); mk(G.box, M.concrete, [0, .2, 0], [.9, .4, .9], 0, g); });
-    const sites = (MAP.sites || []).slice(1, 4);
-    sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1, x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
-      prop('metal', 'Deep Charge rig', x, z, 2.4, 6, 2200, { solid: true, stages: 1 }, g => { mk(can(1.8, 4.2, .2), M.steelD, [x, 2.1, z], 0, 0, g); for (const y of [1, 2.4, 3.8]) mk(ring(1.85, .14, 1, 28), M.red, [x, y, z], 0, [Math.PI / 2, 0, 0], g); mk(G.box, M.hazard, [x, 4.6, z], [2.6, .6, 2.6], 0, g); for (let k = 0; k < 3; k++) { const a = k * 2.1; beam([x + Math.cos(a) * 1.8, 0, z + Math.sin(a) * 1.8], [x + Math.cos(a) * 4, 0, z + Math.sin(a) * 4], .16, M.rubber, g); } });
-      const lamp = mk(G.sph, M.red, [x, 5.4, z], [.6, .6, .6], 0, scene); anim.push(t => { lamp.visible = Math.sin(t * 5 + i) > 0; }); });
+    chargeRigs(prop, scene, anim);
   }
+}
+/** Three Deep Charge rigs, each on one of the ore fields after the first, 10 m short of it on the yard side. The drill site has them, and so does
+ *  any map a story job asks for them on (Mission.props). */
+function chargeRigs(prop: PropFn, scene: THREE.Scene, anim: ((t: number) => void)[], clear?: Prop[]) {
+  const sites = (MAP.sites || []).slice(1, 4);
+  sites.forEach(([sx0, sz0], i) => { const l = Math.hypot(sx0, sz0) || 1; let x = sx0 - sx0 / l * 10, z = sz0 - sz0 / l * 10;
+    if (clear) [x, z] = rigSpot(sx0, sz0, clear);
+    prop('metal', 'Deep Charge rig', x, z, 2.4, 6, 2200, { solid: true, stages: 1 }, g => { mk(can(1.8, 4.2, .2), M.steelD, [x, 2.1, z], 0, 0, g); for (const y of [1, 2.4, 3.8]) mk(ring(1.85, .14, 1, 28), M.red, [x, y, z], 0, [Math.PI / 2, 0, 0], g); mk(G.box, M.hazard, [x, 4.6, z], [2.6, .6, 2.6], 0, g); for (let k = 0; k < 3; k++) { const a = k * 2.1; beam([x + Math.cos(a) * 1.8, 0, z + Math.sin(a) * 1.8], [x + Math.cos(a) * 4, 0, z + Math.sin(a) * 4], .16, M.rubber, g); } });
+    const lamp = mk(G.sph, M.red, [x, 5.4, z], [.6, .6, .6], 0, scene); anim.push(t => { lamp.visible = Math.sin(t * 5 + i) > 0; }); });
+}
+/** On a map not built for the rigs, a spot by an ore field that keeps a rig clear of the lava and the ways over it, the road and the flank
+ *  path, and the solid props already standing. The first spot that fits, from 10 m toward the yard outward; the plain spot if none does. */
+function rigSpot(sx: number, sz: number, props: Prop[]): [number, number] {
+  const seg = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
+  const line = (pts: number[][], x: number, z: number) => { let d = Infinity; for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, seg(x, z, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1])); return d; };
+  const bars = TER.bars, gaps: number[][] = [], lines = new Map<number, typeof bars>(); for (const B of bars) lines.set(B.line, [...(lines.get(B.line) || []), B]);
+  for (const bs of lines.values()) for (let k = 0; k + 1 < bs.length; k++) if (bs[k + 1].i - bs[k].i > 1) gaps.push([(bs[k].bx + bs[k + 1].ax) / 2, (bs[k].bz + bs[k + 1].az) / 2]);
+  const road = [[0, 0], roadPt(ROAD.len, 0)], flank = [[0, 0], ...[...MAP.flank].reverse(), MAP.out];
+  const ok = (x: number, z: number) => bars.every(b => seg(x, z, b.ax, b.az, b.bx, b.bz) > b.r + 10) && gaps.every(q => Math.hypot(q[0] - x, q[1] - z) > 28)
+    && line(road, x, z) > 14 && line(flank, x, z) > 14 && props.every(q => !q.solid || Math.hypot(q.x - x, q.z - z) > q.r + 7);
+  const l = Math.hypot(sx, sz) || 1, a0 = Math.atan2(-sz / l, -sx / l);
+  for (let r = 10; r <= 34; r += 4) for (let k = 0; k < 16; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r; if (ok(x, z)) return [x, z]; }
+  return [sx - sx / l * 10, sz - sz / l * 10];
 }
 export { V3 };
 

@@ -29,13 +29,13 @@ try {
   for (const side of [1, 2, 0]) {   // Ironhold last: its page stays for the pings, the wheel and the replay
     await p.evaluate(s => { __ore.setFree(true); __ore.pickSide(s, 1); __ore.pickMap(0); __ore.start(); }, side);
     check(await until(s => !document.getElementById('artLoad') && __ore.game.me && __ore.game.phase === 'play' && __ore.game.me.team % 3 === s, side, 300000), `${NAMES[side]}: a skirmish starts`);
-    await p.evaluate(() => { const g = __ore.game; g.introT = 0; g.hourFix = 15; g.wxFix = 'clear'; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; });
+    // the free cursor turns the view at a screen edge; with frames this slow that spins the view, so the cursor is captured as in play
+    await p.evaluate(() => { __ore.setFree(false); const g = __ore.game; g.introT = 0; g.hourFix = 15; g.wxFix = 'clear'; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; });
     // the 3-2-1 shows at the top of the screen in the first seconds
     const cnt = await p.evaluate(() => { const e = document.querySelector('#hud [data-flow=count]'); return e && !e.hidden ? e.textContent : ''; });
     if (side === 0 && cnt) await shot('countdown-ironhold');
-    check(await clock(4.2), `${NAMES[side]}: the match clock runs (${cnt ? 'the count showed ' + cnt : 'the count had gone by the first look'})`);
+    check(await clock(4.2) || !!console.log('FAIL clock at ' + JSON.stringify(await p.evaluate(() => [__ore.game.phase, __ore.game.time, document.hidden]))), `${NAMES[side]}: the match clock runs (${cnt ? 'the count showed ' + cnt : 'the count had gone by the first look'})`);
     check(await p.evaluate(() => { const e = document.querySelector('#hud [data-flow=count]'); return !e || e.hidden; }), `${NAMES[side]}: the 3-2-1 has gone after its seconds`);
-    if (side === 1) await p.mouse.move(640, 360);   // once: a later mouse move would turn the view by how far the mouse went
     await p.keyboard.down('CapsLock');
     const open = await until(() => { const e = document.querySelector('#hud [data-flow=board]'); return !!e && !e.hidden && e.querySelectorAll('tbody tr').length >= 3; });
     const rows = await p.evaluate(() => [...document.querySelectorAll('#hud [data-flow=board] tbody tr')].map(r => r.innerText.replace(/\s+/g, ' ').trim()));
@@ -45,35 +45,37 @@ try {
     check(await until(() => { const e = document.querySelector('#hud [data-flow=board]'); return !e || e.hidden; }), `${NAMES[side]}: letting go closes the scoreboard`);
   }
   // ---------------------------------------------------------------- pings (Ironhold, offline)
-  const aim = (x, y, z) => p.evaluate(([x, y, z]) => { const g = __ore.game, me = g.me, ey = me.pos.y + 1.7; g.yaw = Math.atan2(x - me.pos.x, z - me.pos.z); g.pitch = Math.atan2(y - ey, Math.hypot(x - me.pos.x, z - me.pos.z)); g.mdx = g.mdy = 0; }, [x, y, z]);
+  const aim = (x, y, z) => p.evaluate(([x, y, z]) => __ore.flow.faceAt(__ore.game, x, y, z), [x, y, z]);
   const stage = await p.evaluate(() => {
     const g = __ore.game, me = g.me, hq = g.buildings.find(b => b.team === me.team), eh = g.buildings.find(b => b.team !== me.team && b.alive);
     let dx = eh.pos.x - hq.pos.x, dz = eh.pos.z - hq.pos.z; const L = Math.hypot(dx, dz); dx /= L; dz /= L;
-    const x = hq.pos.x + dx * 40, z = hq.pos.z + dz * 40; me.pos.set(x, me.pos.y, z); me.order = { type: 'guard', x, z };
-    const foe = g.spawn('cantor', eh.team, x + dx * 18 - dz * 4, z + dz * 18 + dx * 4); foe.order = { type: 'guard', x: foe.pos.x, z: foe.pos.z }; foe.hp = foe.maxHp = 9999;
+    const [x, z] = __ore.flow.openGround(g, hq.pos.x + dx * 60, hq.pos.z + dz * 60); me.pos.set(x, 0, z); me.order = { type: 'guard', x, z };
+    const foe = g.spawn('cantor', eh.team, x + dx * 14 - dz * 3, z + dz * 14 + dx * 3); foe.order = { type: 'guard', x: foe.pos.x, z: foe.pos.z }; foe.hp = foe.maxHp = 9999;
     const ore = g.ores.filter(n => n.amount > 0).sort((a, b) => Math.hypot(a.pos.x - x, a.pos.z - z) - Math.hypot(b.pos.x - x, b.pos.z - z))[0];
-    return { x, z, dx, dz, foe: [foe.pos.x, 1.4, foe.pos.z], hq: [hq.pos.x, hq.h * .5, hq.pos.z], ore: [ore.pos.x, 1, ore.pos.z], ground: [x - dz * 14 + dx * 6, 0, z + dx * 14 + dz * 6] };
+    return { x, z, dx, dz, foe: [foe.pos.x, 1.4, foe.pos.z], hq: [hq.pos.x, hq.h * .5, hq.pos.z], ore: [ore.pos.x, 1, ore.pos.z], ground: [x - dz * 12 + dx * 8, 0, z + dx * 12 + dz * 8] };
   });
   const pingOnce = async (name, at, prep) => {
     if (prep) await p.evaluate(prep, at);
-    await p.evaluate(() => { __ore.game.pipe.time += 6; });   // past the limit of three pings in five seconds
-    const n0 = await p.evaluate(() => document.querySelectorAll('#feed div').length);
+    const t0 = await p.evaluate(() => { const g = __ore.game; g.pipe.time += 6; return g.pipe.time; });   // past the limit of three pings in five seconds
     // the aim and the key in one go: the next frame reads the key with this aim (a mouse event in between would turn the view)
-    await p.evaluate(([x, y, z]) => { const g = __ore.game, me = g.me, ey = me.pos.y + 1.7; g.yaw = Math.atan2(x - me.pos.x, z - me.pos.z); g.pitch = Math.atan2(y - ey, Math.hypot(x - me.pos.x, z - me.pos.z)); g.mdx = g.mdy = 0; g.pressed.add('KeyB'); }, at);
-    const ok = await until(() => [...document.querySelectorAll('#hud .fping')].some(e => !e.hidden), null, 30000);
+    await p.evaluate(([x, y, z]) => { __ore.flow.faceAt(__ore.game, x, y, z); __ore.game.pressed.add('KeyB'); }, at);
+    const ok = await until(t => __ore.flow.pingsNow(__ore.game).some(q => q.at >= t), t0, 30000);
+    const got = await p.evaluate(t => { const g = __ore.game, q = __ore.flow.pingsNow(g).filter(q => q.at >= t).pop(); return { q: q ? q.kind + ': ' + q.text : '', feed: [...document.querySelectorAll('#feed div')].map(d => d.innerText.replace(/\s+/g, ' ')).filter(l => q && l.includes(q.text.replace(/ \(squad sent\)$/, ''))).pop() || '', phase: g.phase, alive: g.me?.alive, st: g.staticT, kind: g.me?.kind }; }, t0);
+    await until(() => [...document.querySelectorAll('#hud .fping')].some(e => !e.hidden), null, 30000);
     const text = await p.evaluate(() => [...document.querySelectorAll('#hud .fping')].filter(e => !e.hidden).map(e => e.innerText.replace(/\s+/g, ' ')).join(' | '));
-    const feed = await p.evaluate(n => [...document.querySelectorAll('#feed div')].slice(-1).map(d => d.innerText.replace(/\s+/g, ' ')).join(''), n0);
-    check(ok && feed.length > 0, `ping on ${name}: a mark in the world (${text}) and a feed line (${feed})`);
-    await clock(.3); await aim(...at); await shot(`ping-${name.replace(/ /g, '-')}`); return text + ' ' + feed;
+    check(ok && !!got.feed && text.length > 0, `ping on ${name}: ${got.q || 'no ping'}; marks in the world (${text}); feed line (${got.feed})${ok ? '' : ' ' + JSON.stringify(got)}`);
+    await clock(.3); await aim(...at); await shot(`ping-${name.replace(/ /g, '-')}`); return got.q;
   };
   await p.evaluate(() => { const L = __ore.game.loot; if (L) L.drops.length = 0; });
   const t1 = await pingOnce('enemy body', stage.foe); check(/Enemy here/i.test(t1), `the enemy body mark says Enemy here (${t1})`);
-  const t2 = await pingOnce('building', stage.hq); check(/our|Here|Attack/i.test(t2), `the building mark names it (${t2})`);
-  const t3 = await pingOnce('ore', stage.ore); check(/Ore here/i.test(t3), `the ore mark says Ore here (${t3})`);
-  const t4 = await pingOnce('dropped gun', [stage.x + stage.dx * 6, .4, stage.z + stage.dz * 6], ([x, , z]) => { const g = __ore.game; if (!g.loot) return; g.loot.drops.push({ id: 991, code: 4242, x, z, t: 60, big: false, at: g.time }); });
+  const back = ([x, z]) => { const me = __ore.game.me; me.pos.set(x, 0, z); };
+  const t2 = await pingOnce('building', stage.hq, ([x, , z]) => { const g = __ore.game, me = g.me, b = g.buildings.find(q => q.alive && Math.hypot(q.pos.x - x, q.pos.z - z) < 1), dx = me.pos.x - x, dz = me.pos.z - z, L = Math.hypot(dx, dz) || 1, r = Math.max(b.hx, b.hz) + 10; me.pos.set(x + dx / L * r, 0, z + dz / L * r); }); check(/our|Here|Attack/i.test(t2), `the building mark names it (${t2})`);
+  const t4 = await pingOnce('dropped gun', [stage.x + stage.dx * 6, .4, stage.z + stage.dz * 6, stage.x, stage.z], ([x, , z, mx, mz]) => { const g = __ore.game; g.me.pos.set(mx, 0, mz); __ore.flow.lootOf(g).drops.push({ id: 991, code: 268436233, x, z, t: 60, big: false, at: g.time }); });
   check(/Gun here/i.test(t4), `the dropped gun mark says Gun here (${t4})`);
   const t5 = await pingOnce('ground', stage.ground); check(/Go here/i.test(t5), `the ground mark says Go here (${t5})`);
-  await p.keyboard.press('KeyB'); await p.keyboard.press('KeyB');   // the real key, twice
+  const t3 = await pingOnce('ore', stage.ore, ([x, , z]) => { const me = __ore.game.me; me.pos.set(x + 9, me.pos.y, z + 9); }); check(/Ore here/i.test(t3), `the ore mark says Ore here (${t3})`);
+  { const t0 = await p.evaluate(() => { const g = __ore.game; g.pipe.time += 6; return g.pipe.time; });   // the real key, twice: the second on a later frame, inside the gap
+    await p.keyboard.press('KeyB'); await until(t => __ore.flow.pingsNow(__ore.game).some(q => q.at >= t), t0, 30000); await p.keyboard.press('KeyB'); }
   check(await until(() => [...document.querySelectorAll('#hud .fping.danger')].some(e => !e.hidden), null, 30000), 'two quick taps make a Danger here mark');
   await shot('ping-danger');
   // ---------------------------------------------------------------- the call-out wheel

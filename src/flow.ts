@@ -18,6 +18,7 @@ import { KIT, chargedOf } from './kit';
 import { meterOf, pidOf, kitState } from './kitplay';
 import { sfx, placeNext } from './audio';
 import * as T from './terrain';
+import { eyeOf } from './moveplay';
 
 /** Pings: the most a player may send in `win` seconds, how long a mark stays (s), how long an enemy body's mark follows it while it is
  *  seen (s), the gap (s) inside which a second tap makes the first a "Danger here", how far the crosshair is read (m), and how near to an
@@ -56,7 +57,7 @@ export interface Frame { t: number; p: [number, number, number]; q: [number, num
 export interface Ev { t: number; dmg: number; kill: number; what: string }
 export interface Best { score: number; t0: number; t1: number; kills: number; kind: string; what: string; side: number; frames: Frame[] }
 interface State {
-  p: Map<number, Stat>; t: Map<number, Stat>; meter: Map<number, number>; hp: WeakMap<Unit, number>;
+  p: Map<number, Stat>; t: Map<number, Stat>; meter: Map<number, number>; hp: WeakMap<Unit, number>; max: WeakMap<Unit, number>;
   pings: Ping[]; sent: number[]; last: Ping | null; srv: Map<number, number[]>;
   ev: Ev[]; frames: Frame[]; best: Best | null; due: { at: number; score: number; t0: number; t1: number; kills: number; what: string } | null; recT: number; lastKind: string;
   wheel: { held: number; open: boolean; sel: number; mx: number; my: number }; swap: { list: Unit[]; sel: number; for: number };
@@ -64,7 +65,7 @@ interface State {
 const ST = new WeakMap<Game, State>();
 function st(g: Game): State {
   let s = ST.get(g);
-  if (!s) ST.set(g, s = { p: new Map(), t: new Map(), meter: new Map(), hp: new WeakMap(), pings: [], sent: [], last: null, srv: new Map(), ev: [], frames: [], best: null, due: null, recT: 0, lastKind: '',
+  if (!s) ST.set(g, s = { p: new Map(), t: new Map(), meter: new Map(), hp: new WeakMap(), max: new WeakMap(), pings: [], sent: [], last: null, srv: new Map(), ev: [], frames: [], best: null, due: null, recT: 0, lastKind: '',
     wheel: { held: 0, open: false, sel: -1, mx: 0, my: 0 }, swap: { list: [], sel: 0, for: -1 } });
   return s;
 }
@@ -97,14 +98,14 @@ export function flowBuilding(g: Game, b: Building, from: Unit | Building | null)
 /** Ore banked by a worker (Game.bank). */
 export function flowOre(g: Game, u: Unit, n: number) { if (!(n > 0) || !rules(g) || !personIn(g)) return; const s = st(g), pid = whoOf(g, u); (pid >= 0 ? row(s.p, pid) : row(s.t, u.team)).ore += n; }
 /** Each tick where the rules run: health that came back on any body is healing. It goes to a driven Support body of the same side close
- *  enough (the nearest), else to the side's own row if the body is nobody's; a driven body's own slow mend with no healer near is not counted. */
+ *  enough (the nearest, never the body itself), else to the side's own row if the body is nobody's; a driven body's own mend is not counted. */
 export function flowTick(g: Game) {
   if (!rules(g) || !personIn(g)) return; const s = st(g); let healers: Unit[] | null = null;
   for (const u of g.units) {
-    if (!u.alive) continue; const was = s.hp.get(u); s.hp.set(u, u.hp); if (was === undefined || !(u.hp > was + 1e-6)) continue; const add = u.hp - was;
+    if (!u.alive) continue; const was = s.hp.get(u), wasMax = s.max.get(u); s.hp.set(u, u.hp); s.max.set(u, u.maxHp); if (was === undefined || wasMax !== u.maxHp || !(u.hp > was + 1e-6)) continue; const add = u.hp - was;   // a body whose most health changed (a form, an upgrade) is not healed
     if (!healers) healers = g.units.filter(h => h.alive && whoOf(g, h) >= 0 && KIT[h.kind]?.role === 'Support');
     let by: Unit | null = null, bd = HEAL.reach;
-    for (const h of healers) { if (h.team !== u.team) continue; const d = Math.hypot(h.pos.x - u.pos.x, h.pos.z - u.pos.z); if (d <= bd) { bd = d; by = h; } }
+    for (const h of healers) { if (h.team !== u.team || h === u) continue; const d = Math.hypot(h.pos.x - u.pos.x, h.pos.z - u.pos.z); if (d <= bd) { bd = d; by = h; } }
     if (by) row(s.p, whoOf(g, by)).heal += add; else if (whoOf(g, u) < 0) row(s.t, u.team).heal += add;
   }
 }
@@ -320,3 +321,12 @@ export function bestOf(g: Game): Best | null { const s = ST.get(g); if (!s) retu
 /** For the tests: puts a staged event into the record. */
 export function stageEvent(g: Game, e: Ev) { const s = st(g); s.ev.push(e); }
 export const eventsOf = (g: Game) => ST.get(g)?.ev || [];
+/** For the tests and pictures: turns the driven body's view to look at a point, from its real eye. */
+export function faceAt(g: Game, x: number, y: number, z: number) { const me = g.me; if (!me) return; const ey = me.pos.y + eyeOf(g, me) + (me.alt || 0); g.yaw = Math.atan2(x - me.pos.x, z - me.pos.z); g.pitch = Math.atan2(y - ey, Math.hypot(x - me.pos.x, z - me.pos.z)); g.mdx = g.mdy = 0; }
+/** For the tests: open flat ground away from buildings, rocks and seams, near (x, z) if it can. */
+export function openGround(g: Game, x0: number, z0: number): [number, number] {
+  for (let r = 0; r < 300; r += 6) for (let a = 0; a < 6.28; a += .5) { const x = x0 + Math.sin(a) * r, z = z0 + Math.cos(a) * r;
+    if (!g.buildings.some(b => Math.hypot(b.pos.x - x, b.pos.z - z) < 110) || g.buildings.some(b => Math.hypot(b.pos.x - x, b.pos.z - z) < 30) || g.props.some(p => p.alive && Math.hypot(p.x - x, p.z - z) < p.r + 26) || g.ores.some(n => Math.hypot(n.pos.x - x, n.pos.z - z) < 20)) continue;
+    let flat = true; for (let k = -24; k <= 24 && flat; k += 4) for (let j = -24; j <= 24 && flat; j += 8) if (T.h(x + j, z + k) !== 0) flat = false; if (flat) return [x, z]; }
+  return [x0, z0];
+}

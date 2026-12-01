@@ -269,6 +269,7 @@ vec4 bloomAt(vec2 p, float e){
   return vec4(col,sp);
 }
 #endif
+uniform float uTopQ;   // [topdown] stage Q bench key: bases under the crew (src/topdown/look.ts, baseQ)
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
 #ifdef GROUND
@@ -432,6 +433,8 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** [topdown] stage Q bench key (src/topdown/look.ts `baseQ`). */
+  uTopQ: { value: 1 },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how

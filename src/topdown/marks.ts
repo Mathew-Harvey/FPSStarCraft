@@ -91,7 +91,7 @@ function make(g: Game) {
       fragmentShader: `uniform float uTime,uW,uCore,uPer; varying float vD; varying float vSide; varying vec3 vC; ${INK_GLSL}
         void main(){ float f=fract(vD/uPer-uTime*1.4); float dash=smoothstep(0.,.06,f)*(1.-smoothstep(.56,.62,f));
           float s=abs(vSide)*uW, core=1.-smoothstep(uCore-.5,uCore+.5,s), edge=1.-smoothstep(uW-1.,uW,s);
-          float al=dash*edge*mix(.5,.62,core)*smoothstep(.35,1.3,vD); if(al<.01) discard;
+          float al=dash*edge*mix(.55,.78,core)*smoothstep(.35,1.3,vD); if(al<.01) discard;
           gl_FragColor=vec4(mix(INK,vC,core),al); }` });
     ribs = new THREE.Mesh(rg, rm); ribs.frustumCulled = false; ribs.renderOrder = 41; ribs.layers.set(L_FX); g.scene.add(ribs);
   });
@@ -124,7 +124,7 @@ export function paths(g: Game, C: Command, on: boolean): boolean {
   if (!marks) make(g);
   const t = g.pipe.time, dt = lastT < 0 ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t;
   const pxm = 900 / (2 * C.h), mpp = 1 / pxm;   // HUD pixels a metre, near the middle of the view
-  U.uTime.value = t; U.uRes.value.set(g.pipe.w, g.pipe.h); const k = SHARED.uPx.value; U.uW.value = 2.25 * k; U.uCore.value = 1.25 * k; U.uPer.value = 17 * mpp;
+  U.uTime.value = t; U.uRes.value.set(g.pipe.w, g.pipe.h); const k = SHARED.uPx.value; U.uW.value = 3 * k; U.uCore.value = 1.75 * k;   // 3.5 px of colour in a 6 px ink edge: 2.5 px at 55% was lost on the ground in the pictures U.uPer.value = 17 * mpp;
   // ---- ribbons
   const P = rg!.getAttribute('position') as THREE.BufferAttribute, B = rg!.getAttribute('aB') as THREE.BufferAttribute, D = rg!.getAttribute('aD') as THREE.BufferAttribute, Cc = rg!.getAttribute('aC') as THREE.BufferAttribute;
   let n = 0; ST.length = 0;

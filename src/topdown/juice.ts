@@ -120,6 +120,13 @@ function onFall(b: Building) {
 }
 const live = () => on && !!SW.juice && !!G && !G.noRender && !G.evq && G.cmd.on && !G.cmd.map;
 function attach(g: Game) {
+  // HitFx grows its stars with distance so they read across the yard in first person; from above that made one star cover a squad.
+  // While the view is up the growth is undone, so a star is about .6 m (and never under 10 px: see star() for the far stops).
+  const st0 = (g.fx as any).star.bind(g.fx);
+  (g.fx as any).star = (p: THREE.Vector3, size: number, col: number, life?: number) => {
+    if (live()) { const f = Math.max(1, g.cam.position.distanceTo(p) / 13) ** .75; size = Math.min(size * f, Math.max(size * 1.5, 5 / pxm())) / f; }
+    st0(p, size, col, life);
+  };
   const fx = g.fx as any, hit = fx.hit.bind(fx), kill = fx.kill.bind(fx), G2 = g as any, ex = G2.explode.bind(g), kb = G2.killBuilding.bind(g);
   // ours runs inside offDice: the HUD's floating words jitter with Math.random, and a first flash makes a white copy of a material
   fx.hit = (u: Unit, amt: number, from: any, crit = false, sh = false) => { hit(u, amt, from, crit, sh); if (live()) offDice(() => onHit(u, amt, from, crit, sh)); };

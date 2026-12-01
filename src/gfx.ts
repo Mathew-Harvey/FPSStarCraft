@@ -300,9 +300,9 @@ void main(){
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
     if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,.8,min(1.,cut*1.6)); } }
   // [topdown] (stage T) the same dots on a flier over one of the listed bodies (w < 0): only well above that body's ground, and the dots
-  // that stay keep their tone (a flier is a body and stays bright). A walker never reaches that height, so nothing dots itself. A flier's
-  // shared kit paint (a Hopper's hull, uFig 0) counts too; buildings (.5) keep to the branch above.
-  if(uTop>0.&&(uFig>=.75||uFig<.25)){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
+  // that stay keep their tone (a flier is a body and stays bright). A walker never reaches that height, so nothing dots itself. Any paint
+  // counts: a Hopper's or a Gadfly's hull is kit paint the Ironhold yard shares (uFig 0 or .5), not a body's own skin.
+  if(uTop>0.){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; vec2 Y=uTopSY[i]; if(S.w>=0.||vW.y<Y.x+3.4) continue; vec2 gp=vW.xz+sd.xz*((vW.y-Y.y)/max(-sd.y,.05)); cut=max(cut,-S.w*(1.-smoothstep(.55,1.,length(gp-S.xy)/S.z))); }
     if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.36,cut)) discard; } }
 #endif

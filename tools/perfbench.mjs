@@ -7,7 +7,8 @@
 // finished before the clock is read. The page's own animation loop is held off while the bench runs, so nothing else is drawn in between.
 // This machine draws in software (no real GPU): absolute times are slow, compare runs by ratio.
 // Run: npm run build && node tools/perfbench.mjs [sides, e.g. 0,1,2] [frames] [quality 0-3, default 1 = Low: High draws a frame in about ten seconds here]
-//   OUT=file.md also writes the table as Markdown. SHOTS=dir saves one picture of each scene.
+//   OUT=file.md also writes the table as Markdown. SHOTS=dir saves one picture of each scene. AB=n adds n pairs of blocks timing the
+//   shadow map at 2048 against 1024 texels in the same page (SCENES=quiet runs only that scene).
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -16,7 +17,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const SIDES = (process.argv[2] || '0,1,2').split(',').map(Number), N = +(process.argv[3] || 300), Q = +(process.argv[4] ?? 1), SHOTS = process.env.SHOTS || '', OUT = process.env.OUT || '';
-const NAMES = ['Ironhold', 'Veyl', 'Gloam'];
+const NAMES = ['Ironhold', 'Veyl', 'Gloam'], AB_BLOCKS = +(process.env.AB || 0) * 2;
 /** The built game to serve: dist/ unless DIST names another copy (a saved build from before a change, to compare against). */
 const DIST = resolve(process.env.DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')), TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', webp: 'image/webp', wasm: 'application/wasm', json: 'application/json' };
 const srv = createServer((req, res) => { const path = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'play.html', file = join(DIST, path);
@@ -43,7 +44,7 @@ try {
       window.stepB = (n, draw) => { const g = __ore.game, S = __ore.split(); for (let i = 0; i < n; i++) { if (g.phase === 'card') g.phase = 'play'; S?.f0(1 / 60); g.noRender = !draw; g.up0(1 / 60); } g.noRender = false; };
       window.benchRun = false;
     });
-    const scenes = ['quiet', 'fight', 'command'];
+    const scenes = (process.env.SCENES || 'quiet,fight,command').split(',');
     for (const sc of scenes) {
       console.log(`(${NAMES[F]} ${sc}: staging)`);
       await p.evaluate(([sc, F]) => {
@@ -75,6 +76,15 @@ try {
         for (const [t, c, tr] of r) { times.push(t); calls.push(c); tris.push(tr); }
       }
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/${NAMES[F].toLowerCase()}-${sc}.jpg`, type: 'jpeg', quality: 80 });
+      // AB=1: the same scene again with the shadow map at 2048 and at 1024 texels in turn, blocks of 6 frames, so a busy machine slows
+      // both alike; the frames that draw the shadow map are counted on their own (Low draws it every third frame).
+      if (process.env.AB) { const ab = { 2048: [], 1024: [] };
+        const nab = { off: [], on: [] }, NF = +(process.env.NORMFAR || 60);
+        for (let blk = 0; blk < AB_BLOCKS; blk++) { const S = blk % 2 ? 1024 : 2048, nf = blk % 2 ? NF : 0; await p.evaluate(([S, nf]) => { __ore.pipe.setShadowSize(S); __ore.pipe.normFar = nf; }, [S, nf]);
+          for (let i = 0; i < 6; i++) { const r = await p.evaluate(() => { const P = __ore.pipe, gl = P.renderer.getContext(), px = new Uint8Array(4), sh = P.frameN % P.shadowEvery === 0; const t0 = performance.now(); stepB(1, true); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [performance.now() - t0, sh]; }); if (r[1]) ab[S].push(r[0]); else nab[nf ? 'on' : 'off'].push(r[0]); } }
+        await p.evaluate(() => { __ore.pipe.setShadowSize(1024); __ore.pipe.normFar = 0; });
+        const m = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] ?? 0; };
+        console.log(`${NAMES[F].padEnd(8)} ${sc.padEnd(8)} shadow frames: 2048 median ${m(ab[2048]).toFixed(1)} ms (${ab[2048].length}), 1024 median ${m(ab[1024]).toFixed(1)} ms (${ab[1024].length}), ratio ${(m(ab[1024]) / m(ab[2048])).toFixed(2)}; other frames: normal pass to the far end ${m(nab.off).toFixed(1)} ms, to ${NF} m ${m(nab.on).toFixed(1)} ms, ratio ${(m(nab.on) / m(nab.off)).toFixed(2)}`); }
       const q = (a, f) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
       const row = { side: NAMES[F], scene: sc, med: q(times, .5), p95: q(times, .95), calls: Math.round(q(calls, .5)), tris: Math.round(q(tris, .5)) };
       rows.push(row); console.log(`${row.side.padEnd(8)} ${row.scene.padEnd(8)} median ${row.med.toFixed(1).padStart(6)} ms  p95 ${row.p95.toFixed(1).padStart(6)} ms  calls ${String(row.calls).padStart(5)}  triangles ${row.tris}`);

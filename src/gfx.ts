@@ -709,6 +709,8 @@ export class Pipeline {
     setLight(12); this.light();
   }
 
+  /** How far the normal pass draws, in metres (0: as far as the camera). */
+  normFar = 0;
   /** The shadow map's size in texels a side (stage 10: Low picture quality uses 1024, the others 2048). */
   shadowSize = 2048;
   private shadowTarget(S: number) {
@@ -783,7 +785,11 @@ export class Pipeline {
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);
     r.setRenderTarget(this.rtC); r.setClearColor(0xffdc94, 1); r.clear(); r.render(scene, cam);
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
+    // The normal picture (for the ink lines inside a shape) can stop short of the colour picture's far end (normFar metres; 0 is no limit):
+    // past it, things are culled from this pass and the edges come from depth alone. Low picture quality uses this (stage 10).
+    const far0 = cam.far, nf = this.normFar > 0 && !(cam as any).isOrthographicCamera && this.normFar < far0; if (nf) { cam.far = this.normFar; cam.updateProjectionMatrix(); }
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
+    if (nf) { cam.far = far0; cam.updateProjectionMatrix(); }
 
     const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();

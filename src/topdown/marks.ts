@@ -120,7 +120,7 @@ const ST: { x: number; z: number; c: number[] }[] = [];
 /** Draws the marks and the picked crew's ribbons for this frame. False when the bench switch is off, so the old lines draw instead. */
 export function paths(g: Game, C: Command, on: boolean): boolean {
   if (!SW.marks) { if (marks) marks.visible = ribs!.visible = false; return false; }
-  if (!on) { if (marks) marks.visible = ribs!.visible = false; live.length = 0; lastT = -1; return true; }
+  if (!on) { if (marks) marks.visible = ribs!.visible = false; live.length = 0; lastT = -1; C.ribbons = 0; return true; }
   if (!marks) make(g);
   const t = g.pipe.time, dt = lastT < 0 ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t;
   const pxm = 900 / (2 * C.h), mpp = 1 / pxm;   // HUD pixels a metre, near the middle of the view
@@ -146,7 +146,7 @@ export function paths(g: Game, C: Command, on: boolean): boolean {
     }
     const b = C.selB, r = b && C.rally.get(b); if (b && r) { const [x, z] = C.rallyAt(r); seg(b.pos.x, b.pos.z, x, z, 0, STEP_COL.r); ST.push({ x, z, c: [-1, 0, 0] }); }
   }
-  ribs!.visible = n > 0; rg!.setDrawRange(0, n * 6);
+  ribs!.visible = n > 0; rg!.setDrawRange(0, n * 6); C.ribbons = n;
   for (const a of [P, B, D, Cc]) { a.needsUpdate = true; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 4 * a.itemSize); }
   // ---- marks: the ones still running, then the stops and the flag for this frame
   const A0 = aI[0], A1 = aI[1], A2 = aI[2]; let m = 0;

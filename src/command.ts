@@ -92,6 +92,8 @@ export class Command {
 
   constructor(private g: Game) { }
   /** The player is out of their body and giving orders. */
+  /** Ribbon segments drawn from above this frame (src/topdown/marks.ts), in place of the thin lines; the tests read it. */
+  ribbons = 0;
   get on() { return this.zt >= ZOOM.lift; }
   /** The whole map is up. */
   get map() { return this.zt >= ZOOM.map; }

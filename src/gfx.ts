@@ -125,7 +125,7 @@ const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 // [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
-uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX;
+uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -357,8 +357,10 @@ void main(){
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
   // [topdown] seen from above a body takes light on its top and a hard bright edge along its top left, fixed to the camera, at any hour
-  if(tF>0.){ col+=tF*base*.38*smoothstep(.3,.85,wn.y); vec3 Lb=normalize(vec3(-.35,.8,-.48));
-    col+=tF*smoothstep(.56,.64,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
+  // [topdown] (stage M1) dark paint (dk 1) gets a cool grey floor on that top light, and a wider rim, since a multiplied lift gives indigo nothing
+  if(tF>0.){ float dk=(1.-smoothstep(.14,.42,dot(base,vec3(.3,.59,.11))))*uTopM.x;
+    col+=tF*(base*.38*smoothstep(.3,.85,wn.y)+vec3(.15,.14,.17)*dk*smoothstep(-.1,.8,wn.y)); vec3 Lb=normalize(vec3(-.35,.8,-.48));
+    col+=tF*smoothstep(.56-.14*dk,.64-.12*dk,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
@@ -423,7 +425,7 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
-  uTop: { value: 0 }, uTopG: { value: 1 }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
    *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
   uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };

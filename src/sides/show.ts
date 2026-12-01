@@ -313,7 +313,8 @@ function placePiece(g: Game, v: THREE.Object3D, root: THREE.Object3D, veyl: bool
   const c = box.getCenter(new THREE.Vector3()), cl = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   // the pieces are built about 0.3 m ahead of their root: the root sits that far behind the front of the view model
   // a Veyl piece sits at the hand (the right, low); a Gloam one between the jaws, low: at the bottom of the view, under its middle third
-  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), veyl ? cl(box.max.y - (box.max.y - box.min.y) * .2, -.3, -.12) : cl(c.y, -.24, -.2), cl(box.min.z + .24, -.45, -.1));
+  // with room to spare for the view model's bob (a hovering sac's piece rose into the middle third on the crest of its bob)
+  const at = new THREE.Vector3(veyl ? cl(c.x, .14, .3) : cl(c.x, -.04, .04), veyl ? cl(box.max.y - (box.max.y - box.min.y) * .2, -.3, -.12) : cl(c.y, -.27, -.23), cl(box.min.z + .24, -.45, -.1));
   const hold = new THREE.Group(); hold.position.copy(at); hold.scale.setScalar(veyl ? .5 : .45); hold.add(root); g.cam.add(hold);
   hold.traverse(o => { o.layers.mask = mask; o.userData.kit = true; const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 20; } });
   // the view model's rest pose to follow from: a body drawn a moment ago is still coming up (src/gunplay.ts vmPose lowers it by drawT), so

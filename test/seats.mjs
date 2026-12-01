@@ -24,19 +24,22 @@ async function open(side) {
   await p.waitForFunction(() => !document.getElementById('artLoad') && __ore.game.me, null, { timeout: 900000 });
   await p.evaluate(() => {
     const g = __ore.game; g.introT = 0; g.hourFix = 15; g.wxFix = 'clear'; g.truce = true;
-    window.step = n => { const g = __ore.game; for (let i = 0; i < n; i++) { if (g.phase === 'card') g.phase = 'play'; __ore.split()?.frame(1 / 30); g.noRender = i < n - 1; g.update(1 / 30); } g.noRender = false; };
+    window.step = (n, drawn = 1) => { const g = __ore.game; for (let i = 0; i < n; i++) { if (g.phase === 'card') g.phase = 'play'; __ore.split()?.frame(1 / 30); g.noRender = i < n - drawn; g.update(1 / 30); } g.noRender = true; };
+    // the page's own frame loop keeps running the match, but draws nothing between the test's steps (each step draws its last `drawn` frames,
+    // and the view model's own motion runs only in drawn frames): three
+    // pages drawing all the time on the software renderer made this test run far past its time
     step(30);
     window.drive = (kind, out = 30) => {
       const g = __ore.game, me0 = g.me, hq = g.buildings.find(b => b.team === me0.team), eh = g.buildings.find(b => b.team !== me0.team && b.alive);
       let dx = eh.pos.x - hq.pos.x, dz = eh.pos.z - hq.pos.z; const L = Math.hypot(dx, dz); dx /= L; dz /= L; window.dx = dx; window.dz = dz;
       const H = __ore.split()?.host || g, u0 = H.spawn(kind, me0.team, hq.pos.x + dx * out, hq.pos.z + dz * out); step(10); const me = g.uById?.get(u0.id) || g.units.find(u => u.id === u0.id) || u0; g.jumpCd = 0; g.possess(me, true); g.phase = 'play'; step(4);
-      face(); for (let i = 0; i < 6; i++) { step(30); face(); } return g.me && g.me.kind;
+      face(); for (let i = 0; i < 6; i++) { step(30, 0); face(); } return g.me && g.me.kind;
     };
     window.face = () => { const g = __ore.game; g.yaw = Math.atan2(window.dx, window.dz); g.pitch = -.05; g.lmb = g.rmb = false; g.mdx = g.mdy = 0; };
   });
   // BEFORE=1: the view as it was before stage 9b's fit (no view-model fit, no raised camera, no wider view), to measure the shares it had
   if (process.env.BEFORE) await p.evaluate(() => { const S = __seats; for (const k in S.VM_FIT) delete S.VM_FIT[k]; S.BODY_CAM.eye = 0; S.BODY_CAM.fov = 0; });
-  await p.mouse.move(640, 360); await p.waitForTimeout(400);
+  await p.mouse.move(640, 360);
   return p;
 }
 /** The view model alone (layer 2) drawn on magenta: its share of the screen and of the centre box (the middle third across and up). */
@@ -44,8 +47,8 @@ const measure = p => p.evaluate(() => {
   const g = __ore.game, rd = __ore.pipe.renderer, cam = g.cam, gl = rd.getContext(), was = cam.layers.mask;
   cam.layers.set(2); rd.setRenderTarget(null); rd.setClearColor(0xff00ff, 1); rd.clear(); rd.render(g.scene, cam); cam.layers.mask = was;
   const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  let vm = 0, mid = 0; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw / 3 && x < bw * 2 / 3 && y > bh / 3 && y < bh * 2 / 3) mid++; }
-  return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible) };
+  let vm = 0, mid = 0; const box = [1e9, -1, 1e9, -1]; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y * bw + x) * 4; if (px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245) continue; vm++; if (x > bw / 3 && x < bw * 2 / 3 && y > bh / 3 && y < bh * 2 / 3) { mid++; box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], bh - 1 - y); box[3] = Math.max(box[3], bh - 1 - y); } }
+  return { kind: g.me.kind, vm: +(vm / (bw * bh) * 100).toFixed(2), mid: +(mid / (bw * bh / 9) * 100).toFixed(2), fov: +cam.fov.toFixed(1), camY: +(cam.position.y - (g.me.pos.y || 0) - (g.me.alt || 0)).toFixed(2), seen: Object.keys(g.vm).filter(k => g.vm[k].visible), box: mid ? box : null };
 });
 /** The seat's frame piece alone: everything else on the camera (the view model, its pieces, the height mark) hidden for one measure. */
 const measureFrame = async p => {
@@ -53,7 +56,7 @@ const measureFrame = async p => {
     for (const k in g.vm) hide(g.vm[k]); for (const c of g.cam.children) if (!c.userData.style) { if (c === g.vmBox) { for (const d of c.children) if (!d.userData.style) hide(d); } else hide(c); } });
   const r = await measure(p); await p.evaluate(() => { for (const o of __hid) o.visible = true; }); return r;
 };
-const settle = async (p, n = 20) => { await p.evaluate(n => { step(n); face(); }, n); await p.waitForTimeout(300); };
+const settle = async (p, n = 20) => { await p.evaluate(n => { step(n, Math.min(n, 16)); face(); step(2, 2); }, n); };
 const want = k => !ONLY.length || ONLY.includes(k);
 const FRAMES = !!process.env.FRAMES && !!SHOTS;
 const shot = (p, name) => SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 80 }) : null;
@@ -63,7 +66,7 @@ async function seats(p, kinds) {
     await settle(p, 20); await shot(p, `seat-${k}-idle`);
     const fr = await measureFrame(p); check(fr.vm > 0 && fr.vm < 8, `${k}'s seat frame covers ${fr.vm}% of the screen (above 0, under 8%) and ${fr.mid}% of the centre box`);
     await p.evaluate(() => { const g = __ore.game; g.keys.add('KeyW'); for (let i = 0; i < 14; i++) { g.mdx = 26; step(1); } g.keys.delete('KeyW'); });
-    await p.waitForTimeout(150); await shot(p, `seat-${k}-turning`); await p.evaluate(() => { __ore.game.mdx = 0; step(20); face(); }); }
+    await shot(p, `seat-${k}-turning`); await p.evaluate(() => { __ore.game.mdx = 0; step(20); face(); }); }
 }
 /** A close-fighting family's hit (a body 2.5 m ahead in the crosshair) and its miss (nothing there), pictured just after the stroke lands. */
 async function strokes(p, kind) {
@@ -84,7 +87,9 @@ async function strokes(p, kind) {
 
 try {
   // every Gloam body a person can drive
-  const gp = await open(2);
+  // the three sides' pages load at once (in one browser): loading the art and starting a match is most of this test's time
+  const needI = want('breacher'), needV = want('cantor') || want('swift');
+  const [gp, ipP, vpP] = await Promise.all([open(2), needI ? open(0) : null, needV ? open(1) : null]);
   const kinds = await gp.evaluate(() => Object.keys(__ore.reg.UNIT).filter(k => __ore.reg.UNIT[k].team === 2))
     || ['grazer', 'snapper', 'quillback', 'blister', 'mulcher', 'keeper', 'shellback', 'lobber', 'needler', 'smother', 'seeder', 'husk', 'gnatwing', 'bloater', 'sower', 'pup', 'hooksail', 'drifter', 'lookoutsac'];
   for (const kind of kinds) {
@@ -93,26 +98,26 @@ try {
     await settle(gp, 40);
     if (SHOTS) await gp.screenshot({ path: `${SHOTS}/rest-${kind}.jpg`, type: 'jpeg', quality: 80 });
     const r = await measure(gp);
-    check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}`);
+    check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}${r.box ? ` (in the centre box: x ${r.box[0]}-${r.box[1]}, y ${r.box[2]}-${r.box[3]} from the top)` : ''}`);
   }
   if (FRAMES) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
-    await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); await gp.waitForTimeout(200); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
+    await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
     check(rings === 1, `the arc guide shows one landing ring while a Lobber holds fire (${rings})`); }
   await gp.close();
   if (want('breacher')) {
-    const ip = await open(0); await ip.evaluate(() => drive('breacher')); await settle(ip, 40);
+    const ip = ipP; await ip.evaluate(() => drive('breacher')); await settle(ip, 40);
     if (SHOTS) await ip.screenshot({ path: `${SHOTS}/rest-breacher.jpg`, type: 'jpeg', quality: 80 });
     const r = await measure(ip);
     check(r.vm < T.breacher && r.mid === 0, `breacher at rest: the shield covers ${r.vm}% of the screen (under ${T.breacher}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}`);
     if (FRAMES) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
       await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.keys.add('KeyC'); g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); g.keys.add('KeyC'); } });
-      await ip.waitForTimeout(200); const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
+      const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
       check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
     await ip.close();
   }
   // the Veyl: a staged blade hit and miss, a flier's view pitching with its climb and dive
   if (want('cantor') || want('swift')) {
-    const vp = await open(1);
+    const vp = vpP;
     const r = await strokes(vp, 'cantor');
     check(!r.no && r.hit.last !== 'miss' && r.hit.marks > 0 && r.hit.pulls === 1, `a Cantor's blade swing at a body 2.6 m ahead lands (${r.hit?.last}), steps in (${r.hit?.pulls} pull) and leaves its stroke mark (${r.hit?.marks})${r.hit?.held === null ? '' : `, the view held: ${r.hit?.held}`}`);
     check(!r.no && r.miss.last === 'miss', `the same swing at nothing is a miss (${r.miss?.last})`);
@@ -124,7 +129,7 @@ try {
       return { up: +up.toFixed(3), down: +down.toFixed(3), alt: [a0, a1, a2, a3].map(a => +a.toFixed(1)) }; });
     check(!!fl && fl.up > .01 && fl.down < -.01 && Math.abs(fl.alt[3] - fl.alt[2]) < 1, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad), its height ${fl?.alt?.join(' to ')} m (the last after the server's snapshots)`);
     if (FRAMES) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
-      await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); }); await vp.waitForTimeout(200);
+      await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); });
       const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });
       check(rings === 1, `the slam guide shows where a Reedwalker's slam lands while it winds up (${rings})`); }
     await vp.close();

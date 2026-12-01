@@ -27,10 +27,12 @@ interface Live { el: HTMLElement; id: string }
 interface State {
   bar: HTMLElement; tip: HTMLElement; help: HTMLElement; groups: HTMLElement; aim: HTMLElement; mnote: HTMLElement | null;
   placed: boolean; cardKey: string; pickKey: string; rects: { id: string; x0: number; y0: number; x1: number; y1: number }[]; rectKey: string; dirty: boolean;
-  wipes: Live[]; pick: { hp?: HTMLElement; hpT?: HTMLElement; en?: HTMLElement; st?: HTMLElement; pps?: [HTMLElement, Unit][]; q0?: HTMLElement }; last: number; cdWas: Map<string, number>; blink: Map<string, number>; slimWas: boolean; roundWas: boolean; altWas: boolean; topWas: boolean; hurtWas: boolean;
+  wipes: Live[]; pick: { hp?: HTMLElement; hpT?: HTMLElement; en?: HTMLElement; st?: HTMLElement; pps?: [HTMLElement, Unit][]; q0?: HTMLElement }; last: number; cdWas: Map<string, number>; blink: Map<string, number>; slimWas: boolean; roundWas: boolean; altWas: boolean; topWas: boolean; hurtWas: boolean; openAt: number; openG: number; ordered: boolean;
   home: { cpan: [Node, Node | null, string]; ccard: [Node, Node | null, string]; keys: [Node, Node | null, string] } | null;
 }
 const ST = new WeakMap<Hud, State>();
+/** How long the key hints stay up on their own, the first three times the view is opened (seconds). */
+const HINT_T = 8;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const bldPic = new Map<string, string>();
 /** A building's picture: its map picture from above (the HUD has one per kind), as an image address kept once made. */
@@ -45,7 +47,7 @@ function state(hud: Hud): State {
   const hit = mk('td-hit'); hit.dataset.cb = 'td:bar';
   bar.append(groups, tip, aim, help, hit);
   ui.insertBefore(bar, h.$('ccur'));
-  s = { bar, tip, help, groups, aim, mnote: null, placed: false, cardKey: '', pickKey: '', rects: [], rectKey: '', dirty: true, wipes: [], pick: {}, last: 0, cdWas: new Map(), blink: new Map(), slimWas: false, roundWas: false, altWas: false, topWas: false, hurtWas: false, home: null };
+  s = { bar, tip, help, groups, aim, mnote: null, placed: false, cardKey: '', pickKey: '', rects: [], rectKey: '', dirty: true, wipes: [], pick: {}, last: 0, cdWas: new Map(), blink: new Map(), slimWas: false, roundWas: false, altWas: false, topWas: false, hurtWas: false, openAt: 0, openG: 0, ordered: false, home: null };
   ST.set(hud, s); return s;
 }
 /** Moves the HUD's picked panel, card and key row into the belt (and gives them the belt's classes), or puts them back as they were. */
@@ -195,7 +197,8 @@ export function belt(hud: Hud, g: Game): boolean {
   if (!slim) { if (!s.bar.hidden) s.bar.hidden = true; return false; }
   if (s.bar.hidden) s.bar.hidden = false;
   // a fresh opening of the view counts toward the hints shown unasked
-  if (now - s.last > .6) { PREF.opens++; savePrefs(); } s.last = now;
+  if (now - s.last > .6) { PREF.opens++; savePrefs(); s.openAt = now; s.openG = g.time; s.ordered = false; } s.last = now;
+  if (g.rmb || g.pressed.has('Mouse2') || C.aim) s.ordered = true;
   h.vis('cnote', false); h.vis('caim', false); h.vis('cpan', true); h.vis('ccard', true);
   pick(h, g, s); card(h, g, s, now);
   if (SW.groups) { if (groupsRow(h, g, s.groups)) s.dirty = true; } else if (s.groups.firstChild) { s.groups.innerHTML = ''; s.dirty = true; }
@@ -210,7 +213,9 @@ export function belt(hud: Hud, g: Game): boolean {
   if (tip) { const r = s.rects.find(x => x.id === on)!, br = s.bar.getBoundingClientRect(), R = h.root.getBoundingClientRect(), k = h.scale || 1, left = (br.left - R.left) / k, bw = br.width / k;
     const x = Math.max(-left + 8, Math.min(bw - 280, (r.x0 + r.x1) / 2 - left - 140)); const v = x.toFixed(0) + 'px'; if (s.tip.style.left !== v) s.tip.style.left = v; }
   // the key hints: the first three openings, or while "?" is pointed at or / is held
-  const hints = PREF.opens <= 3 || on === 'td:help' || K.has('Slash');
+  // the first three openings show them for 8 s (of play or of the clock, whichever runs out first) or until the first order
+  const fresh = PREF.opens <= 3 && (!SW.keys || (now - s.openAt < HINT_T && g.time - s.openG < HINT_T && !s.ordered));
+  const hints = fresh || on === 'td:help' || K.has('Slash');
   h.set('ckeysBar', hints ? keysHtml(g) : '', true); h.vis('ckeysBar', hints && !tip && !C.aim);
   const ah = aimHtml(C); h.set('tdAim', ah, true); s.aim.hidden = !ah || !!tip;
   return true;

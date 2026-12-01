@@ -100,6 +100,18 @@ const CSS = `
 .hud.cmdv.td-top #hurt,.hud.cmdv.td-top #hurtDir{display:none!important}
 .td-belt.td-hurt .td-card .cb.td-jump{animation:tdRim 1.2s ease-in-out infinite}
 @keyframes tdRim{0%,100%{box-shadow:inset 0 0 0 3px var(--red),inset 0 0 0 7px #3a1414,3px 4px 0 var(--ink)}50%{box-shadow:inset 0 0 0 4px #ff8a7a,inset 0 0 0 8px #5a1a16,0 0 16px 4px rgba(255,75,58,.75),3px 4px 0 var(--ink)}}
+/* the squad's question box from above: a small card at the left above the belt (320 x 96), the feed above it, the goal list away */
+.hud.cmdv.td-slim .callout{left:28px;top:auto;bottom:146px;width:320px;height:96px;margin-left:0;overflow:hidden}
+.hud.cmdv.td-slim .callout .frame{width:46px;height:46px;border-width:3px;box-shadow:3px 3px 0 var(--mag)}
+.hud.cmdv.td-slim .callout .bub{left:56px;width:264px;height:96px;box-sizing:border-box;padding:3px 9px 0;font-size:13px;line-height:1.1;border-width:3px;box-shadow:none;overflow:hidden}
+.hud.cmdv.td-slim .callout .bub::before{left:-14px;top:14px;border-width:7px}
+.hud.cmdv.td-slim .callout .bub h5{font-size:10px;margin:0}
+.hud.cmdv.td-slim .callout #callText{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.hud.cmdv.td-slim .callout .ckeys{gap:8px;margin-top:3px;font-size:11px;letter-spacing:.04em}
+.hud.cmdv.td-slim .callout .ckeys b{font-size:12px;padding:0 5px;border-width:2px;box-shadow:none;margin-right:3px}
+.hud.cmdv.td-slim .callout .tm{height:3px}
+.hud.cmdv.td-slim:has(#callout:not([hidden])) .feed{bottom:256px}
+.hud.cmdv.td-slim:has(#callout:not([hidden])) .objs{display:none}
 /* the round map */
 .hud.cmdv.td-round .mini{display:none}
 .td-mini{display:none;left:26px;top:20px;width:214px;height:214px;border-radius:50%;border:4px solid var(--ink);background:#0b0a0f;overflow:hidden;box-shadow:inset 0 0 0 2px var(--paper),4px 5px 0 var(--ink)}

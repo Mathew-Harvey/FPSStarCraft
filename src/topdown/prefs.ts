@@ -8,7 +8,7 @@ try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o.bar === 'cl
 export function savePrefs() { try { localStorage.setItem(KEY, JSON.stringify(PREF)); } catch { /* private window */ } }
 
 /** The bench switch: one key per part of the command view's new look, so each can be turned off for before and after pictures. */
-export const SW: Record<string, number> = (() => { const g = globalThis as any; const s = g.__oreTop || (g.__oreTop = {}); for (const [k, v] of Object.entries({ belt: 1, mini: 1, groups: 1, plates: 1, rings: 1, aim: 1, chips: 1, hurt: 1, fit: 1 })) if (s[k] === undefined) s[k] = v; return s; })();
+export const SW: Record<string, number> = (() => { const g = globalThis as any; const s = g.__oreTop || (g.__oreTop = {}); for (const [k, v] of Object.entries({ belt: 1, mini: 1, groups: 1, plates: 1, rings: 1, aim: 1, chips: 1, hurt: 1, keys: 1, fit: 1 })) if (s[k] === undefined) s[k] = v; return s; })();
 
 /** Adds the "Command bar" row to the Options screen, after the touch controls row. */
 function optionsRow() {

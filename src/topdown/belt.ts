@@ -16,6 +16,7 @@ import { ck } from '../keys';
 import { icon, aimMark, hasPic, ORDER_PIC } from './icons';
 import { PREF, SW, savePrefs } from './prefs';
 import { addStyle } from './style';
+import { groupsRow } from './groups';
 import { statusWords } from '../hud';
 
 /** The HUD's own helpers, which are private to it: the belt writes through them so the HUD's change cache stays right. */
@@ -63,8 +64,6 @@ function place(h: HudIn, s: State, slim: boolean) {
   s.cardKey = s.pickKey = ''; s.dirty = true;
 }
 
-const RANK = ['attack', 'move', 'stop', 'hold', 'patrol', 'gather', 'build', 'release', 'board', 'unload', 'rally', 'cancel', 'back'];
-const rank = (id: string) => { const i = RANK.indexOf(id); return i < 0 ? 99 : i; };
 const isMake = (id: string) => /^(tr|up|bd|ba):/.test(id);
 /** The price written in a button's words ("60 ore · 50 Flux"), as numbers for the cost chip. */
 const priceIn = (sub: string): [number, number] | null => { const m = /(\d+) ore(?: · (\d+) Flux)?/.exec(sub); return m ? [+m[1], +(m[2] || 0)] : null; };
@@ -95,7 +94,7 @@ function card(h: HudIn, g: Game, s: State, now: number) {
   for (const b of cards) { if (!b.id.startsWith('ab:')) continue; const was = s.cdWas.get(b.id) || 0, cd = b.cd || 0; if (was > 0 && cd <= 0) s.blink.set(b.id, now + .45); s.cdWas.set(b.id, cd); }
   const key = cards.map((b, i) => `${b.id}|${b.key}|${b.off ? 1 : 0}${b.on ? 1 : 0}${i === C.padFocus ? 1 : 0}|${b.cd ? Math.ceil(b.cd) : 0}|${b.ready ?? ''}/${b.of ?? ''}|${(s.blink.get(b.id) || 0) > now ? 1 : 0}`).join(';') + (fight ? '#f' : '') + '#' + (cards.length ? '' : ck('fp'));
   if (key === s.cardKey) return; s.cardKey = key; s.dirty = true;
-  const idx = new Map(cards.map((b, i) => [b, i])), orders = cards.filter(b => !b.id.startsWith('ab:') && !isMake(b.id) && b.id !== 'jump').sort((a, b) => rank(a.id) - rank(b.id));
+  const idx = new Map(cards.map((b, i) => [b, i])), orders = cards.filter(b => !b.id.startsWith('ab:') && !isMake(b.id) && b.id !== 'jump');
   const abs = cards.filter(b => b.id.startsWith('ab:')), makes = cards.filter(b => isMake(b.id)), jump = cards.find(b => b.id === 'jump');
   const grp = (list: Btn[]) => list.length ? `<div class="td-grp">${list.map(b => slot(h, C, b, idx.get(b)!, s, now)).join('')}</div>` : '';
   const parts = [grp(makes), grp(orders), grp(abs)].filter(Boolean);
@@ -180,8 +179,9 @@ function measure(h: HudIn, s: State) {
 /** The belt, called by the HUD's command view each frame. Returns true when it drew the bar, so the HUD skips the old panel and card. */
 export function belt(hud: Hud, g: Game): boolean {
   const h = hin(hud), C = g.cmd, s = state(hud), now = performance.now() / 1000;
-  const slim = PREF.bar === 'slim' && !!SW.belt && !C.map && !C.caster;
+  const slim = PREF.bar === 'slim' && !!SW.belt && !C.map && !C.caster, round = slim && !!SW.mini;
   if (slim !== s.slimWas) { s.slimWas = slim; h.root.classList.toggle('td-slim', slim); }
+  if (round !== s.roundWas) { s.roundWas = round; h.root.classList.toggle('td-round', round); }
   place(h, s, slim);
   if (!slim) { if (!s.bar.hidden) s.bar.hidden = true; return false; }
   if (s.bar.hidden) s.bar.hidden = false;
@@ -189,6 +189,7 @@ export function belt(hud: Hud, g: Game): boolean {
   if (now - s.last > .6) { PREF.opens++; savePrefs(); } s.last = now;
   h.vis('cnote', false); h.vis('caim', false); h.vis('cpan', true); h.vis('ccard', true);
   pick(h, g, s); card(h, g, s, now);
+  if (SW.groups) { if (groupsRow(h, g, s.groups)) s.dirty = true; } else if (s.groups.firstChild) { s.groups.innerHTML = ''; s.dirty = true; }
   const K = g.keys, alt = K.has('AltLeft') || K.has('AltRight'); if (alt !== s.altWas) { s.altWas = alt; s.bar.classList.toggle('td-alt', alt); }
   // the clock wipes
   if (s.wipes.length) for (const w of s.wipes) { const b = C.card.find(x => x.id === w.id), a = b && abilityOf(b.id.split(':')[1], b.id.split(':')[2]), max = b?.cdMax || a?.cd || 1, f = b && b.cd ? Math.max(0, Math.min(1, b.cd / max)) : 0, v = (f * 360).toFixed(0) + 'deg'; if (w.el.style.getPropertyValue('--p') !== v) w.el.style.setProperty('--p', v); }

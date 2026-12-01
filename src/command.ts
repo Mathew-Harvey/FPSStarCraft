@@ -58,6 +58,8 @@ export class Command {
   known(b: Building) { const g = this.g, I = g.intel; return I.seen[I.ix(g.myTeam)].has(b.id) || g.fog.sees(b.pos.x, b.pos.z); }
   /** Set by the HUD: turns a cursor spot on the full map into a spot on the ground. */
   mapPt: ((x: number, y: number) => [number, number] | null) | null = null;
+  /** Set by the round map (src/topdown/minimap.ts) while it is up: a cursor spot on it as a spot on the ground, or null off it. */
+  miniPt: ((x: number, y: number) => [number, number] | null) | null = null; private miniDrag = false;
   /** No way up for this screen: the second half of a split screen has no mouse to point with. */
   locked = false;
   /** Someone watching from above (src/watch.ts moves the camera): nothing to pick or order, and nothing is hidden. */
@@ -186,6 +188,15 @@ export class Command {
       if (p && P.has('Mouse2')) { if (this.aim) { this.aim = null; sfx.cancel(); } else if (this.sel.size) this.order(p[0], p[1], null, shift); else if (this.selB) this.setRally(p[0], p[1], null); }
       this.wasL = false; this.drag = null; return;
     }
+    // the round map: a click looks there (held, the view follows the cursor across it), a right click sends the picked crew or sets the
+    // rally point, and an order waiting for a spot can be given on it
+    { const p = this.miniPt?.(this.cx, this.cy);
+      if (this.miniDrag && g.lmb && p) { this.focus.set(p[0], 0, p[1]); return; } this.miniDrag = false;
+      if (p && (P.has('Mouse0') || P.has('Mouse2'))) {
+        if (P.has('Mouse0')) { P.delete('Mouse0'); if (this.aim && this.aim.k !== 'stake') this.useAim(p[0], p[1], null, shift); else { this.focus.set(p[0], 0, p[1]); this.miniDrag = true; } }
+        if (P.has('Mouse2')) { P.delete('Mouse2'); if (this.aim) { this.aim = null; sfx.cancel(); } else if (this.sel.size) this.order(p[0], p[1], null, shift); else if (this.selB) this.setRally(p[0], p[1], null); }
+        this.drag = null; this.box = null; this.wasL = false; return;
+      } }
     // an order from the card waiting for a spot: a left click gives it, a right click drops it
     if (this.aim) {
       const on = this.ground(this.cx, this.cy, P3);
@@ -338,6 +349,7 @@ export class Command {
     if (id.startsWith('q:')) { if (this.selB) this.cancel(this.selB, +id.slice(2)); return; }
     if (id === 'td:fp') { this.land(this.g.me); return; }
     if (id.startsWith('td:p:')) { this.pickOne(+id.slice(5)); return; }
+    if (id.startsWith('td:g:')) { this.recall(+id.slice(5)); return; }
     if (id.startsWith('td:')) return;
     const b = this.card.find(x => x.id === id); if (b) this.press(b);
   }
@@ -442,14 +454,19 @@ export class Command {
       const code = ck('g' + ((i + 1) % 10)); if (!code || !P.has(code)) continue; P.delete(code); const G = this.groups[i], n = (i + 1) % 10;
       if (ctrl) { G.us = [...this.sel]; G.b = this.sel.size ? null : this.selB; g.hud.feed('Groups', G.us.length || G.b ? `Group ${n}: ${G.us.length ? G.us.length + ' picked' : BLD[G.b!.kind].name}.` : `Group ${n} emptied.`, ''); sfx.select(); continue; }
       if (shift) { for (const u of this.sel) if (!G.us.includes(u)) G.us.push(u); if (this.sel.size) G.b = null; g.hud.feed('Groups', `Group ${n}: ${G.us.length} picked.`, ''); sfx.select(); continue; }
-      G.us = G.us.filter(u => this.mine(u)); if (G.b && !G.b.alive) G.b = null;
-      if (!G.us.length && !G.b) { sfx.deny(); continue; }
-      const twice = g.pipe.time - this.groupT < .45 && this.groupLast === i; this.groupT = g.pipe.time; this.groupLast = i;
-      this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; if (G.us.length) for (const u of G.us) this.sel.add(u); else this.selB = G.b;
-      // Pressed twice quickly: the view goes to them.
-      if (twice) { let x = 0, z = 0; if (G.us.length) { for (const u of G.us) { x += u.pos.x; z += u.pos.z; } x /= G.us.length; z /= G.us.length; } else { x = G.b!.pos.x; z = G.b!.pos.z; } this.focus.set(x, 0, z); if (this.map) this.zt = this.back >= ZOOM.near && this.back <= ZOOM.far ? this.back : .5; }
-      sfx.select();
+      this.recall(i);
     }
+  }
+  /** Picks control group `i` (its number key, or its chip on the belt); a second time soon after, the view goes to them. */
+  recall(i: number) {
+    const g = this.g, G = this.groups[i]; if (!G) return;
+    G.us = G.us.filter(u => this.mine(u)); if (G.b && !G.b.alive) G.b = null;
+    if (!G.us.length && !G.b) { sfx.deny(); return; }
+    const twice = g.pipe.time - this.groupT < .45 && this.groupLast === i; this.groupT = g.pipe.time; this.groupLast = i;
+    this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; if (G.us.length) for (const u of G.us) this.sel.add(u); else this.selB = G.b;
+    // Pressed twice quickly: the view goes to them.
+    if (twice) { let x = 0, z = 0; if (G.us.length) { for (const u of G.us) { x += u.pos.x; z += u.pos.z; } x /= G.us.length; z /= G.us.length; } else { x = G.b!.pos.x; z = G.b!.pos.z; } this.focus.set(x, 0, z); if (this.map) this.zt = this.back >= ZOOM.near && this.back <= ZOOM.far ? this.back : .5; }
+    sfx.select();
   }
   /** A face in the picked block was clicked: just that body, or with Ctrl every picked body of its kind. */
   private pickOne(id: number) {

@@ -22,7 +22,7 @@ const CSS = `
 .td-st.bad{color:#ff8a7a}.td-st.good{color:var(--teal)}
 .td-many{display:grid;grid-template-columns:repeat(6,40px);grid-auto-rows:36px;gap:0 4px}
 .td-pp{position:relative;width:40px;height:34px;border:2px solid var(--ink);border-radius:4px;background:#2b2740;overflow:hidden}
-.td-pp img{width:100%;height:30px;object-fit:cover;object-position:50% 18%;display:block;transform:scale(2.1);transform-origin:50% 16%}
+.td-pp img{width:100%;height:30px;object-fit:cover;object-position:50% 18%;display:block;transform:scale(1.45);transform-origin:50% 22%}
 .td-pp i{position:absolute;left:0;right:0;bottom:0;height:4px;background:#140d0c}.td-pp i b{display:block;height:100%;background:var(--grn)}.td-pp i b.lo{background:var(--red)}
 .td-more{display:flex;align-items:center;justify-content:center;font-family:var(--display);font-size:17px;color:var(--paper);border:2px dashed #5a4b5e;border-radius:4px;height:34px}
 .td-pick .queue{position:absolute;left:66px;bottom:0;display:flex;gap:4px}

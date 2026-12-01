@@ -21,6 +21,7 @@ import { sfx, drillSound } from './audio';
 import { TOP, SW } from './topdown';
 import { FOGSHEET, SEEN_A } from './topdown/fogsheet';
 import { onBelt } from './topdown/belt';
+import { lift as liftOf } from './topdown/air';
 
 /** Leading in person. Fighters the game is driving, within `reach` metres of a body one of their own side's players is driving, deal `dmg`
  *  times their damage and take `guard` times what hits them. Set both to 1 to switch it off. */
@@ -252,7 +253,7 @@ export class Command {
     const g = this.g, s = [0, 0], pxm = g.hud.H / (2 * this.h); let best: Unit | null = null, bd = 1e9;
     for (const u of g.units) {
       if (own ? !this.mine(u) : (!u.alive || u.inside || !isEnemy(u.team, g.myTeam) || !g.fog.sees(u.pos.x, u.pos.z) || !seenBy(g, g.myTeam, u))) continue; const st = UNIT[u.kind];
-      if (!this.screen(u.pos.x, st.bodyY, u.pos.z, s)) continue; const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
+      if (!this.screen(u.pos.x, st.bodyY + liftOf(u, g), u.pos.z, s)) continue;   // a flier is picked where its body is drawn (src/topdown/air.ts) const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
     }
     return best;
   }
@@ -271,7 +272,7 @@ export class Command {
   }
   private pickBox(q: [number, number, number, number], add: boolean) {
     const g = this.g, s = [0, 0], got: Unit[] = [];
-    for (const u of g.units) if (this.mine(u) && this.screen(u.pos.x, UNIT[u.kind].bodyY, u.pos.z, s) && s[0] >= q[0] && s[0] <= q[2] && s[1] >= q[1] && s[1] <= q[3]) got.push(u);
+    for (const u of g.units) if (this.mine(u) && this.screen(u.pos.x, UNIT[u.kind].bodyY + liftOf(u, g), u.pos.z, s) && s[0] >= q[0] && s[0] <= q[2] && s[1] >= q[1] && s[1] <= q[3]) got.push(u);
     // A box with fighters in it takes the fighters and leaves the workers at their seams.
     const fight = got.filter(u => !isWorker(u.kind)), take = fight.length ? fight : got; this.aim = null; this.menu = ''; this.sub = null;
     if (!add) this.sel.clear(); if (take.length) { this.selB = null; for (const u of take) this.sel.add(u); sfx.select(); }

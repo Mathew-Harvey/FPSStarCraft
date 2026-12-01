@@ -85,6 +85,17 @@ try {
   }
   const p = first;
   await p.setViewportSize({ width: 1600, height: 900 }); await settle(p);
+  // ---- the health number (#whoHp) is the body's health rounded up: at the start, after a hit, and after a swap into another body
+  // (it stayed at 45 for a whole match until stage 13's last fix)
+  const hpNow = () => p.evaluate(() => ({ shown: document.getElementById('whoHp').textContent, hp: __ore.game.me.hp, kind: __ore.game.me.kind }));
+  const hpOk = (r) => r.shown === String(Math.max(0, Math.ceil(r.hp)));
+  { const r = await hpNow(); check(hpOk(r), `the health number reads ${r.shown} for a ${r.kind} on ${r.hp.toFixed(1)} health`); }
+  await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, u = H.units.find(x => x.id === g.me.id); H.damage(u, 23.4, null); step(4); face(); }); await p.waitForTimeout(300);
+  { const r = await hpNow(); check(hpOk(r) && r.hp < 200, `after a hit of 23.4 it reads ${r.shown} (health ${r.hp.toFixed(1)})`); }
+  await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, u = H.spawn('breacher', g.myTeam, g.me.pos.x + 4, g.me.pos.z + 2); step(4); const me = g.uById?.get(u.id) || u; me.hp = Math.round(me.maxHp * .61) + .3; g.jumpCd = 0; g.possess(me, true); step(6); face(); }); await p.waitForTimeout(300);
+  { const r = await hpNow(); check(hpOk(r) && r.kind === 'breacher', `after a swap into a ${r.kind} on ${r.hp.toFixed(1)} health it reads ${r.shown}`); }
+  await p.evaluate(() => { const g = __ore.game; g.damage(g.me, 11.2, null); step(4); face(); }); await p.waitForTimeout(300);
+  { const r = await hpNow(); check(hpOk(r), `after a hit in the new body it reads ${r.shown} (health ${r.hp.toFixed(1)})`); }
   // ---- the key hints switch: Always shows the row, Never hides it, First matches hides it here (three matches played) until a new key joins
   const hintRow = () => p.evaluate(() => { const e = document.getElementById('hint'); return { on: __ore.hud.hintsShown, seen: !e.hidden && e.getClientRects().length > 0 }; });
   const pick = async (i) => { await p.evaluate(i => document.querySelectorAll('#hintPick button')[i].click(), i); await settle(p, 2); return hintRow(); };

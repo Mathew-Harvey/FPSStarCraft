@@ -1,7 +1,7 @@
 // The fallen step back (stage L2 of the command view design, gap 9). HitFx keeps a dead body's own paint while it lies in the fight, and
 // look.ts tagged that paint as a figure (uFig 1: lifted, rimmed), so from above five fallen read as bright as six standing. While the view
-// is up, .8 s after a body falls its meshes swap to dim copies of their materials: colour times .8 with 60% of its colour taken out (the figure lift is gone too),
-// glow times .8, and uFig 0 so the figure lift and rim leave it. The copies are kept by source material (a few dozen at most), made inside
+// is up, .8 s after a body falls its meshes swap to dim copies of their materials: colour times VALUE (round 3: 1.6) with 60% of its colour taken out (the figure lift is gone too),
+// glow times VALUE, and uFig 0 so the figure lift and rim leave it. The copies are kept by source material (a few dozen at most), made inside
 // offDice, each with uColor, uFig and uEmis objects of its own (a copy otherwise shares its uniform objects with the material it came from,
 // see look.ts). The swap is undone the frame the view lands, when the body is taken out of the scene, or if it stands up again.
 //
@@ -15,12 +15,13 @@ import { offDice, PRE_DRAW } from '../gfx';
 import { SW } from './switch';
 
 const DIM_AFTER = .8, GREY = .6;   // the design said .45; from above that left a fallen Linesman a black hole (median 57 on ground 141), see stage notes
-// Round 3 (stage N2, __oreTop.fall3): .8 made the fallen darker than a scorch (36 on ground 74) and piled them into one black heap; .95
-// keeps them readable as bodies. The copies are kept per value, so the bench key can flip between the two.
-const VALUE_L = .8, VALUE3 = .95;
+// Round 3 (stage N2, __oreTop.fall3): .8 made the fallen darker than a scorch (36 on ground 74) and piled them into one black heap. The
+// design asked .95; measured, that moved the dark of a fallen Linesman only from 28 to 31 (stageN/log-n5.txt and log-n6.txt, the body's pixels darker than
+// .8 of the ground), so it is 1.6 (about 38, its brightest tenth still under 45% of a standing body's). With the key at 0 it is .8 again.
+const VALUE_L = .8, FALL = { value: 1.6 }; (globalThis as any).__oreFallenV = FALL;   // the bench can try other values live
 let G: Game | null = null;
-const COPIES = [new Map<THREE.Material, THREE.Material>(), new Map<THREE.Material, THREE.Material>()];
-let COPY = COPIES[1], VALUE = VALUE3;
+const COPIES = new Map<number, Map<THREE.Material, THREE.Material>>();
+let VALUE = FALL.value, COPY = new Map<THREE.Material, THREE.Material>(); COPIES.set(VALUE, COPY);
 const ORIG = new WeakMap<THREE.Object3D, [THREE.Mesh, THREE.Material][]>();
 const DOWN: { u: Unit; o: THREE.Object3D; t: number }[] = [];
 /** What fallen.ts did last frame, for the bench. */
@@ -56,7 +57,7 @@ function undim(g: Game | null, o: THREE.Object3D) {
 // Before each draw: dim what has lain .8 s, put back what has gone or stood up, and everything when the view is down.
 PRE_DRAW.push(() => {
   const g = G; if (!g || !DOWN.length) { STAT.down = STAT.dim = 0; return; }
-  { const k = SW.fall3 !== 0 ? 1 : 0; if (COPY !== COPIES[k]) { for (const d of DOWN) undim(g, d.o); COPY = COPIES[k]; VALUE = k ? VALUE3 : VALUE_L; } }
+  { const v = SW.fall3 !== 0 ? FALL.value : VALUE_L; if (v !== VALUE) { for (const d of DOWN) undim(g, d.o); VALUE = v; let c = COPIES.get(v); if (!c) COPIES.set(v, c = new Map()); COPY = c; } }
   const up = !!SW.fallen && !g.evq && g.cmd.on && !g.cmd.map, t = g.pipe.time; let n = 0;
   for (let i = DOWN.length - 1; i >= 0; i--) {
     const d = DOWN[i];
@@ -67,5 +68,5 @@ PRE_DRAW.push(() => {
   }
   // bodies that fell in an earlier look from above and lie on after the view landed: forget them once the view has been down a while
   if (!up && DOWN.length > 40) DOWN.splice(0, DOWN.length - 40);
-  STAT.down = DOWN.length; STAT.dim = n; STAT.copies = COPIES[0].size + COPIES[1].size;
+  STAT.down = DOWN.length; STAT.dim = n; STAT.copies = [...COPIES.values()].reduce((a, c) => a + c.size, 0);
 });

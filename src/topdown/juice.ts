@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game';
 import type { Command } from '../command';
-import { offDice, L_FX, PRE_DRAW, V3 } from '../gfx';
+import { offDice, L_FX, PRE_DRAW, V3, M } from '../gfx';
 import { UNIT, Unit, Building, fac } from '../data';
 import { unitRule } from '../core/registry';
 import { isEnemy } from '../core/sides';
@@ -119,6 +119,43 @@ function onFall(b: Building) {
   bump(g, C!, b.pos.x, b.pos.z, 1.2);
 }
 const live = () => on && !!SW.juice && !!G && !G.noRender && !G.evq && G.cmd.on && !G.cmd.map;
+
+// ---------------------------------------------------------------- a blast sized for the height (stage L1, __oreTop.blast)
+// Game.explode sizes its smoke, burst, scorch and crater for first person; the near stop shows only 19 m top to bottom, so one grenade
+// buried a quarter of the screen and left a black star (40 s) and a ring of orange rocks (150 s). While the view is up the four calls get
+// smaller arguments (the old function still runs, so it rolls the same dice), and a pass before each draw shortens what is left over:
+// smoke gone at three quarters of its life, scorch gone after 12 s, a crater a bare blot (no rocks) gone after 20 s, the scorch paint
+// softened. The pools' own clocks are left alone, so which pool slot is reused, and whether a new crater has to be made (three.js draws
+// a UUID from Math.random for it), is the same as with the view down. Everything is put back the frame the view lands.
+// Sizes follow the view being up, not the frame being drawn: a scorch made on a skipped frame stays on screen for seconds.
+const upB = () => on && !!SW.blast && !!G && !G.evq && G.cmd.on && !G.cmd.map;
+const SCORCH_TOP = new THREE.Color(0x5a4038), SCORCH0 = new THREE.Color(); let scorchSet = false;
+const HELD = new Set<{ m: THREE.Object3D; t: number }>(), CR_S = new WeakMap<THREE.Object3D, THREE.Vector3>();
+const SC_AGE = 12, CR_AGE = 20, FADE = 2;
+function leftovers(g: Game) {
+  const a = upB(), sc = M.scorch?.uniforms?.uColor?.value as THREE.Color | undefined;
+  if (sc) { if (a && !scorchSet) { SCORCH0.copy(sc); sc.copy(SCORCH_TOP); scorchSet = true; } else if (!a && scorchSet) { sc.copy(SCORCH0); scorchSet = false; } }
+  if (!a) {
+    if (HELD.size) for (const h of HELD) {
+      if (h.t <= 0) continue; const m = h.m; m.visible = true;
+      if ('s' in h) { if (h.t >= 4) { const s = (h as any).s; m.scale.set(s, s, 1); } }
+      else { for (const c of m.children) c.visible = true; const s0 = CR_S.get(m); if (s0) m.scale.copy(s0); }
+    }
+    HELD.clear(); return;
+  }
+  // smoke and fire puffs: drawn on three quarters of their clock (the game sets their size again every frame, so nothing to put back)
+  for (const f of g.puffs) if (f.t > 0) { const k = (1 - f.t / f.life) / .75; if (k >= 1) f.m.scale.setScalar(.001); else { const s = f.s * (.4 + k) * (1 - k * k); f.m.scale.set(s, s, s); } }
+  for (const s of g.scorch) if (s.t > 0) {
+    const age = 40 - s.t; HELD.add(s); if (age >= SC_AGE) { s.m.visible = false; continue; }
+    s.m.visible = true; const k = Math.min(1, (SC_AGE - age) / FADE, s.t / 4) * s.s; s.m.scale.set(k, k, 1);
+  }
+  for (const c of g.craters) if (c.t > 0) {
+    const age = 150 - c.t, m = c.m; HELD.add(c); for (let i = 1; i < m.children.length; i++) m.children[i].visible = false;
+    if (age < CR_AGE - FADE) { let s0 = CR_S.get(m); if (!s0) CR_S.set(m, s0 = new THREE.Vector3()); s0.copy(m.scale); }
+    if (age >= CR_AGE) { m.visible = false; continue; }
+    m.visible = true; const s0 = CR_S.get(m); if (s0 && age > CR_AGE - FADE) m.scale.copy(s0).multiplyScalar(Math.max(.001, (CR_AGE - age) / FADE));
+  }
+}
 function attach(g: Game) {
   // HitFx grows its stars with distance so they read across the yard in first person; from above that made one star cover a squad.
   // While the view is up the growth is undone, so a star is about .6 m (and never under 10 px: see star() for the far stops).
@@ -133,6 +170,13 @@ function attach(g: Game) {
   fx.kill = (u: Unit, from: any) => { kill(u, from); if (live()) offDice(() => onKill(u)); };
   G2.explode = (p: THREE.Vector3, team: number, dmg: number, radius: number, from: any, mode: any = false) => { ex(p, team, dmg, radius, from, mode); if (live()) offDice(() => onBlast(p, team, radius, mode)); };
   G2.killBuilding = (b: Building) => { const was = b.alive; kb(b); if (was && live()) offDice(() => onFall(b)); };
+  // L1: a blast's smoke, burst, scorch and crater sized for the height (see upB above)
+  const pf = G2.puff.bind(g), pw = G2.pow.bind(g), sa = G2.scorchAt.bind(g), cr = G2.crater.bind(g);
+  G2.puff = (p: THREE.Vector3, n: number, size: number, mat?: THREE.Material, up?: number, spread?: number, life?: number) => pf(p, n, upB() ? size * .6 : size, mat, up, spread, life);
+  G2.pow = (p: THREE.Vector3, size: number, mode?: number) => pw(p, upB() ? size * .55 : size, mode);
+  G2.scorchAt = (p: THREE.Vector3, size: number) => sa(p, upB() ? size * .5 : size);
+  G2.crater = (p: { x: number; z: number }, r: number) => cr(p, upB() ? r * .6 : r);
+  PRE_DRAW.push(() => leftovers(g));
   // tracers at least 2.5 px wide from above (the octahedron is a metre across at scale 1)
   PRE_DRAW.push(() => { if (!live()) return; const w = 2.5 / pxm(); for (const t of g.tracers) if (t.t > 0 && t.m.visible && t.m.scale.x < w) { t.m.scale.x = t.m.scale.z = w; } });
 }

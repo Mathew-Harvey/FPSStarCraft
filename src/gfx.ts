@@ -426,8 +426,8 @@ void main(){
 #endif
   col=mix(col,base*1.08,em);
 #ifndef BLOOM
-  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.2,nU),uTopU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ;   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
-    float pU=uTop*uTopM.y*uTopQ*uTopU*wU*step(.25,uFig)*(1.-step(.75,uFig))*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.36,.3,nU)/max(dot(col,vec3(.3,.59,.11)),.01)),pU); }   // [topdown] (stage U1, U2) the pad tops out lower by night; a building's glowing panel that faces up (a roof or dome light) tops out like it
+  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.15,nU),uTopU*wU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ;   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
+    float pU=uTop*uTopM.y*uTopQ*uTopU*wU*step(.25,uFig)*(1.-step(.75,uFig))*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.31,.3,nU)/max(dot(col,vec3(.3,.59,.11)),.01)),pU); }   // [topdown] (stage U1, U2) the pad tops out lower by night; a building's glowing panel that faces up (a roof or dome light) tops out like it
 #endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.

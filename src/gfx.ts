@@ -350,8 +350,8 @@ void main(){
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); vec3 hT=mix(uAmbT,uSunT,wl);
     // [topdown] from above the hour is told in value more than hue: whatever is not a body takes half the tint's colour, and a building's
-    // paint keeps its own colour at night (its tint pulled 45% toward white)
-    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),.45*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
+    // paint keeps its own colour at night (its tint pulled 60% toward white)
+    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),.6*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
     col*=mix(hT,vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
@@ -370,20 +370,22 @@ void main(){
   if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
     float tp=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06; tp=max(tp,P.w*(1.-smoothstep(.55,1.,dd))); }
     // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
-    // (by night, read from uTopG, a quarter more comes out, so the ground is a dull dark and not electric blue)
-    vec3 tg=mix(col,vec3(tL),min(1.,.5+.25*clamp((uTopG-1.)*1.5,0.,1.)+.45*smoothstep(.4,.8,ts)))*vec3(.97,.97,1.04);
+    // (by night, read from uTopG, nearly all of it comes out: the post pass's curve multiplies whatever hue is left in a dark, so a
+    // ground with any blue in it turns electric blue)
+    float nt=clamp((uTopG-1.)*2.,0.,1.);
+    vec3 tg=mix(col,vec3(tL),min(1.,.5+.45*nt+.45*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
 #if defined(GROUND)
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
     col=mix(col,mix(tg,col,.05*tp)*tk*uTopG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
-    vec3 tc=mix(col,vec3(tL),.55+.35*smoothstep(.4,.8,ts))*vec3(.97,.97,1.04);
+    vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
     col=mix(col,tc*tk*uTopG,uTop);
 #ifdef BLOOM
     col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),.25*uTop);
 #endif
 #else
-    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.5)*tk*uTopG*.85,uTop);   // set dressing (buttes, rocks, props): half its colour out, squeezed like the ground and a step under it
+    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*uTopG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
@@ -402,7 +404,7 @@ void main(){
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
   // The map view looks straight down through all of it from high up, so weather is kept from blotting it out.
   float d=length(vP); vec3 fc=mix(uFog,uFogS,pow(max(dot(vP/d,normalize(vL)),0.),3.));
-  fc=mix(fc,vec3(dot(fc,vec3(.3,.59,.11))),.6*uTop*(1.-step(.75,uFig)));   // [topdown] from above the air over the land is grey, not the hour's blue or red
+  fc=mix(fc,vec3(dot(fc,vec3(.3,.59,.11))),.85*uTop*(1.-step(.75,uFig)));   // [topdown] from above the air over the land is grey, not the hour's blue or red
   float e0=exp(-.16*max(cameraPosition.y,0.)), e1=exp(-.16*max(vW.y,0.)), dy=vW.y-cameraPosition.y, hk=abs(dy)<.05?e0:(e0-e1)/(.16*dy);
   float od=isOrthographic?d*uFogK*min(uFogD,1.3):d*(uFogK*uFogD+uMist*hk*step(1e-6,uFogK));
   col=mix(col,fc,(1.-exp(-od))*.92*(1.-em*.6));

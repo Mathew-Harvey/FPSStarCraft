@@ -1,6 +1,8 @@
 // Stage 9b in the browser (src/seats.ts, src/sides/show.ts, src/game.ts camera block): the view model's share of the screen at rest for
 // every Gloam body and the Breacher (none of it in the centre box, the middle third of the width and height; under 10% of the screen for a
 // Gloam body and under 14% for the Breacher), a staged blade hit and miss, and a flier's view pitching with its climb and dive.
+// With FRAMES=1 (and SHOTS) it also saves each vehicle's and flier's seat (idle and turning), each close-fighting family's hit and miss,
+// and one arc guide a side.
 // Run with: npm run build && node test/seats.mjs   (SHOTS=dir saves pictures; ONLY=kind,kind measures only those)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -45,6 +47,31 @@ const measure = p => p.evaluate(() => {
 });
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n); face(); }, n); await p.waitForTimeout(300); };
 const want = k => !ONLY.length || ONLY.includes(k);
+const FRAMES = !!process.env.FRAMES && !!SHOTS;
+const shot = (p, name) => SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 80 }) : null;
+/** Each seat of this page's side: idle, then turning (the mouse swung right for half a second) and climbing for a flier. */
+async function seats(p, kinds) {
+  for (const k of kinds) { const got = await p.evaluate(k => drive(k), k); if (got !== k) { console.log(`(no seat picture for ${k}: got ${got})`); continue; }
+    await settle(p, 20); await shot(p, `seat-${k}-idle`);
+    await p.evaluate(() => { const g = __ore.game; g.keys.add('KeyW'); for (let i = 0; i < 14; i++) { g.mdx = 26; step(1); } g.keys.delete('KeyW'); });
+    await p.waitForTimeout(150); await shot(p, `seat-${k}-turning`); await p.evaluate(() => { __ore.game.mdx = 0; step(20); face(); }); }
+}
+/** A close-fighting family's hit (a body 2.5 m ahead in the crosshair) and its miss (nothing there), pictured just after the stroke lands. */
+async function strokes(p, kind) {
+  const r = { kind };
+  if (await p.evaluate(k => drive(k), kind) !== kind) return { kind, no: true };
+  r.hit = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, me = g.me, f = H.spawn(me.team === 0 ? 'snapper' : 'linesman', g.buildings.find(b => b.team !== me.team && b.alive).team, me.pos.x + window.dx * 2.6, me.pos.z + window.dz * 2.6);
+    f.hp = f.maxHp = 1e6; f.cd = 99; f.pilot = 99; window.__dummy = f.id; g.truce = false; if (H !== g) H.truce = false; step(6); face();
+    const S = __sideShow.sideState(g), p0 = S.pulls; S.gap = 0; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1;
+    for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'chain' || S.last === 'true' || S.last === 'miss') landed = i; }
+    return { last: S.last, pulls: S.pulls - p0, marks: __sideShow.strokeMarks(g), held: g.fx.holding?.() ?? null }; });
+  await shot(p, `stroke-${kind}-hit`);
+  r.miss = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g; for (const u of [...H.units, ...g.units]) if (u.id === window.__dummy) { u.alive = false; u.hp = 0; } step(30); face(); g.pitch = .25;
+    const S = __sideShow.sideState(g); S.gap = 0; S.step = 0; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1; for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'miss' || S.last === 'chain') landed = i; }
+    step(2); return { last: S.last }; });
+  await shot(p, `stroke-${kind}-miss`); await p.evaluate(() => { const g = __ore.game; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; step(20); face(); });
+  return r;
+}
 
 try {
   // every Gloam body a person can drive
@@ -59,13 +86,37 @@ try {
     const r = await measure(gp);
     check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}`);
   }
+  if (FRAMES) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
+    await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); await gp.waitForTimeout(200); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
+    check(rings === 1, `the arc guide shows one landing ring while a Lobber holds fire (${rings})`); }
   await gp.close();
   if (want('breacher')) {
     const ip = await open(0); await ip.evaluate(() => drive('breacher')); await settle(ip, 40);
     if (SHOTS) await ip.screenshot({ path: `${SHOTS}/rest-breacher.jpg`, type: 'jpeg', quality: 80 });
     const r = await measure(ip);
     check(r.vm < T.breacher && r.mid === 0, `breacher at rest: the shield covers ${r.vm}% of the screen (under ${T.breacher}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}`);
+    if (FRAMES) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
+      await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.keys.add('KeyC'); g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); g.keys.add('KeyC'); } });
+      await ip.waitForTimeout(200); const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
+      check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
     await ip.close();
+  }
+  // the Veyl: a staged blade hit and miss, a flier's view pitching with its climb and dive
+  if (want('cantor') || want('swift')) {
+    const vp = await open(1);
+    const r = await strokes(vp, 'cantor');
+    check(!r.no && r.hit.last !== 'miss' && r.hit.marks > 0 && r.hit.pulls === 1, `a Cantor's blade swing at a body 2.6 m ahead lands (${r.hit?.last}), steps in (${r.hit?.pulls} pull) and leaves its stroke mark (${r.hit?.marks})${r.hit?.held === null ? '' : `, the view held: ${r.hit?.held}`}`);
+    check(!r.no && r.miss.last === 'miss', `the same swing at nothing is a miss (${r.miss?.last})`);
+    const fl = await vp.evaluate(() => { if (drive('swift') !== 'swift') return null; const g = __ore.game; g.me.alt = 6; step(10); face();
+      g.keys.add('Space'); let up = 0; for (let i = 0; i < 18; i++) { step(1); up = Math.max(up, __seats.seatTilt(g).climb); } g.keys.delete('Space');
+      g.keys.add('ControlLeft'); let down = 0; for (let i = 0; i < 18; i++) { step(1); down = Math.min(down, __seats.seatTilt(g).climb); } g.keys.delete('ControlLeft'); step(20);
+      return { up: +up.toFixed(3), down: +down.toFixed(3) }; });
+    check(!!fl && fl.up > .01 && fl.down < -.01, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad)`);
+    if (FRAMES) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
+      await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); }); await vp.waitForTimeout(200);
+      const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });
+      check(rings === 1, `the slam guide shows where a Reedwalker's slam lands while it winds up (${rings})`); }
+    await vp.close();
   }
 } finally { await b.close(); }
 console.log(fail.length ? `${fail.length} FAILED` : 'all passed'); process.exit(fail.length ? 1 : 0);

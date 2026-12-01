@@ -21,8 +21,8 @@ export const isLow = (kind: string) => (UNIT[kind as keyof typeof UNIT]?.eye ?? 
 export const isTall = (kind: string) => (UNIT[kind as keyof typeof UNIT]?.eye ?? 0) > BODY_CAM.over;
 /** Metres the drawn camera sits above the body's real eye (0 for most bodies). The shot does not move with it. */
 export const camLift = (kind: string) => isLow(kind) ? Math.max(0, BODY_CAM.eye - UNIT[kind as keyof typeof UNIT].eye) : 0;
-/** Degrees (across the screen) added to the body's field of view. */
-export const fovAdd = (kind: string) => isLow(kind) ? BODY_CAM.fov : 0;
+/** Degrees (across the screen) added to the body's field of view: a low body's, or a seat's own (SEAT below). */
+export const fovAdd = (kind: string) => isLow(kind) ? BODY_CAM.fov : SEAT[kind]?.fov || 0;
 /** The pitch a newly driven body starts at (radians; below 0 looks down). */
 export const startPitch = (kind: string) => isTall(kind) ? BODY_CAM.pitch : 0;
 
@@ -64,7 +64,7 @@ export function fitView(g: Game) {
   if (me.kind === 'breacher' && vm.shield?.visible) { const f = VM_FIT.shield; if (f) applyFit(vm.shield, f, 1 - (1 - (f.ads ?? 0)) * g.ads); }
   if (me.kind === 'breacher' && vm.scatter?.visible) { const f = VM_FIT.scatter; if (f) applyFit(vm.scatter, f, 1 - (1 - (f.ads ?? 0)) * g.ads); }
 }
-if (typeof window !== 'undefined') (window as any).__seats = { VM_FIT, BODY_CAM };
+
 
 // ---------------------------------------------------------------- seats (vehicles and fliers)
 /** One seat: how a vehicle or flier feels from inside. Angles in radians unless named.
@@ -83,24 +83,24 @@ const air = (side: 0 | 1 | 2, o: Partial<Seat>): Seat => ({ frame: side === 0 ? 
 export const SEAT: Record<string, Seat> = {
   // Ironhold on the ground: the bike leans hard and gets going at once; the walkers and the Gantry sway and turn slowly
   dustbike: ground({ lean: .06, leanMax: .12, surge: .008, accT: .2, decT: .3, fov: 4, hz: 80 }),
-  piledriver: ground({ lean: .015, leanMax: .03, accT: .5, decT: .5, turn: 2.6, hz: 40 }),
+  piledriver: ground({ lift: .1, lean: .015, leanMax: .03, accT: .5, decT: .5, turn: 2.6, hz: 40 }),
   gantry: ground({ lean: .012, leanMax: .03, surge: .006, accT: .45, decT: .5, turn: 3, hz: 42 }),
   gantryflak: ground({ lean: .012, leanMax: .03, surge: .006, accT: .45, decT: .5, turn: 3, hz: 44 }),
   flakwalker: ground({ lean: .02, leanMax: .04, accT: .35, decT: .4, hz: 50 }),
   hauldrone: ground({ lean: .03, leanMax: .06, accT: .25, decT: .3, hum: 'hover', hz: 75, bob: .02, bobF: .8 }),
   // Ironhold in the air: the kite and the gadfly are nimble; the hopper and surveyor drift; the claim barge is a slow, heavy deck
-  hopper: air(0, { accT: .5, decT: .6, lean: .04, bob: .06 }), flakkite: air(0, { accT: .25, decT: .3, lean: .08, leanMax: .14, fov: 4, hz: 85 }),
+  hopper: air(0, { lift: .1, accT: .5, decT: .6, lean: .04, bob: .06 }), flakkite: air(0, { accT: .25, decT: .3, lean: .08, leanMax: .14, fov: 4, hz: 85 }),
   gadfly: air(0, { accT: .3, decT: .35, lean: .06, hz: 95 }), surveyor: air(0, { accT: .55, decT: .6, lean: .03, bob: .08, bobF: .35 }),
-  claimbarge: air(0, { accT: .9, decT: 1, lean: .015, leanMax: .03, bob: .1, bobF: .25, turn: 1.8, climb: .006, climbMax: .04, hz: 38 }),
+  claimbarge: air(0, { lift: .3, accT: .9, decT: 1, lean: .015, leanMax: .03, bob: .1, bobF: .25, turn: 1.8, climb: .006, climbMax: .04, hz: 38 }),
   // the Veyl fliers glide: little lean, a slow sway, and they hang in the air when they stop
   listener: air(1, { accT: .3, decT: .5, lean: .03, bobF: .4 }), ferry: air(1, { accT: .55, decT: .7, lean: .02, bob: .07, bobF: .3 }),
   swift: air(1, { accT: .18, decT: .3, lean: .07, leanMax: .13, fov: 4, hz: 120 }), prism: air(1, { accT: .45, decT: .55, lean: .025 }),
-  omen: air(1, { accT: .3, decT: .4, lean: .05 }), lyre: air(1, { accT: .7, decT: .8, lean: .015, bob: .09, bobF: .25, turn: 2.4, hz: 60 }),
-  shard: air(1, { accT: .12, decT: .2, lean: .09, leanMax: .16, bob: .03, bobF: 1.1, fov: 6, hz: 150 }), cantus: air(1, { accT: .8, decT: .9, lean: .012, bob: .08, bobF: .2, turn: 2, hz: 50 }),
+  omen: air(1, { accT: .3, decT: .4, lean: .05 }), lyre: air(1, { lift: .2, accT: .7, decT: .8, lean: .015, bob: .09, bobF: .25, turn: 2.4, hz: 60 }),
+  shard: air(1, { accT: .12, decT: .2, lean: .09, leanMax: .16, bob: .03, bobF: 1.1, fov: 6, hz: 150 }), cantus: air(1, { lift: .3, accT: .8, decT: .9, lean: .012, bob: .08, bobF: .2, turn: 2, hz: 50 }),
   // the Gloam fliers bob as they beat or float: the gnatwing flits, the sacs wallow
-  gnatwing: air(2, { accT: .15, decT: .25, lean: .08, leanMax: .14, bob: .04, bobF: 1.4, fov: 4, hz: 160 }), bloater: air(2, { accT: .6, decT: .7, lean: .03, bob: .09, bobF: .3, hum: 'hover', hz: 45 }),
+  gnatwing: air(2, { accT: .15, decT: .25, lean: .08, leanMax: .14, bob: .04, bobF: 1.4, fov: 4, hz: 160 }), bloater: air(2, { lift: .15, accT: .6, decT: .7, lean: .03, bob: .09, bobF: .3, hum: 'hover', hz: 45 }),
   sower: air(2, { accT: .7, decT: .8, lean: .025, bob: .1, bobF: .25, hum: 'hover', hz: 40 }), hooksail: air(2, { accT: .35, decT: .45, lean: .07, bob: .05, bobF: .6, hz: 110 }),
-  drifter: air(2, { accT: .9, decT: 1.1, lean: .02, bob: .12, bobF: .2, hum: 'hover', hz: 36 }), lookoutsac: air(2, { accT: .8, decT: .9, lean: .02, bob: .1, bobF: .22, hum: 'hover', hz: 42 }),
+  drifter: air(2, { lift: .2, accT: .9, decT: 1.1, lean: .02, bob: .12, bobF: .2, hum: 'hover', hz: 36 }), lookoutsac: air(2, { accT: .8, decT: .9, lean: .02, bob: .1, bobF: .22, hum: 'hover', hz: 42 }),
 };
 /** The seat of a kind, or null for a body on foot. */
 export const seatOf = (kind: string): Seat | null => SEAT[kind] || null;
@@ -133,7 +133,7 @@ export function resetSeat(g: Game) { const s = SEATS.get(g); if (s) { s.vx = s.v
 /** Called by the camera block once the first person camera is placed (after the body's own view): a seat's lean into turns and on speeding
  *  up, its hover bob, a flier's pitch with its climb and dive, the frame piece at the screen's edges, the height mark under 6 m, the hum. */
 export function seatCam(g: Game, cam: THREE.PerspectiveCamera, dt: number) {
-  if (off(g)) return; const me = g.me, s = me && me.alive ? SEAT[me.kind] : null, st = seatSt(g);
+  if (off(g)) return; const me = g.me, s = me && me.alive ? SEAT[me.kind] : null, st = seatSt(g); tallCue(g);
   if (!s || !me || g.cmd.on || g.tab) { if (st.frame) st.frame.visible = false; if (st.mark) st.mark.visible = false; if (st.kind) { seatSound(g, null, 0); st.kind = ''; } return; }
   if (st.kind !== me.kind && st.kind !== me.kind + ':') { st.kind = me.kind; st.yaw = g.yaw; st.alt = me.alt || 0; st.lean = st.nod = st.climbV = st.pitchV = 0; }
   const h = Math.max(1e-3, Math.min(dt, .1));
@@ -150,6 +150,16 @@ export function seatCam(g: Game, cam: THREE.PerspectiveCamera, dt: number) {
   cam.rotation.z += st.lean; cam.rotation.x += st.nod + st.pitchV;
   seatFrame(g, me.kind, s, cam); heightMark(g, me, cam);
   seatSound(g, s, Math.hypot(vx, vz) / Math.max(.5, me.speed));
+}
+/** A tall body: a faint ring on the ground where the crosshair meets it, out to BODY_CAM.cue metres, drawn the same size on screen at any
+ *  distance, so a body that looks down from 4 to 6 m up can judge how far off the ground under its aim is. */
+const CUE = new WeakMap<Game, THREE.Mesh>();
+function tallCue(g: Game) {
+  const me = g.me, on = !!me && me.alive && isTall(me.kind) && !g.cmd.on && !g.tab; let m = CUE.get(g);
+  if (!on) { if (m) m.visible = false; return; }
+  const p = new THREE.Vector3(); if (!g.groundPoint(p, BODY_CAM.cue)) { if (m) m.visible = false; return; }
+  if (!m) { const geo = new THREE.RingGeometry(.8, 1, 28); geo.rotateX(-Math.PI / 2); m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 6; g.scene.add(m); CUE.set(g, m); }
+  const d = p.distanceTo(g.cam.position); p.y = Math.max(p.y, 0); m.position.set(p.x, p.y + .05, p.z); m.scale.setScalar(Math.max(.3, d * .025)); m.visible = true; (m.material as THREE.MeshBasicMaterial).opacity = .32 * Math.min(1, (BODY_CAM.cue - d) / 8);
 }
 /** The seat's angles now (for tests and pictures): roll, nose (speeding up), the climb's pitch. */
 export const seatTilt = (g: Game) => { const s = SEATS.get(g); return s ? { lean: s.lean, nod: s.nod, climb: s.pitchV } : { lean: 0, nod: 0, climb: 0 }; };
@@ -190,3 +200,6 @@ function heightMark(g: Game, me: { air?: boolean; alt?: number }, cam: THREE.Per
     m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) { x.renderOrder = 40; x.frustumCulled = false; } o.layers.mask = g.vmBox?.children[0]?.layers.mask ?? cam.layers.mask; }); cam.add(m); }
   const k = Math.tan(cam.fov * Math.PI / 360) * .5, w = k * cam.aspect; st.mark.position.set(w * .9, 0, -.5); st.mark.visible = true; st.mark.getObjectByName('tick')!.position.y = -.08 + .16 * Math.max(0, h) / 6;
 }
+
+// for tests and pictures
+if (typeof window !== 'undefined') (window as any).__seats = { VM_FIT, BODY_CAM, SEAT, seatTilt };

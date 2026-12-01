@@ -393,3 +393,6 @@ export function sideCross(g: Game, fov: number, H: number): string {
   }
   return parts.join('');
 }
+
+// for tests and pictures: the stroke marks, the arc guide's rings, the weapon state
+if (typeof window !== 'undefined') (window as any).__sideShow = { strokeMarks, guideShown, sideState };

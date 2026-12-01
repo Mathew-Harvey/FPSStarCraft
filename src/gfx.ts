@@ -317,6 +317,9 @@ void main(){
 #ifdef BODY
   // sharp: a pale paint (bone, cream, light steel) takes less of the highlight step, or in full sun it burns out to a white patch
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat)*(1.-.65*uBody.x*smoothstep(.5,.92,max(base.r,max(base.g,base.b)))));
+  // sharp: the repaint made every figure's paint about half again lighter so that it reads in shade. In full sun that much is too
+  // much (a pale body on pale sand), so the sunlit side gives a little back (uBody.w).
+  col*=mix(1.,uBody.w,lit);
 #else
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
 #endif
@@ -397,7 +400,7 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
-  /** sharp: how bodies are lit (x fill on the shade side, y and z the metres over which their shading strokes go). See SHARP. */ uBody: { value: new THREE.Vector4(.85, 7, 18, 0) } };
+  /** sharp: how bodies are lit (x fill on the shade side, y and z the metres over which their shading strokes go). See SHARP. */ uBody: { value: new THREE.Vector4(.85, 7, 18, .78) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
@@ -669,12 +672,13 @@ void main(){ vec2 st=(uSunUV-vUv)*uLen/12., p=vUv+st*fract(52.9829189*fract(dot(
   for(int i=0;i<12;i++){ float v; if(uOpen>.5&&(p.x<0.||p.x>1.||p.y<0.||p.y>1.)){ v=1.-smoothstep(0.,1.25,length((p-uSunUV)*vec2(uAsp,1.))); v=v*v*v; } else v=texture2D(tC,p).r; a+=v*w; ws+=w; w*=.92; p+=st; } gl_FragColor=vec4(vec3(a/ws),1.); }`;
 /** sharp: the dials of the clean, readable picture (thread "Make models sharp and readable like Borderlands", 2026-12-01). All for show.
  *  fill: how much of its paint a body keeps on its shade side and in a cast shadow (0 the old near-black, 1 full).
+ *  sun: how much of its paint a body shows on its sunlit side (1 all of it; the repaint is lighter than the old paint, so a little is held back).
  *  hatch0, hatch1: a body's shading strokes fade out between these distances in metres.
  *  sharpen: how hard the finished picture is crispened (0 off). grain: the paper grain and the dark corners, as a share of what they were.
  *  wobble: how far the ink line wanders off the edge it draws, as a share of what it was (it left the line fuzzy against the colour).
  *  inkFar: the distance in metres by which the fine lines inside things are gone (the outside line of a thing is kept).
  *  Tests and benches reach this as globalThis.__oreSharp; it is read every frame. */
-export const SHARP = { fill: .85, hatch0: 7, hatch1: 18, sharpen: .3, grain: .3, wobble: .35, inkFar: 34 };
+export const SHARP = { fill: .85, sun: .78, hatch0: 7, hatch1: 18, sharpen: .3, grain: .3, wobble: .35, inkFar: 34 };
 (globalThis as any).__oreSharp = SHARP;
 const SUNV = new THREE.Vector3();
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
@@ -815,7 +819,7 @@ export class Pipeline {
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
 
-    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uSh.value.set(SHARP.sharpen, SHARP.grain, SHARP.wobble, SHARP.inkFar); SHARED.uBody.value.set(SHARP.fill, SHARP.hatch0, SHARP.hatch1, 0); u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
+    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uSh.value.set(SHARP.sharpen, SHARP.grain, SHARP.wobble, SHARP.inkFar); SHARED.uBody.value.set(SHARP.fill, SHARP.hatch0, SHARP.hatch1, SHARP.sun); u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();
     SHARED.uGrit.value = this.grit; u.uGlow.value = this.glow * .9 * ENV.glow; SKYU.uTime.value = this.time; SHARED.uCloudO.value.set(this.time * .011 * (1 + ENV.wind * .6), this.time * .004);
     if (this.glow > 0) { const [a, b] = this.rtG, g = this.glowMat, bl = this.blurMat;

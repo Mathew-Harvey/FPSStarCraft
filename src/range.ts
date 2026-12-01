@@ -146,7 +146,7 @@ function markLesson(side: number) { try { const d = lessonsDone(); d[side] = tru
 // ---------------------------------------------------------------- the mission
 /** The Mission that makes a Game into the range. Call setSides(o.side, foeSide(o.side)) first and make the Game on RANGE.map with eco on. */
 export function rangeMission(o: RangeStart): Mission {
-  const lessonLine = (g: Game, k: number) => { const L = rangeOf(g)?.lesson; if (!L) return ''; const i = Math.max(0, L.i - 1) + k; if (i < L.steps.length) return L.steps[i].text; return i === L.steps.length ? 'Lesson done. Press Esc and pick Leave to go back to the menu, or walk to the board and press F to keep practising.' : ''; };
+  const lessonLine = (g: Game, k: number) => { const L = rangeOf(g)?.lesson; if (!L) return ''; const i = Math.max(0, L.i - 1) + k; if (i < L.steps.length) return L.steps[i].text; return i === L.steps.length ? 'Lesson done. Press Esc, then Quit to the menu to go back, or walk to the board and press F to keep practising.' : ''; };
   const lessonDone = (g: Game, k: number) => { const L = rangeOf(g)?.lesson; if (!L) return false; const i = Math.max(0, L.i - 1) + k; return i < L.i; };
   const objectives = o.lesson ? [0, 1, 2].map(k => ({ text: (g: Game) => lessonLine(g, k) || ' ', done: (g: Game) => lessonDone(g, k) && !!lessonLine(g, k) }))
     : [{ text: () => 'Free practice. Walk to the board on your left and press F to pick a body, a found weapon, the dummies and the light. Press Esc to leave.', done: () => false }];
@@ -196,7 +196,6 @@ function setup(g: Game, o: RangeStart) {
   const up = g.updateUnits.bind(g); g.updateUnits = (dt: number) => { up(dt); pin(g, st); };
   g.respawn = () => { const u = putIn(g, st, st.lesson ? st.lesson.steps[Math.min(st.lesson.i, st.lesson.steps.length - 1)].body : st.want, true); g.safeT = 1.5; g.pipe.flash = .4; sfx.jump(); void u; };
   if (o.lesson) startLesson(g, st);
-  if (o.code) give(g, o.code);
 }
 /** Puts the player in a body of this kind: one already standing (not a dummy), or a new one at the firing line. */
 function putIn(g: Game, st: RangeState, kind: string, fresh = false): Unit {
@@ -230,7 +229,7 @@ function pin(g: Game, st: RangeState) {
 }
 function tick(g: Game, dt: number) {
   const st = rangeOf(g); if (!st) return; const me = g.me;
-  if (!st.started) { st.started = true; g.yaw = 0; g.pitch = 0; }
+  if (!st.started) { st.started = true; g.yaw = 0; g.pitch = 0; if (st.o.code) give(g, st.o.code); }   // a weapon brought from the Rack's Try it comes into the hands once the body is taken
   if (me && g.staticT <= 0) { if (!st.body || !st.body.alive) st.body = me; else if (me !== st.body) st.body = me; st.homes.delete(me); }
   // the dummies: a dead one stands again, a friend tops back up, and in Shooting back each one in reach with a clear line fires a soft shot
   for (const d of st.dummies) {

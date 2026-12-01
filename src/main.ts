@@ -48,6 +48,11 @@ import { OPT, loadOpts, saveOpts, AutoQuality, cmPerTurn, colorSet, flashK, INPU
 import { buildOptions } from './optpage';
 import { startSubs, subsFrame, clearSubs } from './subs';
 import { PORTRAIT as VEYL_PORTRAIT } from './factions/veyl/look/figures';
+import { rangeMission, foeSide, isRange, rangeOf, RANGE, type RangeStart } from './range';
+import { initRangeUi, openRangeMenu, closeRangeMenu, rangeFrame, rangeTip, rangePlate, pickerOpen, dropPicker } from './rangeui';
+import { RACK_TRY } from './loot/front';
+import { HOLDERS, codeParts } from './loot/items';
+import { sideOfCode } from './loot/rack';
 
 THREE.ColorManagement.enabled = false;
 const $ = (id: string) => document.getElementById(id)!;
@@ -327,6 +332,16 @@ document.addEventListener('pointerlockchange', () => { if (!locked() && live() &
 function fresh() { clearSubs(); portraits(true); endSplit(); hush(); hud.reset(); reroll(); const w = want(); game.dispose(); game = new Game(pipe, hud, w.d, w.map, w.m, null, w.eco); game.sens = sens; ended = false; (window as any).__ore.game = game;
   artSoon(matchFacs(), () => { if (!$('menu').hidden && game.phase !== 'play' && !game.net && !split) fresh(); }); }   // the art for sides picked in the menu comes while the player looks
 function start() { if (!artGate(matchFacs(), () => { fresh(); start(); })) return; if (mode === 'skirm' && sideI) { startVeyl(); return; } if (mode !== 'skirm' && MISSIONS[jobI].out) { startStory(MISSIONS[jobI]); return; } if (sidesCode() !== wantCode() || builtTeam !== teamKey()) fresh(); initAudio(); setVolume(vol); setMusic(mus); { const w = want(); if (game.diff !== w.d || game.mapI !== w.map || game.mission !== w.m || game.time > 0) fresh(); } CAREER.ctx = mode === 'skirm' && !raidOn() ? ctxNow() : null; if (mode === 'skirm' && RULES.cover) placeCover(game); $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); game.phase = 'play'; game.introT = 1.8; lock(); }
+/** The practice range (stage 11, src/range.ts): a Game of its own on the range's map, with the dummies and no bases. Leaving goes back to the menu. */
+let lastRange: RangeStart | null = null;
+function startRange(o: RangeStart) {
+  if (!artGate([0, 1, 2], () => startRange(o))) return; lastRange = o; closeRangeMenu(); dropPicker();
+  clearSubs(); portraits(true); endSplit(); hush(); hud.reset(); CAREER.ctx = null; setRules([]); usePlan(null); setTeamGame(null); STORY.charter = -1; setSides(o.side, foeSide(o.side));
+  game.dispose(); game = new Game(pipe, hud, DIFFS[1], RANGE.map, rangeMission(o), null, true); game.sens = sens; ended = false; (window as any).__ore.game = game;
+  initAudio(); setVolume(vol); setMusic(mus); $('menu').hidden = true; $('pause').hidden = true; $('end').hidden = true; hud.show(true); game.phase = 'play'; game.introT = 0; lock();
+}
+initRangeUi({ start: startRange, lock: () => lock() });
+RACK_TRY.fn = (code: number) => { const side = sideOfCode(code) as 0 | 1 | 2, kind = HOLDERS[codeParts(code).family]?.[0]; startRange({ side, kind, code }); };   // the Rack's Try it: the range with that gun in a body that can hold it
 /** The pause screen shows the whole tech tree: what is standing, what can be built next and what each building sells. */
 let treeF = -1;
 function showTree() {
@@ -348,9 +363,10 @@ $('start').addEventListener('click', start);
 $('resume').addEventListener('click', () => { if (performance.now() - pausedAt > 400) resume(); });
 $('again').addEventListener('click', () => {
   const st = game.story; if (st && mode !== 'skirm') { const i = MISSIONS.indexOf(st); if (game.won && i < STORY_JOBS - 1) { jobI = i + 1; const nx = MISSIONS[jobI]; playCuts([...(st.cutOut || []), ...(nx.cutIn || [])], () => { fresh(); start(); }); } else if (game.won && i === STORY_JOBS - 1) playCuts(st.cutOut || [], () => { mode = 'camp'; toMenu(); }); else { fresh(); start(); } return; }
+  if (isRange(game) && lastRange) { startRange(lastRange); return; }
   if (split && !game2) { startVeyl(); return; } if (split) { startSplit(splitMode); return; } if (game.net) { toMenu(); return; } fresh(); start(); });
 $('startJob').addEventListener('click', startJob);
-function toMenu() { front = 'home'; $('end').hidden = true; $('pause').hidden = true; hud.show(false); if (document.pointerLockElement) document.exitPointerLock(); showMode(); fresh(); $('menu').hidden = false; }
+function toMenu() { dropPicker(); front = 'home'; $('end').hidden = true; $('pause').hidden = true; hud.show(false); if (document.pointerLockElement) document.exitPointerLock(); showMode(); fresh(); $('menu').hidden = false; }
 $('toMenu').addEventListener('click', toMenu);
 /** Walks out of a shift that is still running. Online, that means leaving the lobby too, so nobody is left holding an empty body. */
 function quit() { if (net && game.net === net) { net.send({ t: 'leave' }); net.inbox.length = 0; game.net = null; } toMenu(); }
@@ -544,6 +560,7 @@ function showFront() {
   if (front !== 'home') return;
   $('plCamp').textContent = camp >= STORY_JOBS ? 'All jobs open' : `Job ${camp + 1} of ${STORY_JOBS}`;
   $('plMulti').textContent = mpOpen ? 'Online or one screen' : 'After Act 1';
+  { const t = rangeTip(); $('rangeTip').hidden = !t; $('rangeTip').textContent = t; $('plRange').textContent = rangePlate(); }   // the practice range (stage 11)
   const m = MISSIONS[Math.min(camp, STORY_JOBS - 1)], act = ACTS.find(a => a.n === m.act);
   $('bcAct').textContent = camp >= STORY_JOBS ? 'Campaign done' : act ? `Act ${act.n} · ${act.name}` : 'Side job';
   $('bcName').textContent = m.name; $('bcTeach').textContent = 'Teaches: ' + m.teaches;
@@ -558,7 +575,7 @@ function showFront() {
 const goFront = (f: typeof front) => { front = f; showFront(); if (f === 'in') ($('modes').querySelector('button.on') as HTMLElement | null)?.focus({ preventScroll: true }); };
 const goIn = (m: string) => { const b = modeBtns.find(x => x.dataset.m === m); if (b) b.click(); goFront('in'); };
 $('pbSides').querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => b.addEventListener('click', () => { if (i !== sideI) sideBtns[i].click(); showFront(); }));
-document.querySelectorAll<HTMLButtonElement>('#fHome .plate').forEach(b => b.addEventListener('click', () => goIn(b.dataset.to || 'camp')));
+document.querySelectorAll<HTMLButtonElement>('#fHome .plate').forEach(b => b.addEventListener('click', () => { if (b.dataset.to === 'range') { openRangeMenu({ start: startRange, lock: () => lock() }); return; } goIn(b.dataset.to || 'camp'); }));
 $('bcGo').addEventListener('click', () => { jobI = Math.min(camp, STORY_JOBS - 1); goIn('camp'); showJobs(); const w = want(); if (game.mapI !== w.map || game.mission !== w.m) fresh(); });
 $('bcQGo').addEventListener('click', () => { goIn('skirm'); $('start').click(); });
 $('fBack').addEventListener('click', () => goFront('home')); $('fLogo').addEventListener('click', () => goFront('home'));
@@ -826,7 +843,7 @@ function frame(now: number) {
     padPoll(dt);
     audioSeat(.65, 0); game.update(dt); audioSeat(.65, 1); game2.update(dt); audioSeat(1, 0);
   } else { if (split && game.phase !== 'paused') split.frame(dt); if (cutP.on) cutP.frame(dt); if (!still) padPoll(dt); game.update(dt); }
-  lootRack(game); if (game2) lootRack(game2); bringIn();
+  lootRack(game); if (game2) lootRack(game2); bringIn(); rangeFrame(game);
   subsFrame(dt, live() && !game.cmd.on ? subsEl : null); if (!live() || game.cmd.on) subsEl.hidden = true;
   // The frame counter (Options, Video: Show frame rate): frames a second, and with frame time the median and 95th percentile over the last second.
   if (OPT.fps) { fpsQ.frame(Math.min(1000, dt * 1000), now / 1000, 0, false, false); fpsN++; fpsT += dt; if (fpsT >= .5) { const f = Math.round(fpsN / fpsT); $('fps').textContent = OPT.fps === 2 ? `${f} fps · ${fpsQ.median().toFixed(1)} ms · 95% ${fpsQ.p95().toFixed(1)} ms${gfxI === 0 ? ' · Auto ' + ['', 'Low', 'Medium', 'High'][autoLv] : ''}` : `${f} fps`; fpsN = 0; fpsT = 0; } }
@@ -844,5 +861,5 @@ function frame(now: number) {
   if (gfxI === 0 && live() && !still && !document.hidden) { const st = autoQ.frame(Math.min(1000, dt * 1000), now / 1000, game.time, autoLv > 1, autoLv < 3); if (st) { autoLv += st; applyOpts(); } }
   requestAnimationFrame(frame);
 }
-(window as any).__ore = { keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the stage 10 settings and their page */ opts: { OPT, open: (sec: Sec) => optPage?.open(sec), apply: () => { save(); applyOpts(); syncOpts(); }, INPUT, autoLv: () => autoLv }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
+(window as any).__ore = { /** for tests and pictures: the practice range (stage 11) */ range: { start: (o: RangeStart) => startRange(o), menu: () => openRangeMenu({ start: startRange, lock: () => lock() }), of: () => rangeOf(game), picking: () => pickerOpen() }, keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests and pictures: the stage 10 settings and their page */ opts: { OPT, open: (sec: Sec) => optPage?.open(sec), apply: () => { save(); applyOpts(); syncOpts(); }, INPUT, autoLv: () => autoLv }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
 requestAnimationFrame(frame);

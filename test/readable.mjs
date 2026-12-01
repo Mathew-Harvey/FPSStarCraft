@@ -21,6 +21,7 @@ const t0 = Date.now();
 const r = spawnSync('node', [join(ROOT, 'tools/readbench.mjs'), out, 'sides=i,v,g', 'one=1', `kinds=${Object.values(SAMPLE).flat().join(',')}`, `grounds=${GROUNDS.join(',')}`, 'lights=day', 'dists=30', 'size=1280x720', `shots=${process.env.KEEP ? 1 : 0}`, 'per=20'],
   { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60 * 1000, maxBuffer: 64 << 20 });
 const lost = (r.stdout || '').split('\n').filter(l => /browser lost|page errors/.test(l)); if (lost.length) console.log(lost.join('\n'));
+for (const l of (r.stdout || '').split('\n')) { const m = /"spots":(\{[^}]*\})/.exec(l); if (/^match/.test(l) && m) console.log('spots (x, z of the body)', m[1]); }
 const rows = readFileSync(join(out, 'frames.csv'), 'utf8').trim().split('\n'), head = rows.shift().split(','), col = n => head.indexOf(n);
 const got = rows.map(l => l.split(',')).map(c => ({ side: c[col('side')], kind: c[col('kind')], ground: c[col('ground')], edge: parseFloat(c[col('edgeMed')]), weak: parseFloat(c[col('weakEdge')]), px: +c[col('px')], frameL: +c[col('frameL')] }));
 const med = (v) => { v = v.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : NaN; };

@@ -54,7 +54,6 @@ function setup() {
   // Spots: a body's spot is good when the 64 m line back to the camera and 8 m past the body are clear of props (scrub only right on the line),
   // the line stays off high ground (for the flat grounds), and no building stands within 35 m.
   const clear = (x, z, dx, dz, len, pad = 2.2) => { for (const p of g.props) if (p.alive && p.kind !== 'mesa') { const px = p.x - x, pz = p.z - z, t = px * dx + pz * dz, side = p.kind === 'plant' ? Math.min(.8, pad) : pad; if (t > -side - p.r && t < len + side + p.r && Math.abs(px * dz - pz * dx) < side + p.r) return false; }
-    for (const u of g.units) if (u.alive && u !== g.me) { const ox = u.pos.x - x, oz = u.pos.z - z, t = ox * dx + oz * dz; if (t > -4 && t < len + 4 && Math.abs(ox * dz - oz * dx) < 4) return false; }
     for (const o of g.ores || []) { const ox = o.pos.x - x, oz = o.pos.z - z, t = ox * dx + oz * dz; if (t > -6 && t < len + 6 && Math.abs(ox * dz - oz * dx) < 6) return false; } return true; };
   const oreD = (x, z) => { let m = 1e9; for (const o of g.ores || []) m = Math.min(m, Math.hypot(o.pos.x - x, o.pos.z - z)); return m; };
   const TER = __ore.ter(), offHigh = (x, z, dx, dz, len, pad) => { for (let s = 0; s <= len; s += 2) { const px = x + dx * s, pz = z + dz * s; for (const R of TER.ridges) { const ax = R.bx - R.ax, az = R.bz - R.az, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((px - R.ax) * ax + (pz - R.az) * az) / L2)), d = Math.hypot(px - R.ax - ax * t, pz - R.az - az * t); if (d < R.r + pad) return false; for (const m of R.ramps) if (Math.hypot(px - (m.tx + m.fx) / 2, pz - (m.tz + m.fz) / 2) < m.len / 2 + m.w + pad) return false; } } return true; };
@@ -85,6 +84,10 @@ function setup() {
         if (R.ramps.some(m => Math.hypot(x - m.fx, z - m.fz) < 16 || Math.hypot(x - m.tx, z - m.tz) < 16)) continue;
         if (bDist(x, z) > 30 && oreD(x, z) > 22 && clear(x + nx * 66, z + nz * 66, -nx, -nz, 66) && offHigh(x + nx * 8, z + nz * 8, nx, nz, 58, 2)) S.rock = { at: [x, z], dir: [-nx, -nz], ridge: R.id }; } } }
   S.veyl = S.open;
+  // Bodies of the match that stand on a line chosen are taken away, rather than the line refused: where the match's bodies happen to
+  // stand when it is held still varies from run to run, so refusing lines for them gave a different spot (and backdrop) in some runs.
+  for (const s of Object.values(S)) if (s && s.dir) for (const u of g.units) if (u.alive && u !== g.me) { const ox = u.pos.x - (s.at[0] - s.dir[0] * 66), oz = u.pos.z - (s.at[1] - s.dir[1] * 66), t = ox * s.dir[0] + oz * s.dir[1];
+    if (t > -6 && t < 80 && Math.abs(ox * s.dir[1] - oz * s.dir[0]) < 6) { u.alive = false; g.scene.remove(u.obj); } }
   window.SPOTS = S;
   return { roadWhy: S.roadWhy, T, foeT, spots: Object.fromEntries(Object.entries(S).filter(([k]) => k !== 'roadWhy').map(([k, v]) => [k, v && v.at.map(Math.round)])), w: __ore.pipe.w, h: __ore.pipe.h };
 }

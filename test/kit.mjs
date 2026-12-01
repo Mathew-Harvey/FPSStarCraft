@@ -101,7 +101,7 @@ async function charged(drv, kind, side, role) {
   await until(([drv]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv), c = row?.querySelector('[data-slot="q"]'); return !!c && (parseFloat(c.style.getPropertyValue('--cd')) || 0) > .9; }, [drv], 30000);   // and the empty one
   const ring1 = await cell(drv, 'q');
   check(ring0 && ring1 && ring0.cd < .05 && ring0.on && ring1.cd > .9, `${NAMES[side]} ${role} (${kind}): the charged ring was full and lit before (${ring0?.cd}) and is empty after (${ring1?.cd})`);
-  await until(t => __ore.split().host.time > t + 9, r0, 240000);
+  await until(t => __ore.split().host.time > t + 2, r0, 240000);   // (the next body is a new one: its checks look only at its own run, so this one's need not end first)
 }
 
 try {
@@ -129,7 +129,8 @@ try {
       await p.evaluate(() => { __ore.game.keys.add('KeyC'); __ore.game.pressed.add('KeyC'); });
       const open = ok && await until(() => { const e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return e && !e.hidden && e.querySelectorAll('.kr').length >= 3; }, undefined, 40000);
       await p.evaluate(() => __ore.game.keys.delete('KeyC'));
-      check(open, 'holding C on the Longshot opens the radial with its three or more abilities');
+      const whyNot = open ? '' : await p.evaluate(() => { const g = __ore.game, e = [...document.querySelectorAll('#kitRad')].find(x => !x.closest('.hud').classList.contains('p2')); return ' | ' + JSON.stringify({ kind: g.me?.kind, alive: g.me?.alive, phase: g.phase, cmd: !!g.cmd?.on, c: g.keys.has('KeyC'), now: __ore.kit.radialNow ? __ore.kit.radialNow(g) : 'no radialNow', el: e ? { hidden: e.hidden, n: e.querySelectorAll('.kr').length } : null, t: +g.time.toFixed(1), ab: __ore.keys.KB.ab }); });
+      check(open, 'holding C on the Longshot opens the radial with its three or more abilities' + whyNot);
       // the row sits in the bottom left of its half, clear of the middle
       const box = await p.evaluate(() => { const e = [...document.querySelectorAll('#abil')].find(x => !x.closest('.hud').classList.contains('p2')), r = e.getBoundingClientRect(), h = e.closest('.hud').getBoundingClientRect(); return { l: r.left - h.left, r: r.right - h.left, t: r.top - h.top, b: r.bottom - h.top, w: h.width, h: h.height }; });
       check(box.b <= box.h + 1 && box.t > box.h * .6 && box.r < box.w * .62, `the kit row sits at the bottom, left of centre, in its half (${JSON.stringify(box)})`);

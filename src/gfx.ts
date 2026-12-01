@@ -413,6 +413,9 @@ void main(){
   em*=1.-.55*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3) a building's sacs, lamps and signs keep 45% of their glow, under the crew
 #endif
   col=mix(col,base*1.08,em);
+#ifndef BLOOM
+  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,.46/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.75*pQ; }   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a quarter of the glow (its own blur lit it most)
+#endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
   // The map view looks straight down through all of it from high up, so weather is kept from blotting it out.

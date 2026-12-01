@@ -22,6 +22,7 @@ import { isEnemy } from '../core/sides';
 import { SW } from './switch';
 import { bump } from './cam';
 import { fallen } from './fallen';
+import { budget } from './budget';
 
 let G: Game | null = null, C: Command | null = null, on = false, frameT = -1;
 const TMP = V3(), S2 = [0, 0];
@@ -184,6 +185,7 @@ function attach(g: Game) {
 
 /** Once a frame from Command.view(), after the look. `s` is how far the view is up. */
 export function juice(g: Game, Cm: Command, s: number) {
+  if (s >= .5) budget(g, Cm, s);   // the draw budget (budget.ts) hooks the renderer the first time the view is up
   if (s < .5 || !SW.juice) { on = false; if (stars) stars.visible = false; SUMS.clear(); SL.length = 0; frameT = -1; return; }
   if (!G) { G = g; C = Cm; style(); attach(g); makeStars(g); }
   on = true; const t = g.pipe.time, dt = frameT < 0 ? 0 : clamp(t - frameT, 0, .1); frameT = t; flashes = 0;

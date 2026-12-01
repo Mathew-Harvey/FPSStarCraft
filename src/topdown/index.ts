@@ -23,6 +23,7 @@ import { cursor } from './cursor';
 import { pan, follow, lifted, kick, steer } from './cam';
 import { juice } from './juice';
 import './fallen';
+import './budget';
 // Stage L bench keys: the blast sized for the height, the fallen dimmed, the draw budget (calls: 1 prints draw calls by pass and kind).
 (() => { const s = (globalThis as any).__oreTop || ((globalThis as any).__oreTop = {}); for (const [k, v] of Object.entries({ blast: 1, fallen: 1, budget: 1, calls: 0 })) if (s[k] === undefined) s[k] = v; })();
 

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import type { Mission } from './campaign';
-import { UNIT, FACTION, fac, isUnit, type Kind, type Unit } from './data';
+import { UNIT, FACTION, UPGRADES, fac, isUnit, type Kind, type Unit } from './data';
 import { KIT, ROLES, NEW, CHARGED, chargedOf, type Role } from './kit';
 import { kitState } from './kitplay';
 import { abilityOf } from './core/ability';
@@ -23,6 +23,7 @@ import { shape } from './weak';
 import { lootOf, carryOf, OFFLINE_PID, memoryRack, addDrop, heldItem, localDraw, itemOf } from './loot/play';
 import { itemCode, holdable, GRADES, DROP_WORD, FAMILY_NAME, GRADE_WORD, type Family, type GradeId } from './loot/items';
 import { sfx } from './audio';
+import { isDug } from './factions/gloam/roster';
 import { addHitFilter } from './core/registry';
 
 // ---------------------------------------------------------------- the dials
@@ -103,7 +104,7 @@ export const STEP_IDS: StepId[] = ['move', 'hop', 'skill', 'fire', 'second', 'po
 export const LESSON_BODIES: Record<0 | 1 | 2, { main: string; close: string; seat: string; arc: string }> = {
   0: { main: 'linesman', close: 'breacher', seat: 'dustbike', arc: 'gantry' },
   1: { main: 'lancer', close: 'cantor', seat: 'swift', arc: 'chord' },
-  2: { main: 'shellback', close: 'snapper', seat: 'gnatwing', arc: 'lobber' },
+  2: { main: 'lobber', close: 'snapper', seat: 'gnatwing', arc: 'quillback' },
 };
 export interface Step { id: StepId; text: string; body: string }
 interface Lesson { side: 0 | 1 | 2; steps: Step[]; i: number; t0: number; body0: Unit | null; x0: number; z0: number; seen: Record<string, number>; done: boolean }
@@ -114,9 +115,9 @@ export function lessonSteps(side: 0 | 1 | 2): Step[] {
   const B = LESSON_BODIES[side], m = B.main, K = KIT[m], ch = chargedOf(m)!, word = DROP_WORD[side], air = !!UNIT[B.seat as Kind]?.air;
   const skill = side === 0 ? 'Press Left Alt to dash a few metres the way you are walking.' : side === 1 ? `Press Left Alt to ${K.move.name}: a quick hop forward.` : `Press Left Alt to ${K.move.name}: you sink into the ground and take less damage. Press Left Alt again to come back up.`;
   const second = `Hold the right mouse button for one second to ${K.second.name.toLowerCase()}.`;
-  const pool = side === 0 ? 'Fire a few shots, then press R to reload.' : side === 1 ? 'Fire until the heat bar under the crosshair starts to fill, then press R to vent the heat.' : 'Spit until the gland is empty (the crosshair says Dry), then stop firing and wait while it fills again.';
+  const pool = side === 0 ? 'Fire a few shots, then press R to reload.' : side === 1 ? 'Fire a few times so the heat number at the bottom right goes up, then press R to vent the heat.' : 'Keep firing until the gland number at the bottom right says Gland resting, then stop firing and wait while it fills again.';
   const close = side === 0 ? `You are in a ${nm(B.close)} now. Walk right up to a dummy and hit it from 4 metres or closer (left mouse fires, right mouse bashes with the shield).` : side === 1 ? `You are in a ${nm(B.close)} now. Walk right up to a dummy and cut it with the blade (left mouse) from 4 metres or closer.` : `You are in a ${nm(B.close)} now. Run right up to a dummy and bite it (left mouse) from 4 metres or closer.`;
-  const arc = side === 0 ? `You are in a ${nm(B.arc)} now. Hold the right mouse button: the dotted lines show where the shells will land. Let go to fire them.` : side === 1 ? `You are in a ${nm(B.arc)} now. Press C to throw a Chime Burst at a dummy: the ring on the ground shows where it lands, and it cracks a second later.` : `You are in a ${nm(B.arc)} now. Look at a dummy and hold the left mouse button: the dotted line shows where the lob will land. Fire one.`;
+  const arc = side === 0 ? `You are in a ${nm(B.arc)} now. Hold the right mouse button: the dotted lines show where the shells will land. Let go to fire them.` : side === 1 ? `You are in a ${nm(B.arc)} now. Press C to throw a Chime Burst at a dummy: the ring on the ground shows where it lands, and it cracks a second later.` : `You are in a ${nm(B.arc)} now. Look at a dummy and hold the left mouse button: the dotted line shows where the quill will land. Let go to fire it.`;
   return [
     { id: 'move', body: m, text: `Walk with W, A, S and D. Walk ${RANGE.walk} metres.` },
     { id: 'hop', body: m, text: 'Press Space to jump. Then hold Left Shift to run and press Left Ctrl while running to slide.' },
@@ -165,7 +166,9 @@ function setup(g: Game, o: RangeStart) {
   for (const v of g.vents) if (v.obj) g.scene.remove(v.obj); g.vents.length = 0;
   const C = RANGE.clear; for (const q of g.props.slice()) if (q.alive && !q.cover && q.x > C.x0 && q.x < C.x1 && q.z > C.z0 && q.z < C.z1) g.clearProp(q);
   for (const t of Object.keys(g.purse)) g.purse[+t] = 0;
-  g.opened[g.myTeam] = 3; g.lootSeed = 4242;
+  g.lootSeed = 4242;
+  // every research of the player's side that unlocks something (not the attack, armour and shield levels), so every ability can be tried
+  { const up = g.ups[g.myTeam] as Record<string, boolean>; for (const u of UPGRADES) if (!u.line && !u.cat && (u.team ?? 0) === o.side) up[u.key] = true; }
   const st: RangeState = { o, want: o.kind && KIT[o.kind] && KIT[o.kind].side === o.side ? o.kind : o.lesson ? LESSON_BODIES[o.side].main : lineOf(o.side), body: null, dummies: [], mode: 'moving', homes: new WeakMap(),
     shots: [], prev: { ammo: 0, fireCd: 0, used: 0, spat: 0, kind: '' }, first: new WeakMap(), ttk: -1, ttkWho: '', read: readout([], [], 0), lesson: null, picking: false, started: false, show: null };
   RS.set(g, st);
@@ -231,7 +234,7 @@ function tick(g: Game, dt: number) {
   if (me && g.staticT <= 0) { if (!st.body || !st.body.alive) st.body = me; else if (me !== st.body) st.body = me; st.homes.delete(me); }
   // the dummies: a dead one stands again, a friend tops back up, and in Shooting back each one in reach with a clear line fires a soft shot
   for (const d of st.dummies) {
-    if (!d.u.alive) { if (d.dead < 0) { d.dead = g.time; const f = st.first.get(d.u); if (f !== undefined && d.team !== g.myTeam) { st.ttk = g.time - f; st.ttkWho = nm(d.kind); } } if (g.time - d.dead >= RANGE.back) respawnDummy(g, st, d); continue; }
+    if (!d.u.alive) { if (d.dead < 0) { d.dead = g.time; const f = st.first.get(d.u), last = [...hitLog(g)].reverse().find(r => r.out && r.id === d.u.id); if (f !== undefined && last && d.team !== g.myTeam) { st.ttk = last.t - f; st.ttkWho = nm(d.kind); } } if (g.time - d.dead >= RANGE.back) respawnDummy(g, st, d); continue; }
     if (d.u === g.me) continue;
     if (st.mode === 'shooting' && me && me.alive && d.team !== g.myTeam && g.staticT <= 0) { d.shotT -= dt; if (d.shotT <= 0) { d.shotT = RANGE.shootEvery; const a = new THREE.Vector3(d.u.pos.x, (d.u.alt || 0) + UNIT[d.u.kind as Kind].bodyY + .3, d.u.pos.z), b = new THREE.Vector3(me.pos.x, me.pos.y + 1.2, me.pos.z), dir = b.clone().sub(a), L = dir.length();
       if (L < RANGE.shootReach) { dir.divideScalar(L); const h = g.ray(a, dir, L + 1, -1, d.u); if (h && h.unit === me) { g.tracer(a, b); g.damage(me, RANGE.shootDmg, d.u); } } } }
@@ -292,8 +295,9 @@ function lessonTick(g: Game, st: RangeState, dt: number) {
   const L = st.lesson!; if (L.done) return; const s = L.steps[L.i], me = g.me, seen = L.seen, K = kitState(g).used, ss = sideState(g); if (!s) return;
   if (me && me.alive && g.staticT <= 0) {
     const mv = moveState(g); if (mv.air) seen.air = 1; if (mv.slide) seen.slide = 1;
-    if (me.dashT > 0) seen.dash = 1; if (g.rmb) seen.rmb = (seen.rmb || 0) + dt;
+    if (g.hopT > 0 || me.dashT > 0) seen.dash = 1; if (g.rmb) seen.rmb = (seen.rmb || 0) + dt;
     if (g.reloadT > 0) seen.reload = 1; if (ss.vent >= 0) seen.vent = 1; if (ss.dry) seen.dry = 1; if (seen.dry && !ss.dry) seen.wet = 1;
+    if (isDug(me)) seen.dug = 1; else if (seen.dug) seen.up = 1;
     if (g.salvoCd > 0) seen.salvo = 1; if (ss.shots.length) seen.thrown = 1;
   }
   if (deathCard(g)) seen.card = 1;
@@ -302,7 +306,7 @@ function lessonTick(g: Game, st: RangeState, dt: number) {
   switch (s.id) {
     case 'move': ok = !!me && me === L.body0 && Math.hypot(me.pos.x - L.x0, me.pos.z - L.z0) >= RANGE.walk; break;
     case 'hop': ok = !!seen.air && !!seen.slide; break;
-    case 'skill': ok = after('move') || !!seen.dash; break;
+    case 'skill': ok = L.side === 2 ? !!seen.up : after('move') || !!seen.dash; break;
     case 'fire': ok = dealt.some(r => r.weak); break;
     case 'second': ok = (seen.rmb || 0) >= RANGE.hold; break;
     case 'pool': ok = L.side === 0 ? !!seen.reload : L.side === 1 ? !!seen.vent : !!seen.wet; break;

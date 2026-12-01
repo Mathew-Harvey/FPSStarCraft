@@ -380,7 +380,7 @@ function thrown(g: Game, s: State, eye: THREE.Vector3, dir: THREE.Vector3, st: R
   const beat = since >= b0 && since <= b1, quick = since < b0, ripe = s.gland >= .9;
   spend(g, s, S.cost * (beat ? GLAND.cleanK : quick ? GLAND.quickK : 1)); s.gap = st.every * (quick ? 1 - Math.min(.4, trick(it, 'frenzy') * 2) : 1);
   const d = spreadDir(dir, beat ? 0 : Math.max(0, cone(g)), V()), sp = throwSpeed(it, sty), from = throwFrom(eye, dir);
-  const shot: Shot = { from: from.clone(), p: from, v: d.multiplyScalar(sp), t: 0, hit: st.hit * (ripe ? 1 + trick(it, 'ripe') : 1) * (quick ? GLAND.thin : 1), weak: st.crit, splash: Th.splash + (trick(it, 'wideburst') ? 2 : 0), splashK: Th.splashK * (1 + trick(it, 'wideburst')), style: sty, ripe };
+  const shot: Shot = { from: from.clone(), p: from, v: d.multiplyScalar(sp).setY(d.y + Th.up), t: 0, hit: st.hit * (ripe ? 1 + trick(it, 'ripe') : 1) * (quick ? GLAND.thin : 1), weak: st.crit, splash: Th.splash + (trick(it, 'wideburst') ? 2 : 0), splashK: Th.splashK * (1 + trick(it, 'wideburst')), style: sty, ripe };
   s.shots.push(shot); SIDE_SHOW.glob?.(g, shot); punch(g); g.recoil = .7; g.jaw = 1; me.swing = 1;
   s.last = beat ? 'true' : quick ? 'rush' : 'use'; s.lastT = g.time; SIDE_SHOW.ev?.(g, beat ? 'true' : 'use', s.gland, from);
 }
@@ -392,7 +392,7 @@ const throwSpeed = (it: TuneItem, sty: 'quill' | 'spit' | 'lob') => THROW[sty].s
  *  beat also has its spread, which no guide can show). Null for a body that throws nothing. */
 export function sideThrows(g: Game, eye: THREE.Vector3, dir: THREE.Vector3): Throw[] | null {
   const me = g.me; if (!me || !KINDS[me.kind]) return null; const sty = KINDS[me.kind].style; if (sty !== 'quill' && sty !== 'spit' && sty !== 'lob') return null;
-  const it = sideItem(g)!; return [{ from: throwFrom(eye, dir), v: V().copy(dir).multiplyScalar(throwSpeed(it, sty)), grav: THROW[sty].grav, floor: 'ground' }];
+  const it = sideItem(g)!; const v = V().copy(dir).multiplyScalar(throwSpeed(it, sty)); v.y += THROW[sty].up; return [{ from: throwFrom(eye, dir), v, grav: THROW[sty].grav, floor: 'ground' }];
 }
 /** Moves thrown things on; a thing that meets a body, a building, scenery or the ground lands there. */
 function flyShots(g: Game, s: State, dt: number) {

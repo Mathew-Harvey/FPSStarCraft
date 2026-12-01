@@ -160,22 +160,34 @@ function kitEvent(g: Game, e: SideEvent, k: number, at?: THREE.Vector3, to?: THR
 // ---------------------------------------------------------------- thrown globs and the arc guide
 let GLOB_GEO: THREE.SphereGeometry | null = null; const GLOB_MAT: Record<string, THREE.MeshBasicMaterial> = {};
 SIDE_SHOW.glob = (g: Game, q: Shot) => {
-  if (off(g)) return; const F = famShow(g); if (F?.fly) { const o = F.fly(g, q.p); g.scene.add(o); q.obj = o; return; }
+  if (off(g)) return; const F = famShow(g); if (F?.fly) { const o = F.fly(g, q.p); g.scene.add(o); q.obj = o; nearBase(o); nearLook(o, 0); return; }
   if (q.style === 'quill') return; GLOB_GEO ||= new THREE.SphereGeometry(1, 8, 6);
   const mat = GLOB_MAT[q.style] ||= new THREE.MeshBasicMaterial({ color: q.style === 'lob' ? 0x9fd23a : 0xc8ff3c });
-  const m = new THREE.Mesh(GLOB_GEO, mat); m.scale.setScalar(q.style === 'lob' ? .22 : .14); m.position.copy(q.p); g.scene.add(m); q.obj = m;
+  const m = new THREE.Mesh(GLOB_GEO, mat); m.scale.setScalar(q.style === 'lob' ? .22 : .14); m.position.copy(q.p); g.scene.add(m); q.obj = m; nearBase(m); nearLook(m, 0);
 };
+/** A thrown glob seen from the thrower's own eye (stage 14): over its first NEAR.m metres it is drawn smaller and fainter, so a lob does not
+ *  cover the body it is thrown at. `nearK` is 0 where it leaves and 1 from NEAR.m on (eased); `nearLook` scales it and fades its colour. */
+export const NEAR = { m: 5, size: .25, alpha: .15 };
+const nearK = (q: Shot) => { const a = Math.min(1, q.p.distanceTo(q.from) / NEAR.m); return a * a * (3 - 2 * a); };
+/** Before the glob's own step: its own size back (the first time, its materials made its own so it can fade alone). */
+function nearBase(o: THREE.Object3D) {
+  const U = o.userData; if (!U.s0) { U.s0 = o.scale.clone(); U.mats = [] as [THREE.MeshBasicMaterial, number][];
+    o.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh) return; const mt = (m.material as THREE.MeshBasicMaterial).clone(); mt.transparent = true; m.material = mt; U.mats.push([mt, mt.opacity]); }); }
+  o.scale.copy(U.s0);
+}
+/** After it: smaller and fainter near the thrower. */
+function nearLook(o: THREE.Object3D, k: number) { const U = o.userData; o.scale.multiplyScalar(NEAR.size + (1 - NEAR.size) * k); for (const [m, a] of U.mats as [THREE.MeshBasicMaterial, number][]) m.opacity = a * (NEAR.alpha + (1 - NEAR.alpha) * k); }
 /** Once a drawn frame: the globs follow their shots, the stroke marks fade, and the arc guide (below). */
 export function sideFrame(g: Game, dt: number) {
   if (off(g)) return; const me = g.me; kitFrame(g, dt); hidePieces(g); strokesFrame(g);
   const s = me && KINDS[me.kind] ? sideState(g) : null;
-  if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); const st = q.obj.userData.step; if (st) st(q.v, dt); else if (Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); }
+  if (s) for (const q of s.shots) if (q.obj) { q.obj.position.copy(q.p); const k = nearK(q), st = q.obj.userData.step; nearBase(q.obj); if (st) st(q.v, dt, k); else if (k > .6 && Math.random() < .3) g.puff(q.p, 1, .12, undefined, .2, .1, .3); nearLook(q.obj, k); }
   arcGuide(g, dt);
 }
 
 // ---------------------------------------------------------------- the arc guide (stage 9b, src/arc.ts)
-// While the fire button is held (or the body is braced) on anything thrown or lobbed, a faint dotted arc runs from the hand to where it will
-// come down, with a small ring there, in the side's colour, fading in over ARC_GUIDE.fadeT. The arc is stepped with the shot's own step
+// While the fire button is held (or the body is braced) on anything thrown or lobbed, a dotted arc runs from the hand to where it will
+// come down, with a ring there (drawn over everything, stage 14), in the side's colour, fading in over ARC_GUIDE.fadeT. The arc is stepped with the shot's own step
 // (src/arc.ts arcStep) from the shot's own start (src/arc.ts nadeThrow and salvoThrow, src/sides/drive.ts sideThrows), so the two agree.
 // The Spines' line along the ground and a Reedwalker's slam (where it lands) are shown the same way. Options: On, Braced only, Off.
 const SIDE_COL = [0xffb24a, 0x8ff2ff, C_G];
@@ -195,20 +207,37 @@ export function guideLand(t: Throw, dt: number, land: THREE.Vector3, out?: Float
 }
 function guideOf(g: Game): Guide {
   let G = GUIDE.get(g); if (G) return G; G = { pts: [], rings: [], pos: [], on: 0, shown: false }; GUIDE.set(g, G);
-  const ringGeo = new THREE.RingGeometry(ARC_GUIDE.ring * .75, ARC_GUIDE.ring, 24); ringGeo.rotateX(-Math.PI / 2);
+  const R = ARC_GUIDE.ring, ringGeo = new THREE.RingGeometry(R * .7, R, 32); ringGeo.rotateX(-Math.PI / 2);
+  // drawn over everything (no depth test): the guide is the player's own aim and must show through the glob in flight and the body it lands on
+  const pm = (color: number, size: number) => new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+  const bm = (color: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
   for (let i = 0; i < 2; i++) {
     const pos = new Float32Array(ARC_GUIDE.dots * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: ARC_GUIDE.px, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    const pts = new THREE.Points(geo, pm(0xffffff, ARC_GUIDE.px));
     // dots of a fixed size on screen (far ones were under a pixel), each over a larger dark dot so the arc reads on pale sand and on dark rock alike
-    const under = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x140d12, size: ARC_GUIDE.px + 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
-    under.frustumCulled = false; under.renderOrder = 4; pts.renderOrder = 5; pts.add(under);
+    const under = new THREE.Points(geo, pm(0x140d12, ARC_GUIDE.px + 4));
+    under.frustumCulled = false; under.renderOrder = 40; pts.renderOrder = 41; pts.add(under);
     pts.frustumCulled = false; pts.visible = false; g.scene.add(pts);
-    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-    const dark = new THREE.Mesh(new THREE.RingGeometry(ARC_GUIDE.ring * .62, ARC_GUIDE.ring * 1.14, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x140d12, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-    dark.position.y = -.01; dark.renderOrder = 4; ring.add(dark);
-    ring.visible = false; ring.renderOrder = 5; g.scene.add(ring); G.pts.push(pts); G.rings.push(ring); G.pos.push(pos);
+    // the landing ring: a bright ring on a dark one, a faint disc inside, and a dot in the middle
+    const ring = new THREE.Mesh(ringGeo, bm(0xffffff));
+    const dark = new THREE.Mesh(new THREE.RingGeometry(R * .58, R * 1.14, 32).rotateX(-Math.PI / 2), bm(0x140d12));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(R * .7, 32).rotateX(-Math.PI / 2), bm(0xffffff)), mid = new THREE.Mesh(new THREE.CircleGeometry(R * .14, 12).rotateX(-Math.PI / 2), bm(0xffffff));
+    dark.renderOrder = 40; disc.renderOrder = 40; mid.renderOrder = 42; ring.add(dark, disc, mid); for (const o of [ring, dark, disc, mid]) o.frustumCulled = false;
+    ring.visible = false; ring.renderOrder = 41; g.scene.add(ring); G.pts.push(pts); G.rings.push(ring); G.pos.push(pos);
   }
   return G;
+}
+/** The raw path of one shot, its start first: stepped as the shot is, every step kept. */
+const RAW = new Float32Array(3 * 900);
+/** Lays `n` points of a path (`raw`, x y z ...) out as the guide's dots along its length (closer together near the hand, where they are nearer the eye), the first `join` metres bent from the hand
+ *  (`hx`, `hy`, `hz`: where the drawn arc starts against the path's own start) onto the path. */
+function spread(raw: Float32Array, n: number, P: Float32Array, hx: number, hy: number, hz: number) {
+  const N = ARC_GUIDE.dots, len: number[] = [0]; for (let i = 1; i < n; i++) len.push(len[i - 1] + Math.hypot(raw[i * 3] - raw[i * 3 - 3], raw[i * 3 + 1] - raw[i * 3 - 2], raw[i * 3 + 2] - raw[i * 3 - 1]));
+  const L = len[n - 1] || 1e-6, J = Math.min(ARC_GUIDE.join, L * .6); let k = 1;
+  for (let j = 0; j < N; j++) {
+    const d = L * Math.pow(j / (N - 1), 1.5); while (k < n - 1 && len[k] < d) k++; const a = len[k] - len[k - 1] > 1e-6 ? (d - len[k - 1]) / (len[k] - len[k - 1]) : 1, q = Math.max(0, 1 - d / J), w = q * q * (3 - 2 * q);
+    for (let c = 0; c < 3; c++) P[j * 3 + c] = raw[(k - 1) * 3 + c] + (raw[k * 3 + c] - raw[(k - 1) * 3 + c]) * Math.min(1, Math.max(0, a)) + (c === 0 ? hx : c === 1 ? hy : hz) * w;
+  }
 }
 function arcGuide(g: Game, dt: number) {
   const me = g.me; let G = GUIDE.get(g);
@@ -219,22 +248,32 @@ function arcGuide(g: Game, dt: number) {
   const want = slamming || spine || (!!gt && (ARC_OPT.mode === 0 ? gt.held || gt.braced : gt.braced));
   if (!want || (ARC_OPT.mode === 1 && !(g.ads > .3 || g.brace) && !slamming)) return hide();
   G = guideOf(g); G.on = Math.min(1, G.on + dt / ARC_GUIDE.fadeT); G.shown = true;
-  const col = SIDE_COL[fac(me.team)] ?? 0xffffff, dim = s && (s.rest > 0 || s.dry) ? .35 : 1, a = ARC_GUIDE.alpha * G.on * dim, land = new THREE.Vector3();
+  const col = SIDE_COL[fac(me.team)] ?? 0xffffff, dim = s && (s.rest > 0 || s.dry) ? ARC_GUIDE.dim : 1, a = ARC_GUIDE.alpha * G.on * dim, land = new THREE.Vector3();
+  // the hand: to the right of and under the start, along the view's own right (the camera looks along +z at yaw 0, so its right is -x) (none for the salvo, whose two barrels stand out to the sides already)
+  const rx = -Math.cos(g.yaw), rz = Math.sin(g.yaw), hand = me.kind === 'gantry' && !spine && !slamming ? 0 : 1, hx = rx * ARC_GUIDE.hand[0] * hand, hy = ARC_GUIDE.hand[1] * hand, hz = rz * ARC_GUIDE.hand[0] * hand;
   let used = 0;
-  const lay = (i: number, n: number, at: THREE.Vector3) => {
-    const P = G!.pos[i], pts = G!.pts[i], ring = G!.rings[i]; if (n < 1) return; for (let j = n; j < ARC_GUIDE.dots; j++) { P[j * 3] = P[(n - 1) * 3]; P[j * 3 + 1] = P[(n - 1) * 3 + 1]; P[j * 3 + 2] = P[(n - 1) * 3 + 2]; }
-    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true; const pm = pts.material as THREE.PointsMaterial; pm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); pm.opacity = a; ((pts.children[0] as THREE.Points).material as THREE.PointsMaterial).opacity = a * .75;
-    ring.position.set(at.x, Math.max(groundH(at.x, at.z), at.y) + .05, at.z); ring.visible = true; const rm = ring.material as THREE.MeshBasicMaterial; rm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); rm.opacity = a; ((ring.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = a * .75; used = i + 1;
+  const lay = (i: number, at: THREE.Vector3) => {
+    const pts = G!.pts[i], ring = G!.rings[i];
+    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true; const pm = pts.material as THREE.PointsMaterial; pm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); pm.opacity = a; ((pts.children[0] as THREE.Points).material as THREE.PointsMaterial).opacity = a * .8;
+    ring.position.set(at.x, Math.max(groundH(at.x, at.z), at.y) + .05, at.z); ring.visible = true; const [dark, disc, mid] = ring.children as THREE.Mesh[], rm = ring.material as THREE.MeshBasicMaterial;
+    rm.color.setHex(col).lerp(WHITE, ARC_GUIDE.pale); rm.opacity = a; (dark.material as THREE.MeshBasicMaterial).opacity = a * .8; const dm = disc.material as THREE.MeshBasicMaterial; dm.color.setHex(col); dm.opacity = a * .22; const mm = mid.material as THREE.MeshBasicMaterial; mm.color.copy(rm.color); mm.opacity = a;
+    ring.scale.setScalar(Math.max(1, ring.position.distanceTo(g.cam.position) / ARC_GUIDE.far) * (1 + .06 * Math.sin(g.pipe.time * 6))); used = i + 1;   /* a far ring is drawn larger, so it stays as big on the screen as one ARC_GUIDE.far m off */
   };
   if (slamming || spine) {
-    // a slam: a dotted arc from the hand to where it lands; the Spines: a dotted line along the ground to the end of their reach
-    const eye = new THREE.Vector3(me.pos.x, eyeOf(g, me) + me.pos.y, me.pos.z), dir = g.lookDir(new THREE.Vector3()), P = G.pos[0], N = ARC_GUIDE.dots;
-    if (spine) { const fx = dir.x / (Math.hypot(dir.x, dir.z) || 1), fz = dir.z / (Math.hypot(dir.x, dir.z) || 1), len = statsNow(g).reach; let n = 0; for (; n < N; n++) { const k = 1 + n * (len - 1) / (N - 1), x = me.pos.x + fx * k, z = me.pos.z + fz * k; P[n * 3] = x; P[n * 3 + 1] = groundH(x, z) + .08; P[n * 3 + 2] = z; } land.set(P[(N - 1) * 3], P[(N - 1) * 3 + 1], P[(N - 1) * 3 + 2]); lay(0, N, land); }
+    // a slam: an arc from the hand to where it lands; the Spines: a line along the ground to the end of their reach
+    const eye = new THREE.Vector3(me.pos.x, eyeOf(g, me) + me.pos.y, me.pos.z), dir = g.lookDir(new THREE.Vector3()), N = 60; let n = 0;
+    if (spine) { const fx = dir.x / (Math.hypot(dir.x, dir.z) || 1), fz = dir.z / (Math.hypot(dir.x, dir.z) || 1), len = statsNow(g).reach; for (; n < N; n++) { const k = 1 + n * (len - 1) / (N - 1), x = me.pos.x + fx * k, z = me.pos.z + fz * k; RAW[n * 3] = x; RAW[n * 3 + 1] = groundH(x, z) + .08; RAW[n * 3 + 2] = z; } land.set(RAW[(N - 1) * 3], RAW[(N - 1) * 3 + 1], RAW[(N - 1) * 3 + 2]); spread(RAW, N, G.pos[0], 0, 0, 0); lay(0, land); }
     else { const look = g.ray(eye, dir, 70, -1, me), to = slamAt(g, me, dir, look, statsNow(g).reach), from = eye.clone().addScaledVector(dir, 1).setY(eye.y - .35); to.y = groundH(to.x, to.z); const h = from.distanceTo(to) * .25;
-      for (let n = 0; n < N; n++) { const t = n / (N - 1); P[n * 3] = from.x + (to.x - from.x) * t; P[n * 3 + 1] = from.y + (to.y - from.y) * t + 4 * h * t * (1 - t); P[n * 3 + 2] = from.z + (to.z - from.z) * t; } lay(0, N, to); }
-  } else if (gt) for (let i = 0; i < Math.min(2, gt.list.length); i++) { const r = guideLand(gt.list[i], Math.max(1 / 120, Math.min(ARC_GUIDE.dt, dt || ARC_GUIDE.dt)), land, G.pos[i]); lay(i, r.n, land); }   /* stepped at the frame's own time, as the shot is */
+      for (; n < N; n++) { const t = n / (N - 1); RAW[n * 3] = from.x + (to.x - from.x) * t; RAW[n * 3 + 1] = from.y + (to.y - from.y) * t + 4 * h * t * (1 - t); RAW[n * 3 + 2] = from.z + (to.z - from.z) * t; } spread(RAW, N, G.pos[0], hx, hy, hz); lay(0, to); }
+  } else if (gt) for (let i = 0; i < Math.min(2, gt.list.length); i++) {
+    const t = gt.list[i]; RAW[0] = t.from.x; RAW[1] = t.from.y; RAW[2] = t.from.z;
+    const r = guideLand(t, Math.max(1 / 120, Math.min(ARC_GUIDE.dt, dt || ARC_GUIDE.dt)), land, RAW.subarray(3));   /* stepped at the frame's own time, as the shot is */
+    spread(RAW, r.n + 1, G.pos[i], hx, hy, hz); lay(i, land);
+  }
   for (let i = used; i < 2; i++) { G.pts[i].visible = false; G.rings[i].visible = false; }
 }
+/** The guide's drawn pieces (for tests): the dotted arcs and their rings. */
+export const guideParts = (g: Game) => { const G = GUIDE.get(g); return G ? [...G.pts, ...G.rings] : []; };
 /** The arc guide's landing points now (for tests and pictures): one per shot shown, empty while it is hidden. */
 export const guideShown = (g: Game) => { const G = GUIDE.get(g); return G ? G.rings.filter(r => r.visible).map(r => r.position.clone()) : []; };
 
@@ -405,4 +444,4 @@ export function sideCross(g: Game, fov: number, H: number): string {
 }
 
 // for tests and pictures: the stroke marks, the arc guide's rings, the weapon state
-if (typeof window !== 'undefined') (window as any).__sideShow = { strokeMarks, guideShown, sideState };
+if (typeof window !== 'undefined') (window as any).__sideShow = { strokeMarks, guideShown, guideParts, sideState, statsNow, NEAR, styleOf: (k: string) => KINDS[k]?.style || '' };

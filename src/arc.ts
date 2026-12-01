@@ -26,7 +26,11 @@ export function arcLand(p0: THREE.Vector3, v0: THREE.Vector3, grav: number, dt: 
 export const ARC_OPT = { mode: 0 };
 /** The guide's own dials: how long it takes to fade in (s), the longest step it takes (s: it steps at the frame's own time, as the shot does,
  *  up to this), how many dots it can draw, the landing ring's size (m) and how bright it is at most. */
-export const ARC_GUIDE = { fadeT: .15, dt: 1 / 20, dots: 48, ring: .6, alpha: .9, /** a dot's size on screen (px), and how far its side colour is taken toward white */ px: 5, pale: .55 };
+export const ARC_GUIDE = { fadeT: .15, dt: 1 / 20, dots: 72, ring: 1, alpha: .95, /** a dot's size on screen (px), and how far its side colour is taken toward white */ px: 6, pale: .55,
+  /** Stage 14: seen from the eye, a shot thrown straight ahead is a straight up-and-down line on the screen. The drawn arc starts at the hand
+   *  instead, `hand` metres to the right of and under the shot's start, and joins the shot's own path over its first `join` metres, so it
+   *  reads as a curve; from there on (and where it lands) it is the shot's own path. `dim`: how bright it stays while the gland rests. */
+  hand: [.32, -.3] as [number, number], join: 7, dim: .6, /** past this far (m) the landing ring grows with its distance */ far: 24 };
 
 /** One shot a weapon throws: where it leaves from, its speed, its gravity, and how it comes down ('nade': bursts at NADE_FLOOR as grenades
  *  and shells do; 'ground': lands on the ground or the first thing it meets, as the Gloam's thrown shots do). */

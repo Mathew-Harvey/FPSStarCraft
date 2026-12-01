@@ -14,8 +14,8 @@ import type { Move } from '../net-arms';
 const M = (name: string, range: number, hit: number, n: number, every: number, aim = false, bld?: number, one = 1, pool?: number, sus?: number): Move => ({ name, range, hit, n, every, aim, bld, one, pool, sus });
 /** The Veyl air levels and the Gloam Spit and Flier Bite lines at their most: the server's own multiplier (net-arms.ts mulOf) leaves them out. */
 const AIR = 1.15 * 1.12 * 1.1, GLINE = 1.25 * 1.2 * 1.15;
-/** How far a thrown glob can carry from the eye (flat ground, best angle), plus room. */
-const throwReach = (s: 'quill' | 'spit' | 'lob', k: number) => THROW[s].speed * THROW[s].speed * k * k / THROW[s].grav * 1.15 + 6;
+/** How far a thrown glob can carry from the eye (flat ground, best angle, its lift as well), plus room. */
+const throwReach = (s: 'quill' | 'spit' | 'lob', k: number) => (THROW[s].speed * k + THROW[s].up) ** 2 / THROW[s].grav * 1.15 + 6;   /* the lift (THROW.up) counted as if it were all along the throw: more than it can add */
 const aimed: Partial<Record<Style, boolean>> = { beam: true, bolt: true, pulse: true, quill: true };
 
 /** The rows a driven body of this kind has with `it` drawn (its family's stock when null). */

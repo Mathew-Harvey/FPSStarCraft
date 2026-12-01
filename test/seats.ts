@@ -119,6 +119,19 @@ const frame = (g: Game) => { g.mdx = g.mdy = 0; if ((g as any).phase === 'card')
     check(!!a && a.list.length === 1 && !b, 'the guide shows the Linesman\'s grenade while it is ready, and nothing while it waits'); }
 }
 
+// ---------------------------------------------------------------- 3b. lobs at a body 21 m off (stage 14)
+// The reviewer aimed three lobs straight at a dummy 21 m away and none landed: with no lift a lob aimed level fell 12 m out. A driven lob or
+// spit now leaves with THROW.up m/s of lift (driven bodies only), so one aimed at the middle of a body at 21 m lands on it.
+for (const [kind, foe] of [['lobber', 'quillback'], ['bloater', 'linesman'], ['keeper', 'linesman'], ['shellback', 'cantor']] as [string, Kind][]) {
+  const side = 2, { g, H, O } = match(side, 0), [x, z] = open(g), me = drive(g, H, kind, x, z); for (let i = 0; i < 12; i++) frame(g);
+  const D = kind === 'keeper' || kind === 'shellback' ? 18 : 21, t = g.spawn(foe, O, x, z + D); t.maxHp = t.hp = 1e6; t.order = { type: 'hold' } as any;
+  let hits = 0, thrown = 0; const at: string[] = []; const was = SIDE_SHOW.ev; SIDE_SHOW.ev = (_g, e, k, p) => { if (e === 'splash') { if (k) hits++; if (p) at.push(`${Math.hypot(p.x - x, p.z - z).toFixed(1)} m out, ${(p.y - T.h(p.x, p.z)).toFixed(1)} m up`); } };
+  for (let i = 0; i < 400 && thrown < 3; i++) { me.pos.set(x, T.h(x, z), z); t.pos.set(x, T.h(x, z + D), z + D); aimAt(g, me, t); const s = sideState(g); if (s.gap <= 0 && s.rest <= 0 && !s.dry) { s.spat = g.time + 1 / 30 - 1.6 * statsNow(g).every; g.lmb = true; } frame(g); if (g.lmb) { thrown++; g.lmb = false; } }
+  for (let i = 0; i < 90; i++) { t.pos.set(x, T.h(x, z + D), z + D); frame(g); }
+  SIDE_SHOW.ev = was;
+  check(thrown === 3 && hits === 3, `a driven ${kind}'s ${thrown} shots aimed at the middle of a ${foe} ${D} m off land on it: ${hits} of 3 (${at.join('; ')})`);
+}
+
 // ---------------------------------------------------------------- 4. seats, low and tall bodies
 { const kinds = Object.keys(UNIT) as Kind[], vehicles = kinds.filter(k => (UNIT as any)[k].air || ['mech', 'ship'].includes((UNIT as any)[k].cat)).filter(k => (UNIT as any)[k].speed > 0 && !(UNIT as any)[k].ward);
   const miss = vehicles.filter(k => !SEAT[k]);

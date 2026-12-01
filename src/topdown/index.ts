@@ -18,6 +18,7 @@ import './swde';
 import { mark, paths } from './marks';
 import { cursor } from './cursor';
 import { pan, follow, lifted, kick, steer } from './cam';
+import { juice } from './juice';
 
 export { SW };
 export interface TopHooks {
@@ -45,6 +46,8 @@ export interface TopHooks {
   kick?: (g: Game, C: Command, pos: THREE.Vector3) => void;
   /** Stage D. Command.input(), before a right click on the ground is read: holding the right button steers. */
   steer?: (g: Game, C: Command, dt: number, P: Set<string>) => void;
+  /** Stage E. Command.view(), after the look: hit flashes, stars, numbers and words from above. */
+  juice?: (g: Game, C: Command, s: number) => void;
   [k: string]: any;
 }
-export const TOP: TopHooks = { look, fog: topFogMaterial, belt, mini, mark, paths, cursor, pan, follow, lifted, kick, steer };
+export const TOP: TopHooks = { look, fog: topFogMaterial, belt, mini, mark, paths, cursor, pan, follow, lifted, kick, steer, juice };

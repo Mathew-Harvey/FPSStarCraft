@@ -95,6 +95,8 @@ export class Command {
   get on() { return this.zt >= ZOOM.lift; }
   /** The whole map is up. */
   get map() { return this.zt >= ZOOM.map; }
+  /** How far a blast's light reaches, against first person: from above it is a pool round the blast, not a wash over the yard (Game.explode). */
+  get blastK() { return this.on && SW.juice ? .5 : 1; }
 
   // ------------------------------------------------------------ in and out
   private lift() {
@@ -576,6 +578,7 @@ export class Command {
     // From this far up the near plane moves out, so the depth the ink lines are drawn from stays sharp, and the air is thinned so the yard is not lost in haze.
     const far = cam.position.distanceTo(this.focus); cam.near = s >= 1 ? Math.max(.06, far * .25) : .06 + (far * .1 - .06) * Math.max(0, s - .5) * 2; this.fogK = Math.min(1, 55 / Math.max(1, far));
     TOP.look?.(this.g, this, s);   // the picture from above (src/topdown/look.ts)
+    TOP.juice?.(this.g, this, s);   // hits that read from above (src/topdown/juice.ts)
     return Math.max(110, this.h * 3.2);
   }
 

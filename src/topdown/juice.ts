@@ -147,12 +147,16 @@ const live = () => on && !!SW.juice && !!G && !G.noRender && !G.evq && G.cmd.on 
 // a UUID from Math.random for it), is the same as with the view down. Everything is put back the frame the view lands.
 // Sizes follow the view being up, not the frame being drawn: a scorch made on a skipped frame stays on screen for seconds.
 const upB = () => on && !!SW.blast && !!G && !G.evq && G.cmd.on && !G.cmd.map;
-const SCORCH_TOP = new THREE.Color(0x5a4038), SCORCH0 = new THREE.Color(); let scorchSet = false;
+// Round 3 (stage N1, __oreTop.blot3): the blots were still the biggest shapes on the ground in a fight, so they go sooner (scorch 8 s,
+// crater 12 s) and are a shade lighter; with the key at 0 the stage L numbers (12 s, 20 s, #5a4038) come back.
+const SCORCH_TOP = new THREE.Color(0x6a5048), SCORCH_L = new THREE.Color(0x5a4038), SCORCH0 = new THREE.Color(); let scorchSet = false, scorchK = -1;
 const HELD = new Set<{ m: THREE.Object3D; t: number }>(), CR_S = new WeakMap<THREE.Object3D, THREE.Vector3>();
-const SC_AGE = 12, CR_AGE = 20, FADE = 2;
+let SC_AGE = 8, CR_AGE = 12; const FADE = 2;
 function leftovers(g: Game) {
-  const a = upB(), sc = M.scorch?.uniforms?.uColor?.value as THREE.Color | undefined;
-  if (sc) { if (a && !scorchSet) { SCORCH0.copy(sc); sc.copy(SCORCH_TOP); scorchSet = true; } else if (!a && scorchSet) { sc.copy(SCORCH0); scorchSet = false; } }
+  const a = upB(), sc = M.scorch?.uniforms?.uColor?.value as THREE.Color | undefined, k3 = SW.blot3 !== 0 ? 1 : 0;
+  SC_AGE = k3 ? 8 : 12; CR_AGE = k3 ? 12 : 20;
+  if (sc) { if (a && scorchSet && scorchK !== k3) { sc.copy(k3 ? SCORCH_TOP : SCORCH_L); scorchK = k3; }
+    if (a && !scorchSet) { SCORCH0.copy(sc); sc.copy(k3 ? SCORCH_TOP : SCORCH_L); scorchK = k3; scorchSet = true; } else if (!a && scorchSet) { sc.copy(SCORCH0); scorchSet = false; } }
   if (!a) {
     if (HELD.size) for (const h of HELD) {
       if (h.t <= 0) continue; const m = h.m; m.visible = true;

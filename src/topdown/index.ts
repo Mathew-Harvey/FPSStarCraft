@@ -24,6 +24,9 @@ import { pan, follow, lifted, kick, steer } from './cam';
 import { juice } from './juice';
 import './fallen';
 import './budget';
+// Round 3 stage N bench keys: blot3 (shorter, lighter blast blots), fall3 (the fallen a shade lighter), shad3 (small bodies cast no shadow
+// in a big fight), mini3 (the round map sized by the yard, not the scouts).
+(() => { const s = (globalThis as any).__oreTop || ((globalThis as any).__oreTop = {}); for (const [k, v] of Object.entries({ blot3: 1, fall3: 1, shad3: 1, mini3: 1 })) if (s[k] === undefined) s[k] = v; })();
 // Stage L bench keys: the blast sized for the height, the fallen dimmed, the draw budget (calls: 1 prints draw calls by pass and kind).
 (() => { const s = (globalThis as any).__oreTop || ((globalThis as any).__oreTop = {}); for (const [k, v] of Object.entries({ blast: 1, fallen: 1, budget: 1, calls: 0 })) if (s[k] === undefined) s[k] = v; })();
 

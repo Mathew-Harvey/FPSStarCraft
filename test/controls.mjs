@@ -128,7 +128,7 @@ try {
   check(r.flux === '0', 'the HUD shows Flux beside ore (0 until the side has any)');
   check(r.sup[1] === Math.min(200, r.cap) && r.sup[1] <= 200, `supply reads used out of room, 200 at most (${r.sup.join('/')})`);
   check(/Base 1: \d+\/\d+ workers/.test(r.bases), `with nothing picked the panel counts each base's workers against its seams ("${r.bases.match(/Base 1[^B]*/)?.[0]}")`);
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; u.maxEnergy = 100; u.energy = 40; C.sel.add(u); look(u.pos.x, u.pos.z); step(2); const bars = [...document.querySelectorAll('#anchors .hb.n')].filter(e => !e.hidden).length; u.maxEnergy = 0; C.sel.clear(); step(1); return bars; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; u.maxEnergy = 100; u.energy = 40; C.sel.add(u); look(u.pos.x, u.pos.z); step(2); const bars = [...document.querySelectorAll('#anchors .hb.n')].filter(e => !e.hidden).length + (globalThis.__orePlates || []).filter(q => q.id === u.id && q.en).length; u.maxEnergy = 0; C.sel.clear(); step(1); return bars; });
   check(r >= 1, 'a body with energy shows an energy bar under its health');
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0]; look(hf.pos.x, hf.pos.z); step(2); return [...document.querySelectorAll('#anchors .lab .sat')].map(e => e.textContent); });
   check(r.some(t => /Workers \d+\/\d+/.test(t)), `from above each base says how many workers it has against what its seams want (${r[0]})`);
@@ -288,7 +288,7 @@ try {
     const inside = ls.filter(u => u.inside === h).length; C.sel.clear(); pickAll([h]); const ub = C.card.find(x => x.id === 'unload'); key(ub.key); step(2);
     const out = ls.filter(u => !u.inside && u.alive).length; return { gb: gb && gb.label, ub: ub && ub.label, lit, inside, out, room: h.cargo?.length ?? 0 }; });
   check(r.lit && r.inside === 2 && r.out === 2 && r.room === 0, `"${r.gb}" sends the picked bodies into a Hopper and "${r.ub}" lets them all out (${r.inside} got in, ${r.out} out)`);
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; C.selB = null; pickAll([u]); u.status = [{ k: 'slow', t: 5 }, { k: 'shielded', t: 5 }]; look(u.pos.x, u.pos.z); step(2); const t = [...document.querySelectorAll('#anchors .st')].filter(e => !e.hidden).map(e => e.textContent); u.status = []; return t; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; C.selB = null; pickAll([u]); u.status = [{ k: 'slow', t: 5 }, { k: 'shielded', t: 5 }]; look(u.pos.x, u.pos.z); step(2); const t = [...document.querySelectorAll('#anchors .st')].filter(e => !e.hidden).map(e => e.textContent).concat((globalThis.__orePlates || []).filter(q => q.st).map(q => q.st)); u.status = []; return t; });
   check(r.includes('Slowed +1'), `a body under a status shows it over its head in plain words (${r.join(', ')})`);
   await p.evaluate(() => { const u = __ore.game.own('linesman')[0]; u.status = [{ k: 'slow', t: 5 }]; step(2); });
   await shot('card-abilities');
@@ -318,7 +318,7 @@ try {
     const ally = g.units.find(u => u.alive && u.team !== mine && __ore.reg.isFriend(u.team, mine));
     if (!ally) return { ally: false };
     g.pressed.add('KeyN'); step(30); const C = g.cmd; C.focus.set(ally.pos.x, 0, ally.pos.z); ally.hp = ally.maxHp * .5; step(3);
-    const bars = [...document.querySelectorAll('#anchors .hb.f')].filter(e => !e.hidden).length, sp = [0, 0]; C.screen(ally.pos.x, 1, ally.pos.z, sp); C.cx = sp[0]; C.cy = sp[1]; step(1);
+    const bars = [...document.querySelectorAll('#anchors .hb.f')].filter(e => !e.hidden).length + (globalThis.__orePlates || []).filter(q => q.id === ally.id && q.side === 'ally').length, sp = [0, 0]; C.screen(ally.pos.x, 1, ally.pos.z, sp); C.cx = sp[0]; C.cy = sp[1]; step(1);
     const asFoe = C.unitAt(false) === ally, shown = ally.obj.visible; return { ally: true, bars, team: ally.team, asFoe, shown, on: C.on }; });
   check(r.ally && r.on && r.bars >= 1 && r.shown && !r.asFoe, `from above an ally is always shown, its health bar has its own colour, and a click on it is not an attack (team ${r.team}, ${r.bars} ally bars)`);
   await p.evaluate(() => step(1));

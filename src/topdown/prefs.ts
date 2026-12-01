@@ -35,4 +35,4 @@ function layoutButton() {
 }
 function boot() { optionsRow(); layoutButton(); }
 // The page's script sits at the end of the body, so the Options row is already there while the page is still loading.
-if (typeof document !== 'undefined') { layoutButton(); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); }
+if (typeof document !== 'undefined' && typeof document.getElementById === 'function') { layoutButton(); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); }

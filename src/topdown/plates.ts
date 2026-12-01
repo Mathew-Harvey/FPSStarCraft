@@ -18,12 +18,14 @@ import { SW } from './prefs';
 
 const V = new THREE.Vector3();
 /** The numbers, in HUD pixels. */
-export const PLATE = { wMin: 22, wMax: 60, wK: 2.2, h: 5, hFar: 4, farH: 30, pipH: 40, pipW: [10, 26] as [number, number], pip: 3, up: 6, max: 160, white: .25, drain: 1.6, name: 13, status: 12 };
+export const PLATE = { wMin: 22, wMax: 60, wK: 2.2, h: 5, hFar: 4, farH: 30, pipH: 40, pipW: [8, 20] as [number, number], pip: 3, up: 6, max: 160, white: .25, drain: 1.6, name: 13, status: 12 };
 const COL = { us: '#8be04e', foe: '#ff4f9a', ally: '#5ab4ff', shield: '#35e0c8', energy: '#b98bff', white: '#fff6e0', back: 'rgba(14,13,20,.7)', ink: '#0e0d14', paper: '#f4ead2', yel: '#ffc21a', bad: '#ff8a7a', good: '#35e0c8' };
 
 interface Trail { shown: number; white: number; t: number; seen: number }
 let cv: HTMLCanvasElement | null = null, cx: CanvasRenderingContext2D | null = null, drew = false;
 const trail = new Map<number, Trail>();
+/** What the last frame drew, for the browser tests (which used to count the HUD's bar elements): side, an energy strip, status words. */
+const LAST: { id: number; side: 'us' | 'ally' | 'foe'; en: boolean; st: string }[] = (globalThis as any).__orePlates = [];
 let frame = 0;
 
 function canvas(g: Game): CanvasRenderingContext2D | null {
@@ -60,9 +62,16 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
     list.push({ u, x, y, w, pip: pipOnly, name, nameCol: driven ? COL.yel : COL.paper, d: V.z });
     if (list.length >= PLATE.max) break;
   }
+  // from high up, a crowd's pips would stack into one slab: the most hurt keep theirs, and a pip that would cover more than half of one
+  // already kept is left out
+  if (pipOnly && list.length > 1) {
+    list.sort((a, b) => a.u.hp / a.u.maxHp - b.u.hp / b.u.maxHp); const kept: Want[] = [];
+    for (const p of list) if (!kept.some(q => Math.abs(q.x - p.x) < (q.w + p.w) * .25 && Math.abs(q.y - p.y) < PLATE.pip + 2)) kept.push(p);
+    list.length = 0; list.push(...kept);
+  }
   // nearest last, so its bar sits on top
   list.sort((a, b) => b.d - a.d);
-  const myT = g.myTeam;
+  const myT = g.myTeam; LAST.length = 0;
   for (const p of list) {
     const u = p.u, f = Math.max(0, Math.min(1, u.hp / u.maxHp)); let t = trail.get(u.id);
     if (!t) { t = { shown: f, white: f, t: 0, seen: frame }; trail.set(u.id, t); }
@@ -85,6 +94,7 @@ export function plates(g: Game, cam: THREE.Camera, dt: number): boolean {
       if ((u.maxEnergy || 0) > 0 && u.team === myT) { ctx.fillStyle = COL.ink; ctx.fillRect(x0 - 1, y0 + hh + 1, w + 2, 3); ctx.fillStyle = COL.energy; ctx.fillRect(x0, y0 + hh + 1, Math.round(w * Math.min(1, (u.energy || 0) / u.maxEnergy!)), 2); }
     }
     const sw = !p.pip && u.status?.length ? statusWords(u) : null;
+    LAST.push({ id: u.id, side: u.team === myT ? 'us' : isFriend(u.team, myT) ? 'ally' : 'foe', en: !p.pip && (u.maxEnergy || 0) > 0 && u.team === myT, st: sw ? sw[0] : '' });
     if (p.name) { words.push({ s: p.name.toUpperCase(), x: p.x, y: top - 3, col: p.nameCol, px: PLATE.name, pr: u === C.hot || u === C.hotFoe ? 0 : 1 }); top -= PLATE.name + 1; }
     if (sw) words.push({ s: sw[0].toUpperCase(), x: p.x, y: top - 3, col: sw[1] === 'bad' ? COL.bad : sw[1] === 'good' ? COL.good : COL.paper, px: PLATE.status, pr: 2 });
   }

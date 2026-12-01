@@ -16,12 +16,21 @@ import { hin, meHurt } from './belt';
 import { SW } from './prefs';
 
 const S = 214, Q = 2, INK = '#0e0d14', FRIEND = '#5ab4ff';
-interface M { pt: (x: number, y: number) => [number, number] | null; cv: HTMLCanvasElement; c: CanvasRenderingContext2D; note: HTMLElement; sheet: HTMLCanvasElement | null; key: string; fog: HTMLCanvasElement; img: ImageData | null; on: boolean }
+interface M { pt: (x: number, y: number) => [number, number] | null; cv: HTMLCanvasElement; c: CanvasRenderingContext2D; note: HTMLElement; sheet: HTMLCanvasElement | null; sf: F | null; key: string; fog: HTMLCanvasElement; img: ImageData | null; on: boolean;
+  f: F; R: number; Rt: number; home: [number, number]; at: number; was: number }
 const MM = new WeakMap<Hud, M>();
 const TMP = new THREE.Vector3();
 
-/** The circle's frame: world centre, world radius, and the canvas's own scale. */
-function frame() { const [ox, oz] = MAP.mid || [0, 0], R = (MAP.rad || 200) * 1.03, k = (S / 2) / R; return { ox, oz, R, k, X: (x: number) => S / 2 + (x - ox) * k, Z: (z: number) => S / 2 + (z - oz) * k }; }
+/** How the circle frames the world (stage J4 of strategy-arpg/gap-round2.md): it holds what is known, not the whole world. `D` is the
+ *  farthest ground seen before, own building or own body from the middle of the own home buildings; the radius is 1.25 D, never under
+ *  90 m nor over the whole world, worked out once a second and eased at 1.5 a second. The centre slides from the home buildings to the
+ *  world's middle as the radius grows to the whole. */
+export const MINI = { k: 1.25, min: 90, ease: 1.5, every: 1, sheetPad: 1.12, unknownA: 150, hiddenA: 250 };
+interface F { ox: number; oz: number; R: number; k: number; X: (x: number) => number; Z: (z: number) => number }
+const mk = (ox: number, oz: number, R: number): F => { const k = (S / 2) / R; return { ox, oz, R, k, X: (x: number) => S / 2 + (x - ox) * k, Z: (z: number) => S / 2 + (z - oz) * k }; };
+const full = () => (MAP.rad || 200) * 1.03;
+/** The whole world circle, as before (the round map with the J4 switch off). */
+function whole(): F { const [ox, oz] = MAP.mid || [0, 0]; return mk(ox, oz, full()); }
 
 function setup(hud: Hud, g: Game): M {
   let m = MM.get(hud); if (m) return m; const h = hin(hud), ui = h.$('cmdUI');
@@ -31,8 +40,8 @@ function setup(hud: Hud, g: Game): M {
   // The command view turns a cursor spot on the circle into a spot on the ground (null off the circle, or while the circle is not up).
   const pt = (x: number, y: number) => { const mm = MM.get(hud); if (!mm || !mm.on) return null; const r = box.getBoundingClientRect(), R = h.root.getBoundingClientRect(), s = h.scale || 1;
     const cx = (r.left - R.left) / s + r.width / s / 2, cy = (r.top - R.top) / s + r.height / s / 2, rad = r.width / s / 2 - 3, dx = x - cx, dy = y - cy; if (!r.width || dx * dx + dy * dy > rad * rad) return null;
-    const f = frame(); return [f.ox + dx / rad * (S / 2) / f.k, f.oz + dy / rad * (S / 2) / f.k] as [number, number]; };
-  m = { pt, cv, c: cv.getContext('2d')!, note, sheet: null, key: '', fog: document.createElement('canvas'), img: null, on: false }; MM.set(hud, m);
+    const f = mm.f; return [f.ox + dx / rad * (S / 2) / f.k, f.oz + dy / rad * (S / 2) / f.k] as [number, number]; };
+  m = { pt, cv, c: cv.getContext('2d')!, note, sheet: null, sf: null, key: '', fog: document.createElement('canvas'), img: null, on: false, f: whole(), R: 0, Rt: 0, home: [0, 0], at: -9, was: 0 }; MM.set(hud, m);
   return m;
 }
 
@@ -44,19 +53,23 @@ export function mini(hud: Hud, g: Game): boolean {
 }
 
 function draw(m: M, hud: Hud, g: Game) {
-  const h = hin(hud), c = m.c, f = frame(), { X, Z, k } = f, fog = g.fog, team = g.myTeam, C = g.cmd, I = g.intel, mi = I.ix(team), hid = !!MAP.hid;
+  const h = hin(hud), c = m.c, fog = g.fog, team = g.myTeam, C = g.cmd, I = g.intel, mi = I.ix(team), hid = !!MAP.hid;
   fog.update(g, .12);
+  const f = m.f = SW.fit ? fit(m, g) : whole(), { X, Z, k } = f;
   c.setTransform(Q, 0, 0, Q, 0, 0); c.clearRect(0, 0, S, S);
   c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
   // the ground, kept
-  const key = [MAP.name, MAP.mid?.join(), MAP.rad, g.props.length, g.spires.length, fac(team)].join('|');
-  if (!m.sheet || m.key !== key) { m.key = key; const roads = MAP.roads || [[...roadPt(4), ...roadPt(ROAD.len + 6)]];
-    m.sheet = drawSheet({ S, H: S, q: Q, X, Z, k, props: g.props, roads, big: false, title: MAP.name, sub: '', blank: false }); }
-  c.drawImage(m.sheet, 0, 0, S, S);
+  // the survey sheet is drawn for a frame a little wider than the circle and kept until the radius has changed by a tenth, or the
+  // centre has slid so far that the kept sheet would not cover the circle; between redraws it is scaled and moved to fit
+  const key = [MAP.name, MAP.mid?.join(), MAP.rad, g.props.length, g.spires.length, fac(team), Math.round(Math.log(f.R) / Math.log(1.1))].join('|');
+  const sf0 = m.sf, off = sf0 ? Math.hypot(sf0.ox - f.ox, sf0.oz - f.oz) + f.R > sf0.R * .99 : true;
+  if (!m.sheet || m.key !== key || off) { m.key = key; const roads = MAP.roads || [[...roadPt(4), ...roadPt(ROAD.len + 6)]], sf = m.sf = mk(f.ox, f.oz, Math.min(full() * MINI.sheetPad, f.R * MINI.sheetPad));
+    m.sheet = drawSheet({ S, H: S, q: Q, X: sf.X, Z: sf.Z, k: sf.k, props: g.props, roads, big: false, title: MAP.name, sub: '', blank: false }); }
+  { const sf = m.sf!, sc = k / sf.k; c.drawImage(m.sheet, S / 2 + (sf.ox - f.ox) * k - S / 2 * sc, S / 2 + (sf.oz - f.oz) * k - S / 2 * sc, S * sc, S * sc); }
   drawGround(c, X, Z, k, team, (x, z) => fog.seen(x, z));
   // the dark: unknown ground near black, ground seen before under a veil
   { const n = fog.n, cv = m.fog; if (cv.width !== n) { cv.width = cv.height = n; m.img = null; } const cx = cv.getContext('2d')!, img = m.img || (m.img = cx.createImageData(n, n)), d = img.data;
-    for (let i = 0; i < fog.cells.length; i++) { const v = fog.cells[i]; d[i * 4] = 10; d[i * 4 + 1] = 9; d[i * 4 + 2] = 14; d[i * 4 + 3] = v === 2 ? 0 : v === 1 ? 118 : hid ? 250 : 232; }
+    for (let i = 0; i < fog.cells.length; i++) { const v = fog.cells[i]; d[i * 4] = 10; d[i * 4 + 1] = 9; d[i * 4 + 2] = 14; d[i * 4 + 3] = v === 2 ? 0 : v === 1 ? 118 : hid ? MINI.hiddenA : SW.fit ? MINI.unknownA : 232; }
     cx.putImageData(img, 0, 0); c.imageSmoothingEnabled = true;
     // past the fog's own square is as unknown as anywhere
     c.fillStyle = 'rgb(10,9,14)'; const fx = X(fog.x0), fz = Z(fog.z0), fw = n * 4 * k; c.beginPath(); c.rect(0, 0, S, S); c.rect(fx, fz, fw, fw); c.fill('evenodd');
@@ -96,4 +109,23 @@ function draw(m: M, hud: Hud, g: Game) {
   // on a hidden map, what is known of them, under the circle
   const txt = hid ? (I.knows(team) ? 'Them: ' + I.read(team).short : `Not found · ${keyName(ck('scout'))} sends a scout`) : '';
   if (m.note.textContent !== txt) m.note.textContent = txt; m.note.classList.toggle('on', !!txt);
+}
+
+/** The frame that holds what is known (see MINI), eased toward its target, which is worked out once a second. */
+function fit(m: M, g: Game): F {
+  const now = performance.now() / 1000, dt = Math.max(0, Math.min(1, now - (m.was || now))); m.was = now;
+  const team = g.myTeam, Rf = full(), [mx, mz] = MAP.mid || [0, 0];
+  if (now - m.at >= MINI.every || !m.R) {
+    m.at = now; const hqs = g.buildings.filter(b => b.alive && b.team === team && b.kind === FACTION[team].hq);
+    let hx = 0, hz = 0; if (hqs.length) { for (const b of hqs) { hx += b.pos.x; hz += b.pos.z; } hx /= hqs.length; hz /= hqs.length; } else if (g.me) { hx = g.me.pos.x; hz = g.me.pos.z; } else { hx = mx; hz = mz; }
+    m.home = [hx, hz]; let D2 = 0; const far = (x: number, z: number) => { const d = (x - hx) * (x - hx) + (z - hz) * (z - hz); if (d > D2) D2 = d; };
+    for (const b of g.buildings) if (b.alive && b.team === team) far(b.pos.x, b.pos.z);
+    for (const u of g.units) if (u.alive && u.team === team) far(u.pos.x, u.pos.z);
+    const fog = g.fog, n = fog.n, cs = 4; for (let i = 0; i < fog.cells.length; i++) if (fog.cells[i]) far(fog.x0 + (i % n + .5) * cs, fog.z0 + (Math.floor(i / n) + .5) * cs);
+    m.Rt = Math.max(MINI.min, Math.min(Rf, MINI.k * Math.sqrt(D2))); if (!m.R) m.R = m.Rt;
+  }
+  m.R += (m.Rt - m.R) * Math.min(1, MINI.ease * dt);
+  const t = Rf > MINI.min ? Math.max(0, Math.min(1, (m.R - MINI.min) / (Rf - MINI.min))) : 1, ox = m.home[0] + (mx - m.home[0]) * t, oz = m.home[1] + (mz - m.home[1]) * t;
+  (globalThis as any).__oreMini = { R: +m.R.toFixed(1), Rt: +m.Rt.toFixed(1), full: +Rf.toFixed(1), ox: +ox.toFixed(1), oz: +oz.toFixed(1) };
+  return mk(ox, oz, m.R);
 }

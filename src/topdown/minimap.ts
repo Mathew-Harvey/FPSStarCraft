@@ -26,7 +26,7 @@ const TMP = new THREE.Vector3();
  *  when outside), from the middle of the own home buildings; the radius is 1.25 D, never under
  *  90 m nor over the whole world, worked out once a second and eased at 1.5 a second. The centre slides from the home buildings to the
  *  world's middle as the radius grows to the whole. */
-export const MINI = { k: 1.25, min: 90, ease: 1.5, every: 1, sheetPad: 1.12, unknownA: 150, hiddenA: 250, yard: 1.5 };
+export const MINI = { k: 1.25, min: 90, ease: 1.5, every: 1, sheetPad: 1.12, unknownA: 150, hiddenA: 250, yard: 1.5, min3: 75 };
 interface F { ox: number; oz: number; R: number; k: number; X: (x: number) => number; Z: (z: number) => number }
 const mk = (ox: number, oz: number, R: number): F => { const k = (S / 2) / R; return { ox, oz, R, k, X: (x: number) => S / 2 + (x - ox) * k, Z: (z: number) => S / 2 + (z - oz) * k }; };
 const full = () => (MAP.rad || 200) * 1.03;
@@ -107,6 +107,7 @@ function draw(m: M, hud: Hud, g: Game) {
   // own bodies outside the circle (scouts, a far push): a small arrow on the rim pointing their way, at most one per 64th of a turn
   if (SW.fit && SW.mini3 !== 0) { const seen = new Set<number>(), out = (x: number, y: number, col: string) => { const dx = x - S / 2, dy = y - S / 2, d = Math.hypot(dx, dy); if (d <= S / 2 - 4) return; const a = Math.atan2(dy, dx), key = Math.round(a / (Math.PI / 32)); if (seen.has(key)) return; seen.add(key);
       const r = S / 2 - 6, px = S / 2 + Math.cos(a) * r, py = S / 2 + Math.sin(a) * r; c.save(); c.translate(px, py); c.rotate(a); c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 1.1; c.lineJoin = 'round'; c.beginPath(); c.moveTo(4.5, 0); c.lineTo(-3, 3.6); c.lineTo(-1.5, 0); c.lineTo(-3, -3.6); c.closePath(); c.fill(); c.stroke(); c.restore(); };
+    if (a && g.time - a.t < 3) out(X(a.x), Z(a.z), '#ff4b3a');   // a hurt spot past the rim, first so it wins its place
     if (me && me.alive && !(g.net && me.pilot !== g.net.id)) out(X(me.pos.x), Z(me.pos.z), '#fff');
     for (const u of g.units) if (u.alive && !u.inside && u.team === team && u !== me) out(X(u.pos.x), Z(u.pos.z), isWorker(u.kind) ? '#8be04e' : '#f4ead2'); }
   // a faint compass ring just inside the edge
@@ -121,6 +122,8 @@ function draw(m: M, hud: Hud, g: Game) {
 function fit(m: M, g: Game): F {
   const now = performance.now() / 1000, dt = Math.max(0, Math.min(1, now - (m.was || now))); m.was = now;
   const team = g.myTeam, Rf = full(), [mx, mz] = MAP.mid || [0, 0];
+  // round 3: with the yard alone setting the frame the floor is 75 m (a Vast map's yard at 4 min is about 45 m across: 64 px, not 53)
+  const lo = SW.mini3 !== 0 ? MINI.min3 : MINI.min;
   if (now - m.at >= MINI.every || !m.R) {
     m.at = now; const hqs = g.buildings.filter(b => b.alive && b.team === team && b.kind === FACTION[team].hq);
     let hx = 0, hz = 0; if (hqs.length) { for (const b of hqs) { hx += b.pos.x; hz += b.pos.z; } hx /= hqs.length; hz /= hqs.length; } else if (g.me) { hx = g.me.pos.x; hz = g.me.pos.z; } else { hx = mx; hz = mz; }
@@ -136,10 +139,10 @@ function fit(m: M, g: Game): F {
       for (const u of g.units) if (u.alive && u.team === team) far(u.pos.x, u.pos.z);
       for (let i = 0; i < fog.cells.length; i++) if (fog.cells[i]) far(fog.x0 + (i % n + .5) * cs, fog.z0 + (Math.floor(i / n) + .5) * cs);
     }
-    m.Rt = Math.max(MINI.min, Math.min(Rf, MINI.k * Math.sqrt(D2))); if (!m.R) m.R = m.Rt;
+    m.Rt = Math.max(lo, Math.min(Rf, MINI.k * Math.sqrt(D2))); if (!m.R) m.R = m.Rt;
   }
   m.R += (m.Rt - m.R) * Math.min(1, MINI.ease * dt);
-  const t = Rf > MINI.min ? Math.max(0, Math.min(1, (m.R - MINI.min) / (Rf - MINI.min))) : 1, ox = m.home[0] + (mx - m.home[0]) * t, oz = m.home[1] + (mz - m.home[1]) * t;
+  const t = Rf > lo ? Math.max(0, Math.min(1, (m.R - lo) / (Rf - lo))) : 1, ox = m.home[0] + (mx - m.home[0]) * t, oz = m.home[1] + (mz - m.home[1]) * t;
   (globalThis as any).__oreMini = { R: +m.R.toFixed(1), Rt: +m.Rt.toFixed(1), full: +Rf.toFixed(1), ox: +ox.toFixed(1), oz: +oz.toFixed(1) };
   return mk(ox, oz, m.R);
 }

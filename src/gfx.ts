@@ -387,9 +387,11 @@ void main(){
 #endif
   }
 #ifdef BLOOM
-  float em=min(1.,uEmis+vEm+bl.a*.8);
+  float em=min(1.,uEmis+vEm+bl.a*.8*(1.-.55*uTop));   // [topdown] from above the creep's freckles glow at half, under the crew on them
 #else
   float em=min(1.,uEmis+vEm);
+  // [topdown] and so do glowing things laid flat on the ground that are not bodies or buildings (the Veyl veins, the outpost's rings)
+  em*=1.-.55*uTop*step(uFig,.25)*smoothstep(.9,.97,wn.y);
 #endif
   col=mix(col,base*1.08,em);
 #ifndef VM

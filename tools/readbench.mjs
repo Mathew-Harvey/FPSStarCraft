@@ -8,7 +8,7 @@
 //   noise   the standard deviation of a Laplacian of L* inside the body (eroded 2 px, so its own outline is left out) and inside the ring
 //   shape   perimeter squared over area of the body's mask (lower is a simpler shape), and the head's height in pixels (the head group)
 //   edge    along the body's outline: at each boundary pixel of the mask, the mean L* of the 3 px just inside (along the outline's inward
-//           normal) against the 3 px just outside; edgeMed is the median |dL*| over the outline, weakEdge the share of it under 12
+//           normal) against the 3 px just outside; edgeMed is the median |dL*| over the outer outline (slits under 6 px wide inside the shape are left out), weakEdge the share of it under 12
 // It writes frames.csv (one row a frame) and summary.md (worst first) to the folder given, plus a picture of each frame to <out>/frames/.
 // Bodies are held by wrapping g.update (never __ore.hold, which leaves frames black). One browser at a time.
 //
@@ -179,6 +179,10 @@ function shoot(d, hour, wx, keep, masks) {
       // the outward normal: away from the body pixels in the 5x5 round this one
       let nx = 0, ny = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (isB(i + dy * w + dx)) { nx -= dx; ny -= dy; }
       const nl = Math.hypot(nx, ny); if (nl < 1e-3) continue; nx /= nl; ny /= nl;
+      // only the outer outline counts: a slit under 6 px wide inside the shape (inside a halo ring, between a shoulder piece and the chest)
+      // has the body on its far side and is filled by the ink line; the eye finds the shape by its outer outline
+      let slit = false; for (let k = 1; k <= 6 && !slit; k++) { const xs = Math.round(x + nx * k), ys = Math.round(y + ny * k); if (xs < 0 || ys < 0 || xs >= w || ys >= h) break; if (isB(ys * w + xs)) slit = true; }
+      if (slit) continue;
       let si = 0, ni = 0, so = 0, no = 0;
       for (let k = 1; k <= 3; k++) { const xi = Math.round(x - nx * (k - 1)), yi = Math.round(y - ny * (k - 1)), xo = Math.round(x + nx * k), yo = Math.round(y + ny * k);
         const a = yi * w + xi, b = yo * w + xo; if (isB(a)) { si += Lb[a]; ni++; } if (!isB(b)) { so += Lb[b]; no++; } }

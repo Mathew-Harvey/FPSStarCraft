@@ -2,7 +2,7 @@
 // every Gloam body and the Breacher (none of it in the centre box, the middle third of the width and height; under 10% of the screen for a
 // Gloam body and under 14% for the Breacher), a staged blade hit and miss, and a flier's view pitching with its climb and dive.
 // With FRAMES=1 (and SHOTS) it also saves each vehicle's and flier's seat (idle and turning), each close-fighting family's hit and miss,
-// and one arc guide a side.
+// and one arc guide a side (FRAMES=gloam,veyl: only those sides).
 // Run with: npm run build && node test/seats.mjs   (SHOTS=dir saves pictures; ONLY=kind,kind measures only those)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -58,7 +58,8 @@ const measureFrame = async p => {
 };
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n, Math.min(n, 16)); face(); step(2, 2); }, n); };
 const want = k => !ONLY.length || ONLY.includes(k);
-const FRAMES = !!process.env.FRAMES && !!SHOTS;
+/** FRAMES=1 (or all) pictures every side; FRAMES=gloam,ironhold pictures only those sides. */
+const FR = (process.env.FRAMES || '').split(','), FRAMES = !!process.env.FRAMES && !!SHOTS, framesOf = side => FRAMES && (FR.includes('1') || FR.includes('all') || FR.includes(side));
 const shot = (p, name) => SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.jpg`, type: 'jpeg', quality: 80 }) : null;
 /** Each seat of this page's side: idle, then turning (the mouse swung right for half a second) and climbing for a flier. */
 async function seats(p, kinds) {
@@ -100,7 +101,7 @@ try {
     const r = await measure(gp);
     check(r.vm < T.gloam && r.mid === 0, `${kind} at rest: the view model covers ${r.vm}% of the screen (under ${T.gloam}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}, eye ${r.camY} m, ${r.seen.join(' ')}${r.box ? ` (in the centre box: x ${r.box[0]}-${r.box[1]}, y ${r.box[2]}-${r.box[3]} from the top)` : ''}`);
   }
-  if (FRAMES) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
+  if (framesOf('gloam')) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
     await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
     check(rings === 1, `the arc guide shows one landing ring while a Lobber holds fire (${rings})`); }
   await gp.close();
@@ -109,7 +110,7 @@ try {
     if (SHOTS) await ip.screenshot({ path: `${SHOTS}/rest-breacher.jpg`, type: 'jpeg', quality: 80 });
     const r = await measure(ip);
     check(r.vm < T.breacher && r.mid === 0, `breacher at rest: the shield covers ${r.vm}% of the screen (under ${T.breacher}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}`);
-    if (FRAMES) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
+    if (framesOf('ironhold')) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
       await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.keys.add('KeyC'); g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); g.keys.add('KeyC'); } });
       const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
       check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
@@ -128,7 +129,7 @@ try {
       const a0 = g.me.alt, up = run('Space', Math.max), a1 = g.me.alt; step(20); const down = run('ControlLeft', Math.min), a2 = g.me.alt; step(20); const a3 = g.me.alt;
       return { up: +up.toFixed(3), down: +down.toFixed(3), alt: [a0, a1, a2, a3].map(a => +a.toFixed(1)) }; });
     check(!!fl && fl.up > .01 && fl.down < -.01 && Math.abs(fl.alt[3] - fl.alt[2]) < 1, `a Swift's view pitches up as it climbs (${fl?.up} rad) and down as it dives (${fl?.down} rad), its height ${fl?.alt?.join(' to ')} m (the last after the server's snapshots)`);
-    if (FRAMES) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
+    if (framesOf('veyl')) { await seats(vp, ['listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus']); console.log(JSON.stringify(await strokes(vp, 'warden')));
       await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); });
       const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });
       check(rings === 1, `the slam guide shows where a Reedwalker's slam lands while it winds up (${rings})`); }

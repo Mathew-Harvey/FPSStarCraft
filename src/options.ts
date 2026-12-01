@@ -256,6 +256,7 @@ export const colorSet = () => COLOR_SETS[OPT.colors] || COLOR_SETS[0];
 /** Auto picture quality: steps the quality level down when the 95th percentile frame time over the last second stays over `slowMs` for
  *  `slowFor` seconds, and up when it stays under `fastMs` for `fastFor` seconds; never in the first `settle` seconds of a match and never
  *  more than one step per `gap` seconds. */
+const byNum = (a: number, b: number) => a - b;
 export const AUTO = { slowMs: 20, slowFor: 3, fastMs: 12, fastFor: 10, settle: 5, gap: 5, window: 1 };
 export class AutoQuality {
   private times: number[] = []; private at: number[] = []; private overT = -1; private underT = -1; private lastStep = -1e9;
@@ -271,7 +272,10 @@ export class AutoQuality {
     if (canUp && this.underT >= 0 && now - this.underT >= AUTO.fastFor) { this.lastStep = now; this.overT = this.underT = -1; return 1; }
     return 0;
   }
-  p95(): number { if (!this.times.length) return 0; const s = [...this.times].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * .95))]; }
-  median(): number { if (!this.times.length) return 0; const s = [...this.times].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; }
+  /** The window's frame times sorted, into one array kept from frame to frame (no new array each frame). */
+  private sorted(): number[] { const s = this.buf; s.length = this.times.length; for (let i = 0; i < s.length; i++) s[i] = this.times[i]; return s.sort(byNum); }
+  private buf: number[] = [];
+  p95(): number { if (!this.times.length) return 0; const s = this.sorted(); return s[Math.min(s.length - 1, Math.floor(s.length * .95))]; }
+  median(): number { if (!this.times.length) return 0; const s = this.sorted(); return s[Math.floor(s.length / 2)]; }
   reset() { this.times.length = 0; this.at.length = 0; this.overT = this.underT = -1; this.lastStep = -1e9; }
 }

@@ -14,6 +14,10 @@ import { topFogMaterial } from './fogsheet';
 import { belt } from './belt';
 import { mini } from './minimap';
 import './prefs';
+import './swde';
+import { mark, paths } from './marks';
+import { cursor } from './cursor';
+import { pan, follow, lifted, kick, steer } from './cam';
 
 export { SW };
 export interface TopHooks {
@@ -25,6 +29,22 @@ export interface TopHooks {
   belt?: (hud: Hud, g: Game) => boolean;
   /** The round whole-world map from above (stage H), called where the HUD redraws its minimap. True when it drew, so the old one is skipped. */
   mini?: (hud: Hud, g: Game) => boolean;
+  /** Stage D. An order was given (Step['k'], 'r' rally, 'stake', 'steer'): its mark on the ground. True when it drew, so the HUD's text ping is kept for queued orders only. */
+  mark?: (g: Game, C: Command, kind: string, x: number, z: number, id?: number, hx?: number, hz?: number) => boolean;
+  /** Stage D. Command.show(): the path ribbons, stops and marks for this frame. True when it drew, so the thin lines are hidden. */
+  paths?: (g: Game, C: Command, on: boolean) => boolean;
+  /** Stage D. After Command.input(): the cursor's shape. */
+  cursor?: (g: Game, C: Command) => void;
+  /** Stage D. In place of the old pan: eased, a ramped edge band, a speed setting. */
+  pan?: (g: Game, C: Command, dt: number) => void;
+  /** Stage D. After Command.input(): V follows the picked crew. */
+  follow?: (g: Game, C: Command, dt: number, P: Set<string>, wheel: number) => void;
+  /** Stage D. End of Command.lift(): offline the body left behind is picked and followed. */
+  lifted?: (g: Game, C: Command) => void;
+  /** Stage D. Command.view(), on the spot the camera is going to: what is left of a blast's kick. */
+  kick?: (g: Game, C: Command, pos: THREE.Vector3) => void;
+  /** Stage D. Command.input(), before a right click on the ground is read: holding the right button steers. */
+  steer?: (g: Game, C: Command, dt: number, P: Set<string>) => void;
   [k: string]: any;
 }
-export const TOP: TopHooks = { look, fog: topFogMaterial, belt, mini };
+export const TOP: TopHooks = { look, fog: topFogMaterial, belt, mini, mark, paths, cursor, pan, follow, lifted, kick, steer };

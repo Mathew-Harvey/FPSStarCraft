@@ -169,9 +169,10 @@ function seatSound(g: Game, s: Seat | null, k: number) { seatHum(s ? s.hum : 'no
 // the frame pieces, one per seat style, made the first time they are needed and hung on the camera (camera metres: x right, y up, -z ahead)
 const FRAME_MATS: Record<string, THREE.Material[]> = {};
 function frameMats(style: Seat['frame']) {
-  return FRAME_MATS[style] ||= style === 'struts' || style === 'cowl' ? [new THREE.MeshLambertMaterial({ color: 0x3b3a36 }), new THREE.MeshLambertMaterial({ color: 0xb5822e })]
+  // unlit colours: the frame is drawn in the view model's pass, which has no lamps of its own (a lit material came out black)
+  return FRAME_MATS[style] ||= style === 'struts' || style === 'cowl' ? [new THREE.MeshBasicMaterial({ color: 0x55504a }), new THREE.MeshBasicMaterial({ color: 0xc8923a })]
     : style === 'lens' ? [new THREE.MeshBasicMaterial({ color: 0x9ff4ff, transparent: true, opacity: .55, depthWrite: false }), new THREE.MeshBasicMaterial({ color: 0x3fe0d0 })]
-    : [new THREE.MeshLambertMaterial({ color: 0x4a5a22 }), new THREE.MeshBasicMaterial({ color: 0xb8f04a })];
+    : [new THREE.MeshBasicMaterial({ color: 0x56692a }), new THREE.MeshBasicMaterial({ color: 0xb8f04a })];
 }
 function buildFrame(style: Seat['frame']): THREE.Group {
   const g = new THREE.Group(), [a, b] = frameMats(style), z = -.5, box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.z = rz; g.add(o); return o; };
@@ -179,7 +180,7 @@ function buildFrame(style: Seat['frame']): THREE.Group {
     if (style === 'struts') { box(.04, .3, .03, a, sx * .43, -.3, sx * .5); box(.025, .025, .035, b, sx * .4, -.22); box(.025, .025, .035, b, sx * .47, -.36); }
     else if (style === 'cowl') { box(.3, .035, .03, a, sx * .34, -.27, sx * .22); box(.03, .2, .03, a, sx * .47, .25, -sx * .35); for (const t of [.22, .33, .44]) box(.016, .016, .035, b, sx * t, -.26 + (t - .22) * sx * sx * .22, 0); }
     else if (style === 'lens') { box(.012, .26, .012, a, sx * .45, .2, -sx * .5); box(.012, .26, .012, a, sx * .45, -.22, sx * .5); box(.02, .02, .02, b, sx * .41, .28, 0); }
-    else { const c = new THREE.Mesh(new THREE.CircleGeometry(.16, 10, sx < 0 ? 0 : Math.PI / 2, Math.PI / 2), a); c.position.set(sx * .5, -.31, z); c.rotation.z = sx < 0 ? -Math.PI / 2 : 0; g.add(c);
+    else { const c = new THREE.Mesh(new THREE.CircleGeometry(.15, 10, sx < 0 ? 0 : Math.PI / 2, Math.PI / 2), a); c.position.set(sx * .6, -.337, z); g.add(c);   /* a quarter of skin reaching in from each bottom corner (up and right on the left, up and left on the right) */
       for (let i = 0; i < 3; i++) box(.006, .1 + i * .03, .006, b, sx * (.38 + i * .03), -.27 - i * .015, sx * (.6 + i * .25)); }
   }
   g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.renderOrder = 18; m.frustumCulled = false; } });
@@ -189,7 +190,7 @@ function seatFrame(g: Game, kind: string, s: Seat, cam: THREE.PerspectiveCamera)
   const st = seatSt(g); if (!st.frame || st.frame.userData.style !== s.frame) { st.frame?.parent?.remove(st.frame); st.frame = buildFrame(s.frame); st.frame.userData.style = s.frame; const mask = g.vmBox?.children[0]?.layers.mask ?? cam.layers.mask; st.frame.traverse(o => { o.layers.mask = mask; }); cam.add(st.frame); }
   void kind; st.frame.visible = !g.cmd.on && (g.cmd.z ?? 0) < .015;
   // the frame keeps to the screen's edges at any field of view and screen shape: stretched across by the width the camera sees at its depth
-  const k = Math.tan(cam.fov * Math.PI / 360) / Math.tan(34 * Math.PI / 360); st.frame.scale.set(k * cam.aspect / (16 / 9), k, 1);
+  const k = Math.tan(cam.fov * Math.PI / 360) / Math.tan(34 * Math.PI / 180) /* the pieces are laid out for a 68 degree view, 16:9 */; st.frame.scale.set(k * cam.aspect / (16 / 9), k, 1);
 }
 /** A flier under 6 m over the ground: a small mark at the right edge of the screen, a bar with a tick that sinks as the ground comes up. */
 function heightMark(g: Game, me: { air?: boolean; alt?: number }, cam: THREE.PerspectiveCamera) {

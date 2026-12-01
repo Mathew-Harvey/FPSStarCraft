@@ -141,6 +141,9 @@ const frame = (g: Game) => { g.mdx = g.mdy = 0; if ((g as any).phase === 'card')
 { const { g, H } = match(1, 2), [x, z] = open(g), u = g.spawn('swift', H, x, z); u.pilot = 7; const a0 = u.alt!;
   serverMove(g, u, [x, z, 0, 0, 0, a0 + .3]); const a1 = u.alt!; g.time += .05; serverMove(g, u, [x, z, 0, 0, 0, a0 + 40]); const a2 = u.alt!; g.time += 30; serverMove(g, u, [x, z, 0, 0, 0, 99]); const a3 = u.alt!;
   const w = g.spawn('linesman', H, x + 3, z); w.pilot = 8; serverMove(g, w, [x + 3, z, 0, 0, 0, 9]);
+  // a report in the old shape (no height: a browser from before this stage) moves the flier and leaves its height where it was
+  const o = g.spawn('swift', H, x - 3, z); o.pilot = 9; const o0 = o.alt!; g.time += 1; serverMove(g, o, [x - 2, z, 0, 0, 0]); const old = o.alt === o0 && Math.abs(o.pos.x - (x - 2)) < 1e-6;
+  check(old, `a flier's report in the old shape, without its height, still moves it (to ${o.pos.x.toFixed(1)}) and leaves its height at ${o.alt} m`);
   check(Math.abs(a1 - a0 - .3) < 1e-6 && a2 - a1 > 0 && a2 - a1 <= AIR.climb * 1.6 * .05 + 1e-6 && a3 === AIR.high && !(w.alt! > 0), `online a driven flier's reported height is taken (${a0} to ${a1.toFixed(1)} m), held to its climb rate (asked for +40 m, got +${(a2 - a1).toFixed(2)} m), kept under the ceiling (${a3} m), and a walker's is ignored (${w.alt || 0})`); }
 
 // ---------------------------------------------------------------- 5. parity

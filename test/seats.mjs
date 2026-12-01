@@ -78,7 +78,7 @@ async function strokes(p, kind) {
     for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'chain' || S.last === 'true' || S.last === 'miss') landed = i; }
     return { last: S.last, pulls: S.pulls - p0, marks: __sideShow.strokeMarks(g), held: g.fx.holding?.() ?? null }; });
   await shot(p, `stroke-${kind}-hit`);
-  r.miss = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g; for (const u of [...H.units, ...g.units]) if (u.id === window.__dummy) { u.alive = false; u.hp = 0; } step(30); face(); g.pitch = .25;
+  r.miss = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g; for (const u of [...H.units, ...g.units]) if (u.id === window.__dummy) { u.alive = false; u.hp = 0; } step(30); face(); g.yaw += 1.3; g.pitch = .25;   /* turned away from the fallen dummy: nothing in front */
     const S = __sideShow.sideState(g); S.gap = 0; S.step = 0; S.last = 'use'; g.pressed.add('Mouse0'); g.lmb = true; let landed = -1; for (let i = 0; i < 12 && landed < 0; i++) { step(1); g.lmb = false; if (S.last === 'miss' || S.last === 'chain') landed = i; }
     step(2); return { last: S.last }; });
   await shot(p, `stroke-${kind}-miss`); await p.evaluate(() => { const g = __ore.game; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; step(20); face(); });

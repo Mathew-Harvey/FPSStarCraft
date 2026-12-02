@@ -1101,7 +1101,7 @@ export class Game {
   surfOf(x: Building | Prop): Surface { if ('ranges' in x) { const k = (x.owner || x).kind; const nm = (x.owner || x).name; if (nm === 'Seep pool') return 'ooze'; if (/Crate|Fence|stake|sign|marker/.test(nm)) return 'wood'; return k === 'metal' || k === 'barrel' ? 'metal' : k === 'crystal' || k === 'veyl' ? 'crystal' : k === 'plant' ? 'plant' : 'rock'; } const f = fac(x.team); return f === 2 ? 'flesh' : f === 1 ? 'crystal' : 'metal'; }
   shoot(pos: THREE.Vector3, vel: THREE.Vector3, team: number, dmg: number, nade: boolean, from: Unit | null, ghost = 0) {
     const pk = () => [r1(pos.x), r1(pos.y), r1(pos.z), r1(vel.x), r1(vel.y), r1(vel.z), team, nade ? 1 : 0];
-    if (this.evq && !ghost) this.evq.push(['pj', ...pk(), 1]); else if (this.net && !this.applying) this.net.cmd('pj', ...pk());
+    if (this.evq && !ghost) this.evq.push(['pj', ...pk(), 1]); else if (this.net && !this.applying) { const vt = viewTime(this); if (isFinite(vt)) this.net.cmd('pj', ...pk(), Math.round(vt * 1000) / 1000); else this.net.cmd('pj', ...pk()); }   // with the view time, so the host moves it on to where it is now (stage 14)
     const obj = (nade ? this.nadeProto : this.boltProto).clone(true); obj.position.copy(pos); this.scene.add(obj);
     this.projs.push({ obj, pos: pos.clone(), vel: vel.clone(), team, dmg, nade, life: nade ? 4 : 2.2, from, ghost });
   }

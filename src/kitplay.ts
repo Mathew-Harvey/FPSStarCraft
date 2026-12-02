@@ -56,6 +56,9 @@ export function kitState(g: Game): KitState {
 interface Buffs { g?: [number, number]; m?: [number, number, number]; h?: [number, number]; v?: [number, number]; p?: [number, number] }
 const buffsOf = (g: Game, u: Unit): Buffs => { const b = (u as any).kit || ((u as any).kit = {}); kitState(g).buffed.add(u); return b; };
 
+/** On the host, while a player's ability ask is cast: how much earlier (s) a thrown charge bursts, the time since the player threw it on their
+ *  screen (src/netgame.ts abilityAsk, src/rewind.ts leadFor). Never set in a match nobody plays online. */
+export const KIT_LEAD = new WeakMap<Game, number>();
 /** Which player a body belongs to: its pilot online, 0 for this screen's own body offline, -1 for a body nobody drives. */
 export function pidOf(g: Game, u: Unit): number { return u.pilot ? u.pilot : u === g.me && g.me ? (g.net ? g.net.id : 0) : -1; }
 const worthOf = (kind: string) => { const c = costOf(kind as any); return c[0] + c[1]; };
@@ -106,7 +109,7 @@ function newDef(id: string, a: NewAbility): AbilityDef {
       else if (a.verb === 'haste') { const b = buffsOf(g, u); b.p = [now + a.t, a.k]; }
       else if (a.verb === 'heal') { const b = buffsOf(g, u); b.h = [now + a.t, a.k * u.maxHp / a.t]; }
       else if (a.verb === 'aid') { for (const o of near(g, u.pos.x, u.pos.z, a.r, friendTo(u))) o.hp = Math.min(o.maxHp, o.hp + a.k * o.maxHp); }
-      else if (a.verb === 'blast') kitState(g).blasts.push({ u, x: t.x, z: t.z, at: now + a.t, dmg: a.dmg, r: a.r });
+      else if (a.verb === 'blast') kitState(g).blasts.push({ u, x: t.x, z: t.z, at: now + a.t - (KIT_LEAD.get(g) ?? 0), dmg: a.dmg, r: a.r });
       else if (a.verb === 'mark' || a.verb === 'spot') {
         let o = t.id ? g.units.find(x => x.id === t.id && x.alive) || null : null; if (o && !isEnemy(o.team, u.team)) o = null;
         if (!o && a.r) o = near(g, t.x, t.z, a.r, foeTo(u)).sort((p, q) => Math.hypot(p.pos.x - t.x, p.pos.z - t.z) - Math.hypot(q.pos.x - t.x, q.pos.z - t.z))[0] || null;

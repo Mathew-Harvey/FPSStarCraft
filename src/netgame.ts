@@ -20,7 +20,9 @@ import { V3, M, R, tracerMat } from './gfx';
 import { sfx, babble } from './audio';
 import { logHit } from './feel';
 import { takeMoves, moveCode, hearClock, hearBody, smoothBody, hearDriver, fixDriver, resetDriver, moveReport } from './netmove';
-import { rewindFor, aimMeets, REWOUND } from './rewind';
+import { rewindFor, aimMeets, REWOUND, leadFor } from './rewind';
+import { arcStep, NADE_G } from './arc';
+import { KIT_LEAD } from './kitplay';
 import { pingTick } from './netping';
 import { flowSnap, flowFromSnap, serverPing, serverCall, pingEvent, callEvent, bestMark } from './flow';
 
@@ -185,7 +187,11 @@ export function serverCmd(g: Game, pid: number, unit: Unit | null, c: any[]) {
   else if (k === 'hl') { const o = g.units.find(x => x.id === num(1)); if (unit && unit.kind === 'patch' && o && o.alive && o.team === unit.team && Math.hypot(o.pos.x - unit.pos.x, o.pos.z - unit.pos.z) < 70) { const bk = BUDGET.get(unit) || { left: 900, t: g.time }; BUDGET.set(unit, bk); bk.left = Math.min(900, bk.left + (g.time - bk.t) * 450); bk.t = g.time; if (bk.left >= 80) { bk.left -= 80; o.hp = Math.min(o.maxHp, o.hp + 10); } } }
   else if (k === 'dp') { if (!unit) return; const p = g.props[num(1)]; if (p && p.alive && Math.hypot(p.x - unit.pos.x, p.z - unit.pos.z) < 175 + p.r) { const a = allow(g, unit, 'dp', Math.min(900, num(2)), 2400, 1200); if (a > 0) g.damageProp(p, a, unit); } }
   else if (k === 'tr') { if (c.length === 9) g.evq!.push(['tr', ...c.slice(1).map(Number), pid]); }
-  else if (k === 'pj') { if (c.length === 9) g.evq!.push(['pj', ...c.slice(1).map(Number), 2, pid]); }
+  // A grenade or shell a player threw: sent on to the other screens. A newer browser adds its view time (index 9): the shot is moved on along
+  // its arc by the time since then (at most REWIND.cap), so the other screens see it land when and where the thrower saw it (src/rewind.ts).
+  else if (k === 'pj') { if (c.length === 9 || c.length === 10) { const n = c.slice(1, 9).map(Number); if (!n.every(Number.isFinite)) return; const lead = c.length === 10 ? leadFor(g, c[9]) : 0;
+    if (lead > 0) { const P = V3(n[0], n[1], n[2]), Vv = V3(n[3], n[4], n[5]), st = Math.ceil(lead * 60); for (let i = 0; i < st; i++) { if (n[7]) arcStep(P, Vv, NADE_G, lead / st); else P.addScaledVector(Vv, lead / st); } n.splice(0, 6, r1(P.x), r1(P.y), r1(P.z), r1(Vv.x), r1(Vv.y), r1(Vv.z)); }
+    g.evq!.push(['pj', ...n, 2, pid]); } }
   else if (k === 'tn') {
     const b = g.buildings.find(x => x.id === num(1)), kind = c[2] as Kind; if (!b || !b.alive || b.team !== side || !b.built || !(TRAINS[b.kind] || []).includes(kind) || (UNIT[kind].team || 0) !== fac(side)) return;
     const nb = UNIT_NEEDS[kind]; if (nb && !g.ownB(nb, true, side).length) return; if (g.gated(side, kind)) return;
@@ -229,7 +235,9 @@ function abilityAsk(g: Game, pid: number, unit: Unit | null, side: number, c: an
     const V = WIRES.get(g)?.views.get(u.team), own = g.buildings.find(x => x.id === t.id && x.alive && V?.friend(x.team));
     if (V && !own && !(V.sentU.has(t.id) || V.sentB.has(t.id))) return no('unseen', `${a.name}: you cannot see that.`); }
   const why = whyNot(g, u, key, t); if (why) return no(why, `${a.name}: ${abilityWords(why, a, u)}.`);
-  if (useAbility(g, u, key, t)) abAsks.ok++;
+  // A newer browser adds its view time (index 6): a thrown charge (Blast Pack, Chime Burst, Burst Pod) bursts as early as the time since then,
+  // at most REWIND.cap, so it goes off when the thrower saw it go off (src/kitplay.ts, src/rewind.ts).
+  KIT_LEAD.set(g, leadFor(g, c[6])); try { if (useAbility(g, u, key, t)) abAsks.ok++; } finally { KIT_LEAD.delete(g); }
 }
 /** The player's own body, as their browser last reported it. */
 export function serverMove(g: Game, unit: Unit, m: any[]) {

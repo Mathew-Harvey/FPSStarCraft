@@ -18,6 +18,7 @@ import { SW } from './switch';
 import { lift } from './air';
 import { ENV, TOPK } from '../light';
 import { WHITE_BACK } from '../hitfx';
+import { M, offDice } from '../gfx';
 
 export { lift };
 (() => { if (SW.hits === undefined) SW.hits = 1; })();
@@ -35,7 +36,7 @@ export const HITV = {
 };
 
 /** Each frame from above (Command.view, after the look): how far the view is up, `s` 0 to 1. */
-export function hitsFrame(g: Game, _C: Command, s: number) { G = g; k0 = Math.max(0, Math.min(1, s)); nightUnflash(g); }
+export function hitsFrame(g: Game, _C: Command, s: number) { G = g; k0 = Math.max(0, Math.min(1, s)); nightUnflash(g); acidFrame(); }
 const top = () => k() >= .5;
 const now = () => G!.pipe.time;
 
@@ -84,3 +85,23 @@ TOPK.flash = () => dk('dFlash');
 TOPK.hot = () => dk('dHot');
 /** Bench handle (stageV/vdiag.mjs counts flash lamps through it). */
 (globalThis as any).__oreNight = { TOPK };
+
+// Stage Z5 (strategy-arpg/gap-round7.md, Small 2): an acid blast at night from above was a yellow-green cloud with a near-white middle
+// 126 to 164 px wide, over the bodies under it: its glowing puffs wear M.gGlow, which is self-lit and so feeds the glow pass on the dark
+// ground. From above by night those puffs (game.ts explode) wear a copy of it at mix(1, .6, night) of its glow and light (.45, as first
+// designed, left dull olive balls; .6 keeps a glow and the widest white area at 32 px against 132 before); the plain acid
+// smoke, the debris and the comic star are not touched. The copy is made once, on a frame drawn from above, inside offDice; its uniform
+// objects are the shared ones but for its own colour and glow. Bench key `__oreTop.puffZ` (0: as before). First person, and any frame not
+// from above, get M.gGlow itself (`puffMat` returns null), so a bot-only match and first person are unchanged.
+(() => { if (SW.puffZ === undefined) SW.puffZ = 1; })();
+let DIM: THREE.ShaderMaterial | null = null, dimSrc: THREE.ShaderMaterial | null = null, nP = 0;
+const PZ = { k: .6 };
+(globalThis as any).__orePuff = PZ;
+function acidFrame() {
+  const src = M.gGlow; if (!top() || !src || !src.uniforms || !src.uniforms.uColor) return;
+  if (!DIM || dimSrc !== src) { dimSrc = src; DIM = offDice(() => { const t = src.clone(); t.uniforms = { ...src.uniforms, uColor: { value: src.uniforms.uColor.value.clone() }, uEmis: { value: src.uniforms.uEmis.value } }; return t; }); }
+  nP = Math.max(0, Math.min(1, (ENV.stars - .2) / .6)) * (SW.puffZ ?? 1);
+  const f = 1 + (PZ.k - 1) * nP; DIM.uniforms.uColor.value.copy(src.uniforms.uColor.value).multiplyScalar(f); DIM.uniforms.uEmis.value = src.uniforms.uEmis.value * f;
+}
+/** game.ts explode(): the material for an acid blast's glowing puffs, or null for M.gGlow as it is (not from above, by day, key off). */
+export function puffMat(): THREE.Material | null { return top() && DIM && nP > .02 ? DIM : null; }

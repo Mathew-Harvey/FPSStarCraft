@@ -23,6 +23,7 @@ import { see, unsee } from './see';
 (() => { for (const [k, v] of Object.entries({ floor: 1, base: 1, baseQ: 1 })) if (SW[k] === undefined) SW[k] = v; })();
 if (SW.lightU === undefined) SW.lightU = 1;   // stage U bench key: lights that dim at night (uTopU in gfx.ts)
 if (SW.warm === undefined) SW.warm = 1;   // stage W bench key: a warm pool on the picked crew at night (uTopW in gfx.ts)
+if (SW.warmFight === undefined) SW.warmFight = 1;   // stage Z bench key: the fight is the warm place at night (0: as at stage W)
 
 /** The stage light from above: high, from the camera's side and a little to the left. */
 const STAGE = new THREE.Vector3(-.40, .80, .45).normalize();
@@ -66,8 +67,12 @@ function tagAll(g: Game, dt: number) {
 // ---------------------------------------------------------------- light pools
 // h: how much of the pool is the picked crew's warm pool by night (stage W); eased with the rest, so a pool that is handed on cools
 type Pool = { x: number; z: number; r: number; w: number; h: number };
+/** Stage Z numbers (bench handle `__oreZ` for tuning): fight warmth with own bodies in it, watched only; a fight pool's extra weight by
+ *  night; the idle pool's extra weight by night and its warmth. */
+const ZK = { own: .8, watch: .5, w: .25, idle: .5, idleH: 1 };
+(globalThis as any).__oreZ = ZK;
 const POOL: Pool[] = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, r: 1, w: 0, h: 0 }));
-const WANT: Pool[] = [], CL: { x: number; z: number; n: number; sx: number; sz: number; far: number; m: { x: number; z: number }[] }[] = [];
+const WANT: Pool[] = [], CL: { x: number; z: number; n: number; sx: number; sz: number; far: number; own: number; m: { x: number; z: number }[] }[] = [];
 function pools(g: Game, C: Command) {
   WANT.length = 0; CL.length = 0;
   const T = g.myTeam, fx = C.focus.x, fz = C.focus.z, reach = C.h * 3 + 20;
@@ -78,20 +83,26 @@ function pools(g: Game, C: Command) {
     if (isEnemy(u.team, T) && !g.fog.sees(u.pos.x, u.pos.z)) continue;
     const t = u.target as any; if (!(g.time - u.lastHit < 2.5 || (t && t.alive && !isWorker(u.kind)))) continue;
     let c = CL.find(q => Math.hypot(q.x - u.pos.x, q.z - u.pos.z) < 7);
-    if (!c) { c = { x: u.pos.x, z: u.pos.z, n: 0, sx: 0, sz: 0, far: 0, m: [] }; CL.push(c); }
+    if (!c) { c = { x: u.pos.x, z: u.pos.z, n: 0, sx: 0, sz: 0, far: 0, own: 0, m: [] }; CL.push(c); }
+    if (u.team === T) c.own = 1;
     c.n++; c.sx += u.pos.x; c.sz += u.pos.z; c.x = c.sx / c.n; c.z = c.sz / c.n; c.m.push(u.pos);
   }
   CL.sort((a, b) => b.n - a.n);
-  for (const c of CL.slice(0, 3)) { let s = 0; for (const p of c.m) s = Math.max(s, Math.hypot(p.x - c.x, p.z - c.z)); WANT.push({ x: c.x, z: c.z, r: 10 + Math.min(14, s), w: 1, h: 0 }); }
+  // stage Z1, Z3 (bench key `warmFight`): by night a fight's pool is warm lamplight too, .8 warm with the player's own bodies in it and .5
+  // for a fight the player only watches, and a quarter stronger, so the ground lift and the warm key on the bodies rise together
+  const zF = SW.warmFight ? 1 : 0, wF = 1 + ZK.w * nightW * zF;
+  for (const c of CL.slice(0, 3)) { let s = 0; for (const p of c.m) s = Math.max(s, Math.hypot(p.x - c.x, p.z - c.z)); WANT.push({ x: c.x, z: c.z, r: 10 + Math.min(14, s), w: wF, h: zF * (c.own ? ZK.own : ZK.watch) }); }
   // the picked crew
   // stage W1: by night the picked crew's pool (or a picked building's) is let up to .85, so it shows on the dark ground (.45 by day)
   const wP = .45 + .4 * nightW;
   // W4: a crew that stands in one of the fights' pools keeps only some of the warmth, so a fight at night reads as it did
-  const warmAt = (x: number, z: number) => WANT.some(f => Math.hypot(f.x - x, f.z - z) < f.r) ? .4 : 1;
+  // (stage Z2: with `warmFight` on the crew keeps all of it, since the fight's pool is now warm as well)
+  const warmAt = (x: number, z: number) => !zF && WANT.some(f => Math.hypot(f.x - x, f.z - z) < f.r) ? .4 : 1;
   if (C.sel.size) { let x = 0, z = 0; for (const u of C.sel) { x += u.pos.x; z += u.pos.z; } const n = C.sel.size; WANT.push({ x: x / n, z: z / n, r: 8 + 1.5 * Math.sqrt(n), w: wP, h: warmAt(x / n, z / n) }); }
   else if (C.selB) WANT.push({ x: C.selB.pos.x, z: C.selB.pos.z, r: Math.max(C.selB.hx, C.selB.hz) + 8, w: wP, h: warmAt(C.selB.pos.x, C.selB.pos.z) });
   // nothing going on: a soft pool where the view looks, so the screen is never evenly dim
-  if (!WANT.length) WANT.push({ x: fx, z: fz, r: C.h * .9, w: .35, h: 0 });
+  // (stage Z4: by night it is let up to .85 and warm, as strong as a picked crew's pool, so it shows on the dark ground; .35 and cold by day)
+  if (!WANT.length) WANT.push({ x: fx, z: fz, r: C.h * .9, w: .35 + ZK.idle * nightW * zF, h: ZK.idleH * zF });
 }
 function easePools(dt: number) {
   // stage Y (Small 11, bench key `small`): every pool at nothing is the first frame after the view opened (reset() zeroes them, and from

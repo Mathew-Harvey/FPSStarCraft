@@ -23,7 +23,7 @@ import { mark, paths } from './orders';
 import { cursor } from './cursor';
 import { pan, follow, lifted, kick, steer } from './cam';
 import { juice } from './juice';
-import { hitsFrame } from './hits';
+import { hitsFrame, puffMat } from './hits';
 import { smallFrame } from './small';
 import './fallen';
 import './budget';
@@ -69,6 +69,8 @@ export interface TopHooks {
   steer?: (g: Game, C: Command, dt: number, P: Set<string>) => void;
   /** Stage E. Command.view(), after the look: hit flashes, stars, numbers and words from above. */
   juice?: (g: Game, C: Command, s: number) => void;
+  /** Stage Z5. Game.explode: the material for an acid blast's glowing puffs, null for M.gGlow as it is. */
+  puffMat?: () => THREE.Material | null;
   /** Stage X1. Game.render, just before (true) and just after (false) the 3D draw: fliers from above drawn at their ground size. */
   draw?: (g: Game, before: boolean) => void;
   [k: string]: any;
@@ -79,5 +81,6 @@ export const TOP: TopHooks = {
   ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; airFrame(g, on); rings(g, on); aim(g, on, dt); },
   mark, paths, cursor, pan, follow, lifted, kick, steer,
   juice: (g, C, s) => { hitsFrame(g, C, s); smallFrame(g, C, s); juice(g, C, s); },   // stage S hits (hits.ts), stage Y small items (small.ts), then stage E's juice
+  puffMat,   // stage Z5: an acid blast's glowing puffs from above at night (hits.ts)
   draw: airDraw,   // stage X1: fliers from above at their ground size, for the draw only (air.ts)
 };

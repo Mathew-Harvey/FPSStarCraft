@@ -16,7 +16,11 @@ jobs:
       - run: npm run build
   multiplayer:
     runs-on: ubuntu-latest
-    timeout-minutes: 240   # the whole run takes about 90 minutes on a fast machine
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]   # the test list is split three ways (tools/test-all.mjs SHARD): one run of all of it took over four hours
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,3 +35,5 @@ jobs:
       - run: npx playwright install --with-deps chromium || npx playwright install chromium
       - name: Server, co-op, versus, split screen and bug sweep checks
         run: npm test
+        env:
+          SHARD: ${{ matrix.shard }}/3

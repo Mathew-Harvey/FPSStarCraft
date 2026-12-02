@@ -18,7 +18,10 @@ export const TESTS = [
 ];
 /** Longest any one file may run before it counts as hung. */
 const LIMIT = 30 * 60 * 1000;
-const want = process.argv.slice(2), list = want.length ? TESTS.filter(t => want.some(w => t.includes(w))) : TESTS;
+// SHARD=i/n (the build's check sets it): this run takes every n-th file, starting at the i-th, so n runs side by side cover the whole list
+// between them. The whole list in one run had grown past the check's four hour limit.
+const [shI, shN] = (process.env.SHARD || '0/1').split('/').map(Number);
+const want = process.argv.slice(2), list = (want.length ? TESTS.filter(t => want.some(w => t.includes(w))) : TESTS).filter((_, i) => i % (shN || 1) === (shI || 0));
 mkdirSync('dist/test-logs', { recursive: true });
 /** Browsers and test servers now running, by process id. Playwright starts each browser in a process group of its own, so killing the test's
  *  group leaves the browser behind; anything new since the file started is swept up by id once the file ends. */

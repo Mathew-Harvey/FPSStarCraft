@@ -463,8 +463,8 @@ export const READ = {
   ground: { from: 15, full: 25, to: 80, amt: .5 },
   shape: { far: .01, head: 1.5, kinds: ['chord', 'reedwalker', 'lyre', 'warden', 'cantor', 'choirmaster', 'flakkite', 'cantus', 'prism', 'gadfly', 'lancer'] as string[] },
   fog: { fig: .55 },
-  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45, dark: .42, darkK: 1.5, thin: 1.1, keep: .9, keep0: 15, keep1: 35 },
-  shade: { near: .45, far: 1.1, d0: 12, d1: 45, tint: .3 },
+  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45, dark: .42, darkK: 1.5, thin: 1.1, keep: .9, keep0: 34, keep1: 50 },
+  shade: { near: 0, far: 1.1, d0: 30, d1: 50, tint: .3 },
   accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
 };
 (globalThis as any).__oreRead = READ;
@@ -712,8 +712,9 @@ void main(){
     // looks in eight directions: how much of the ring round this pixel is the other side of the outline, the body's lightness near here
     // and the colour of the ground just past the outline (past its ink)
     vec3 bc=vec3(0.); float nb=0., nin=0., sm=0., ou=0., lc=dot(col,vec3(.3,.59,.11));
+    float dk=onB>.5?d0:1e5;   // how far the body at this edge is: its own depth, never the ground's behind it (a pixel just outside a body at 30 m has ground 60 m off behind it)
     for(int i=0;i<8;i++){ float a=float(i)*.7854+.39; vec2 dv=vec2(cos(a),sin(a))/uRes;
-      vec2 q1=vUv+dv*r; float o=step(.5,texture2D(tN,q1).a); ou+=abs(o-(1.-onB));
+      vec2 q1=vUv+dv*r; float o=step(.5,texture2D(tN,q1).a); ou+=abs(o-(1.-onB)); if(o<.5) dk=min(dk,lin(q1));
       if(o<.5){ sm+=dot(texture2D(tC,q1).rgb,vec3(.3,.59,.11)); nin+=1.; }
       else { vec2 q=vUv+dv*(r+2.5*uPx+1.); if(texture2D(tN,q).a>.5){ bc+=texture2D(tC,q).rgb; nb+=1.; } } }
     if(onB>.5){ sm+=lc; nin+=1.; } else { bc+=col; nb+=1.; }
@@ -726,7 +727,7 @@ void main(){
       float sg=df>.03?1.:df<-.03?-1.:(lb<.45?1.:-1.); if(abs(Gm-Gb)<want){ if(sg>0.&&Gb+want>grd(.95)) sg=-1.; if(sg<0.&&Gb-want<grd(.04)) sg=1.; }
       // the ink goes on the darker side: inside a body that is (or is drawn) darker than its ground, outside one that is lighter; a far body
       // (READ.edge.keep, stage 15) takes its ink outside, on the ground, so a body only a few pixels wide is not all ink
-      float kf=smoothstep(uFigKeep.y,uFigKeep.z,d0)*step(.001,uFigKeep.x);
+      float kf=smoothstep(uFigKeep.y,uFigKeep.z,dk)*step(.001,uFigKeep.x);
       edge*=mix(1.,onB>.5?step(sg,0.)*(1.-kf):max(step(0.,sg),kf),ne*on);
       // a lifted edge is a drawn edge light: the full step where the surface turns toward the sun or the sky, a share of it (READ.edge.shade)
       // on the side turned away, so it reads as light on the body and not as a ring drawn round it; against ground darker than

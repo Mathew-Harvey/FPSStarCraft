@@ -125,10 +125,12 @@ export function lampsBegin() { pn = 0; }
 /** Adds a lamp for this frame: where, how far it reaches in metres, its colour, and how bright against the others. */
 export function lamp(x: number, y: number, z: number, r: number, c: C3, k = 1, f = false) { if (!f && ENV.pool < .02) return; const l = pile[pn] || (pile[pn] = { x: 0, y: 0, z: 0, r: 1, c: [1, 1, 1], k: 1, f: false }); pn++; l.x = x; l.y = y; l.z = z; l.r = r; l.c = c; l.k = k; l.f = f; }
 /** A burst of light that dies away: a muzzle flash, a blast. */
+/** [topdown] stage V bench switches, set by src/topdown/hits.ts (keys `dFlash`, `dHot`): 1 unless switched off from above, so first person is as it was. `flash` 0 skips the flash lamps, `hot` 0 the glow pass's white-hot path. */
+export const TOPK = { flash: () => 1, hot: () => 1 };
 export function flashLamp(x: number, y: number, z: number, r: number, c: C3, life = .12) { if (flashes.length > 24) flashes.shift(); flashes.push({ x, y, z, r, c, t: life, life }); }
 /** Picks the lamps that matter most from where the camera stands and hands them to the shader. */
 export function lampsCommit(cam: THREE.Vector3, dt: number) {
-  for (let i = flashes.length - 1; i >= 0; i--) { const f = flashes[i]; f.t -= dt; if (f.t <= 0) { flashes.splice(i, 1); continue; } const a = f.t / f.life; lamp(f.x, f.y, f.z, f.r * (.6 + .4 * a), f.c, a * 1.4, true); }
+  for (let i = flashes.length - 1; i >= 0; i--) { const f = flashes[i]; f.t -= dt; if (f.t <= 0) { flashes.splice(i, 1); continue; } const a = f.t / f.life, fk = TOPK.flash(); if (fk > 0) lamp(f.x, f.y, f.z, f.r * (.6 + .4 * a), f.c, a * 1.4 * fk, true); }   // [topdown] stage V0 bench switch
   if (!LAMP_ON.value || !pn) { LAMP_N.value = 0; return; }
   const score = (l: Lamp) => l.k * l.r * l.r / ((l.x - cam.x) ** 2 + (l.y - cam.y) ** 2 + (l.z - cam.z) ** 2 + l.r * l.r * 4);
   let n = 0; const used: Lamp[] = [];

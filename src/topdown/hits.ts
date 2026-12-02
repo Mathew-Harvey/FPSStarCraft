@@ -16,7 +16,8 @@ import type { Command } from '../command';
 import { UNIT, Unit } from '../data';
 import { SW } from './switch';
 import { lift } from './air';
-import { ENV } from '../light';
+import { ENV, TOPK } from '../light';
+import { WHITE_BACK } from '../hitfx';
 
 export { lift };
 (() => { if (SW.hits === undefined) SW.hits = 1; })();
@@ -34,7 +35,7 @@ export const HITV = {
 };
 
 /** Each frame from above (Command.view, after the look): how far the view is up, `s` 0 to 1. */
-export function hitsFrame(g: Game, _C: Command, s: number) { G = g; k0 = Math.max(0, Math.min(1, s)); }
+export function hitsFrame(g: Game, _C: Command, s: number) { G = g; k0 = Math.max(0, Math.min(1, s)); nightUnflash(g); }
 const top = () => k() >= .5;
 const now = () => G!.pipe.time;
 
@@ -56,3 +57,30 @@ export function flashFor(obj: THREE.Object3D, dur: number): number {
   if (ENV.stars > .4) return 0;   // by night an unlit body's white frame and its glow read as a white column on the dark ground
   lockTo.set(obj, t + TOPV.flash + TOPV.lock); return Math.min(dur, TOPV.flash);
 }
+
+// Stage V (strategy-arpg/gap-round6.md): no white ball at night. V0 (stageV/vdiag.mjs) found the ball is a body in its white hit frame
+// (hitfx.ts whiteOf: colour 2.3, fully glowing), which by night the glow pass (ENV.glow 2.2) spreads into a ball: with the glow pass off
+// it is a white body, with the frame taken off it is the body. The blasts, puffs, flash lamps and white-hot glow were not it (hiding each
+// left the ball as it was). S4 refuses the frame at night, but two ways past it were left:
+//   - S4 reads ENV.stars at the hit, and ENV only comes up to the hour on a drawn frame: a hit on the first frame after the hour turns (the
+//     capture bench sets the hour and steps; at dusk the crossing frame) took the day's rule, and the night drew the body white;
+//   - a body could be left wearing a white copy with no frame entry to take it off (a lifted Shellback, then the fallen body it became).
+// So on every frame drawn from above at night, before the picture is drawn, every white frame comes off and no body wears a white copy
+// (`nightUnflash`). Bench key `__oreTop.night` (0: as before).
+// Bench switches used for the diagnosis (stageV/vdiag.mjs, capV.mjs), 1 unless set, from above only: `dFlash` 0 skips every flash lamp
+// (light.ts lampsCommit), `dHot` 0 turns the glow pass's white-hot path off (gfx.ts). Neither is a fix; the toggles did not blame them.
+(() => { if (SW.night === undefined) SW.night = 1; })();
+function nightUnflash(g: Game) {
+  if (!top() || !SW.night || ENV.stars <= .4) return;
+  const L = (g.fx as any).flashes as { mats: [THREE.Mesh, THREE.Material | THREE.Material[]][] }[] | undefined;
+  if (L && L.length) { for (const f of L) for (const [m, mat] of f.mats) m.material = mat; L.length = 0; }
+  // A body can also be left wearing a white copy with no frame of its own to take it off (seen on a lifted Shellback and on the fallen
+  // body it became). By night from above no body wears one: each white copy goes back to the material it was made from.
+  if (WHITE_BACK.size) for (const u of g.units) u.obj.traverse(unwhite);
+}
+const unwhite = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const b = WHITE_BACK.get(m.material); if (b) m.material = b; };
+const dk = (key: string) => (top() && SW[key] === 0 ? 0 : 1);
+TOPK.flash = () => dk('dFlash');
+TOPK.hot = () => dk('dHot');
+/** Bench handle (stageV/vdiag.mjs counts flash lamps through it). */
+(globalThis as any).__oreNight = { TOPK };

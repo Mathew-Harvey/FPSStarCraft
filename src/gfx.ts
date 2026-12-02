@@ -2,7 +2,7 @@
 // and the ink-outline post pass.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N } from './light';
+import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N, TOPK } from './light';
 
 THREE.ColorManagement.enabled = false;
 
@@ -844,7 +844,7 @@ export class Pipeline {
     SKYU.uTop.value.fromArray(e.top); SKYU.uMid.value.fromArray(e.mid); SKYU.uCloud.value.fromArray(e.cloud); SKYU.uDisc.value.fromArray(e.disc); SKYU.uStars.value = e.stars; SKYU.uCover.value = e.cover;
     u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16 + this.topVig; u.uNight.value = e.stars;
     S.uRimK.value = e.rim * e.key; S.uRimC.value.fromArray(e.disc); S.uCloudK.value = Math.min(.85, e.key * 1.2) * (e.cover > .82 ? Math.max(0, (.95 - e.cover) / .13) : 1) * .62; S.uCloudTh.value = 1.1 - e.cover * 1.04;
-    this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30)) * (1 - .5 * SHARED.uTop.value * ((globalThis as any).__oreTop?.hits ?? 1));   // thick air is bright all over, and must not all glow; [topdown] stage S5: from above white-hot glows at half
+    this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30)) * (1 - .5 * SHARED.uTop.value * ((globalThis as any).__oreTop?.hits ?? 1)) * TOPK.hot();   // thick air is bright all over, and must not all glow; [topdown] stage S5: from above white-hot glows at half; stage V0 bench switch (TOPK.hot, 1 unless switched off)
     // by night the ringed planet is what lights the land, so it shines
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
   }

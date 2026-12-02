@@ -273,6 +273,7 @@ vec4 bloomAt(vec2 p, float e){
 #endif
 uniform float uTopQ;   // [topdown] stage Q bench key: bases under the crew (src/topdown/look.ts, baseQ)
 uniform float uTopU;   // [topdown] stage U bench key: lights that dim at night (src/topdown/look.ts, lightU)
+uniform float uTopY;   // [topdown] stage Y bench key: the small items (src/topdown/small.ts, small)
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
 #ifdef GROUND
@@ -299,7 +300,7 @@ void main(){
   // the dots that stay go darker. The body shows through. Only buildings (uFig .5), above the footing; the shadow pass is not touched.
   if(uTop>0.&&uFig>.25&&uFig<.75&&vW.y>1.2){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
-    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,.8,min(1.,cut*1.6)); } }
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,mix(.8,.9,uTopY),min(1.,cut*1.6)); } }   // [topdown] stage Y (Small 7): the kept dots a shade lighter
   // [topdown] (stage T) the same dots on a flier over one of the listed bodies (w < 0): only well above that body's ground, and the dots
   // that stay keep their tone (a flier is a body and stays bright). A walker never reaches that height, so nothing dots itself. Any paint
   // counts: a Hopper's or a Gadfly's hull is kit paint the Ironhold yard shares (uFig 0 or .5), not a body's own skin.
@@ -432,9 +433,12 @@ void main(){
   // [topdown] (stage U) how far into the night, for the lights below (0 with the key off); a yellow lamp (an Ironhold street lamp, a lit window) is left as it was
   float nU=clamp((uTopG-1.)*2.5,0.,1.)*uTopU, wU=1.-smoothstep(.12,.3,(min(base.r,base.g)-base.b)/max(max(base.r,max(base.g,base.b)),.01));
   em*=1.-mix(.55,mix(.65,.78,nU*wU),uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4, U3) a building's sacs, lamps and signs keep 35% of their glow (22% by night), under the crew
+  // [topdown] stage Y (Small 4): a body's pale glowing paint (the Prism's core, a crystal) glows at .7 by day, .5 by night, and tops out (below)
+  float nY=clamp((uTopG-1.)*2.5,0.,1.), yW=uTopY*uTop*step(.75,uFig)*smoothstep(.25,.4,em)*smoothstep(.5,.7,dot(base,vec3(.3,.59,.11))); em*=mix(1.,mix(.7,.5,nY),yW);
 #endif
   col=mix(col,base*1.08,em);
 #ifndef BLOOM
+  col*=mix(1.,min(1.,mix(.8,.6,nY)/max(dot(col,vec3(.3,.59,.11)),.01)),yW);   // [topdown] stage Y (Small 4)
   { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.15,nU),uTopU*wU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ;   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
     float pU=uTop*uTopM.y*uTopQ*uTopU*wU*step(.25,uFig)*(1.-step(.75,uFig))*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.31,.3,nU)/max(dot(col,vec3(.3,.59,.11)),.01)),pU); }   // [topdown] (stage U1, U2) the pad tops out lower by night; a building's glowing panel that faces up (a roof or dome light) tops out like it
 #endif
@@ -462,6 +466,8 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uTopQ: { value: 1 },
   /** [topdown] stage U bench key (src/topdown/look.ts `lightU`). */
   uTopU: { value: 1 },
+  /** [topdown] stage Y bench key (src/topdown/small.ts `small`). */
+  uTopY: { value: 0 },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] (stage R) up to eight bodies a building hides from above (x, z, radius, strength), src/topdown/see.ts. */

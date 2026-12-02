@@ -24,6 +24,7 @@ import { cursor } from './cursor';
 import { pan, follow, lifted, kick, steer } from './cam';
 import { juice } from './juice';
 import { hitsFrame } from './hits';
+import { smallFrame } from './small';
 import './fallen';
 import './budget';
 // Round 3 stage N bench keys: blot3 (shorter, lighter blast blots), fall3 (the fallen a shade lighter), shad3 (small bodies cast no shadow
@@ -77,6 +78,6 @@ export const TOP: TopHooks = {
   look, fog: topFogMaterial, belt, mini, hud: plates, castFlash, holdAim,
   ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; airFrame(g, on); rings(g, on); aim(g, on, dt); },
   mark, paths, cursor, pan, follow, lifted, kick, steer,
-  juice: (g, C, s) => { hitsFrame(g, C, s); juice(g, C, s); },   // stage S: hits that keep the body in sight (hits.ts), then stage E's juice
+  juice: (g, C, s) => { hitsFrame(g, C, s); smallFrame(g, C, s); juice(g, C, s); },   // stage S hits (hits.ts), stage Y small items (small.ts), then stage E's juice
   draw: airDraw,   // stage X1: fliers from above at their ground size, for the draw only (air.ts)
 };

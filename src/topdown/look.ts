@@ -86,7 +86,10 @@ function pools(g: Game, C: Command) {
   if (!WANT.length) WANT.push({ x: fx, z: fz, r: C.h * .9, w: .35 });
 }
 function easePools(dt: number) {
-  const k = 1 - Math.exp(-4 * dt), used = new Set<Pool>();
+  // stage Y (Small 11, bench key `small`): every pool at nothing is the first frame after the view opened (reset() zeroes them, and from
+  // above there is always at least the soft pool where the view looks), so the pools start at their strength instead of easing up from dark
+  const fresh = !!SW.small && POOL.every(p => p.w < .02);
+  const k = fresh ? 1 : 1 - Math.exp(-4 * dt), used = new Set<Pool>();
   for (const w of WANT.slice(0, 4)) {
     let best: Pool | null = null, bd = 1e9;
     for (const p of POOL) { if (used.has(p) || p.w < .02) continue; const d = Math.hypot(p.x - w.x, p.z - w.z); if (d < Math.max(p.r, w.r) && d < bd) { bd = d; best = p; } }

@@ -5,7 +5,8 @@
 // groups hitfx.ts and stance.ts work through (body, head, armL, armR, halo) plus its own (orb, bodyB, headB ... for the Chord).
 import * as THREE from 'three';
 import { figure } from '../../../meshes';
-import { M } from '../../../gfx';
+import { M, offDice } from '../../../gfx';
+import { revealK } from '../../../topdown/small';   // [topdown] stage Y
 
 /** The Veyl figures this file dresses, in the plan's roster order. A kind is drawn from its sculpt when the page carries one. */
 export const VEYL_NEW = ['tuner', 'mute', 'choirmaster', 'chord', 'bell', 'reedwalker', 'knell', 'listener', 'ferry', 'swift', 'prism', 'omen', 'lyre', 'shard', 'cantus'] as const;
@@ -415,6 +416,8 @@ export const shimmerTick = (t: number) => { SHIMMER.uniforms.uTime.value = t; };
 export interface Fx { obj: THREE.Group; tick: (t: number) => boolean }
 const add = (c: string, o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const fade = (m: THREE.Mesh, k: number) => { (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, Math.min(1, k)); };
+/** [topdown] stage Y (Small 8): the Reveal's band at half width from above, made on first need (src/topdown/small.ts revealK). */
+const THIN: { g?: THREE.BufferGeometry } = {};
 const FXG = { plane: new THREE.PlaneGeometry(1, 1), ring: new THREE.TorusGeometry(1, .03, 6, 40), disc: new THREE.CircleGeometry(1, 40), shard: new THREE.OctahedronGeometry(1, 0), line: new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), sph: new THREE.SphereGeometry(1, 16, 10) };
 
 /** Glass Wall: a pane 6 m long and 3.5 m tall rises out of the ground across a path, stands 11 s, then cracks and falls in pieces. */
@@ -523,7 +526,7 @@ export function shrill(len = 7, life = 1.5): Fx {
 export function reveal(r = 6, life = 20): Fx {
   const obj = new THREE.Group(), edge = new THREE.Mesh(FXG.ring, add('#ff4fd0', .8)); edge.rotation.x = -Math.PI / 2; edge.position.y = .07; obj.add(edge);
   const eyes = Array.from({ length: 8 }, (_, i) => { const e = new THREE.Mesh(FXG.sph, add(i % 2 ? '#3fe0d0' : '#ff4fd0', .9)); e.scale.set(.35, .02, .2); e.userData.a = i / 8 * Math.PI * 2; obj.add(e); return e; });
-  return { obj, tick: t => { const k = ease(Math.min(1, t / .8)), end = Math.min(1, life - t); edge.scale.set(r * k, r * k, 3); fade(edge, .8 * end); eyes.forEach(e => { const a = e.userData.a - t * .3; e.position.set(Math.cos(a) * r * k, .1, Math.sin(a) * r * k); e.rotation.y = -a; e.scale.z = .2 * (.3 + .7 * Math.abs(S(t * 2 + e.userData.a))); fade(e, .9 * end); }); return t < life; } };
+  return { obj, tick: t => { const k = ease(Math.min(1, t / .8)), end = Math.min(1, life - t), [ya, yw] = revealK(); if (yw < 1 && !THIN.g) THIN.g = offDice(() => new THREE.TorusGeometry(1, .03 * yw, 6, 40)); (edge as THREE.Mesh).geometry = yw < 1 ? THIN.g! : FXG.ring; edge.scale.set(r * k, r * k, 3); fade(edge, .8 * end * ya); eyes.forEach(e => { const a = e.userData.a - t * .3; e.position.set(Math.cos(a) * r * k, .1, Math.sin(a) * r * k); e.rotation.y = -a; e.scale.z = .2 * (.3 + .7 * Math.abs(S(t * 2 + e.userData.a))); fade(e, .9 * end); }); return t < life; } };
 }
 /** Still Stone: the dark stone lies on the ground; when something steps near it a pale blue ring of frost snaps out 3 m and the bodies
  *  in it are held still for 20 s, a slow frost ring breathing round them. */

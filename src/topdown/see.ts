@@ -158,6 +158,9 @@ export function see(g: Game, C: Command, dt: number) {
 /** The plain picture back for a draw look() did not prepare (first person, the menu, the portraits and icons drawn after the view): the
  *  uniform is cleared, the list itself is kept, so the easing goes on from where it was on the next frame from above. */
 export function unsee() { for (const v of SHARED.uTopS.value) v.w = 0; }
+/** Stage Y (rings.ts): how strongly a building is listed as hiding this body now, 0 when not (the list itself: the uniform is zeroed
+ *  for the icon draws after the view). */
+export function hiddenW(id: number) { for (const s of SLOT) if (s.id === id && !s.neg && s.w > 0) return s.w; return 0; }
 /** Bench: the listed bodies now (id, strength), for the capture script. */
 (globalThis as any).__oreSee = () => SLOT.filter(s => s.w > 0).map(s => [s.id, +(s.neg ? -s.w : s.w).toFixed(2)]);
 /** Bench (stage X2): the bodies under each flier this frame, [flier id, body ids], and the slots as the shader gets them. */

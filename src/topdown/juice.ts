@@ -25,6 +25,7 @@ import { SW } from './switch';
 import { bump } from './cam';
 import { fallen } from './fallen';
 import { budget } from './budget';
+import { nightK } from './small';
 
 let G: Game | null = null, C: Command | null = null, on = false, frameT = -1;
 const TMP = V3(), S2 = [0, 0];
@@ -153,10 +154,13 @@ const SCORCH_TOP = new THREE.Color(0x8a7068), SCORCH_L = new THREE.Color(0x5a403
 (globalThis as any).__oreBlot = SCORCH_TOP;   // for the bench: the paint can be tried live
 const HELD = new Set<{ m: THREE.Object3D; t: number }>(), CR_S = new WeakMap<THREE.Object3D, THREE.Vector3>();
 let SC_AGE = 8, CR_AGE = 12; const FADE = 2;
+/** Stage Y (Small 9): at most this many blots at once from above; by night the paint goes this way, by .45 at full night. */
+const BLOT_MAX = 6, BLOT_NIGHT = new THREE.Color(0xc8b8ae), AGES: number[] = [];
 function leftovers(g: Game) {
   const a = upB(), sc = M.scorch?.uniforms?.uColor?.value as THREE.Color | undefined, k3 = SW.blot3 !== 0 ? 1 : 0;
   SC_AGE = k3 ? 8 : 12; CR_AGE = k3 ? 12 : 20;
-  if (sc) { if (a && !scorchSet) { SCORCH0.copy(sc); scorchSet = true; } if (a) sc.copy(k3 ? SCORCH_TOP : SCORCH_L); else if (!a && scorchSet) { sc.copy(SCORCH0); scorchSet = false; } }
+  const y = a && !!SW.small;   // stage Y (Small 9): by night lighter, as if at 55%; fading over the second half of their time; six at most
+  if (sc) { if (a && !scorchSet) { SCORCH0.copy(sc); scorchSet = true; } if (a) { sc.copy(k3 ? SCORCH_TOP : SCORCH_L); if (y) sc.lerp(BLOT_NIGHT, .45 * nightK()); } else if (!a && scorchSet) { sc.copy(SCORCH0); scorchSet = false; } }
   if (!a) {
     if (HELD.size) for (const h of HELD) {
       if (h.t <= 0) continue; const m = h.m; m.visible = true;
@@ -167,15 +171,18 @@ function leftovers(g: Game) {
   }
   // smoke and fire puffs: drawn on three quarters of their clock (the game sets their size again every frame, so nothing to put back)
   for (const f of g.puffs) if (f.t > 0) { const k = (1 - f.t / f.life) / .75; if (k >= 1) f.m.scale.setScalar(.001); else { const s = f.s * (.4 + k) * (1 - k * k); f.m.scale.set(s, s, s); } }
+  // stage Y: the newest six blots (scorch and crater alike) stay, older ones go first
+  let cut = Infinity; if (y) { AGES.length = 0; for (const s of g.scorch) if (s.t > 0 && 40 - s.t < SC_AGE) AGES.push(40 - s.t); for (const c of g.craters) if (c.t > 0 && 150 - c.t < CR_AGE) AGES.push(150 - c.t); if (AGES.length > BLOT_MAX) { AGES.sort((p, q) => p - q); cut = AGES[BLOT_MAX - 1]; } }
+  const fadeS = y ? SC_AGE / 2 : FADE, fadeC = y ? CR_AGE / 2 : FADE;
   for (const s of g.scorch) if (s.t > 0) {
-    const age = 40 - s.t; HELD.add(s); if (age >= SC_AGE) { s.m.visible = false; continue; }
-    s.m.visible = true; const k = Math.min(1, (SC_AGE - age) / FADE, s.t / 4) * s.s; s.m.scale.set(k, k, 1);
+    const age = 40 - s.t; HELD.add(s); if (age >= SC_AGE || age > cut) { s.m.visible = false; continue; }
+    s.m.visible = true; const k = Math.min(1, (SC_AGE - age) / fadeS, s.t / 4) * s.s; s.m.scale.set(k, k, 1);
   }
   for (const c of g.craters) if (c.t > 0) {
     const age = 150 - c.t, m = c.m; HELD.add(c); for (let i = 1; i < m.children.length; i++) m.children[i].visible = false;
-    if (age < CR_AGE - FADE) { let s0 = CR_S.get(m); if (!s0) CR_S.set(m, s0 = new THREE.Vector3()); s0.copy(m.scale); }
-    if (age >= CR_AGE) { m.visible = false; continue; }
-    m.visible = true; const s0 = CR_S.get(m); if (s0 && age > CR_AGE - FADE) m.scale.copy(s0).multiplyScalar(Math.max(.001, (CR_AGE - age) / FADE));
+    if (age < CR_AGE - Math.max(FADE, fadeC)) { let s0 = CR_S.get(m); if (!s0) CR_S.set(m, s0 = new THREE.Vector3()); s0.copy(m.scale); }
+    if (age >= CR_AGE || age > cut) { m.visible = false; continue; }
+    m.visible = true; const s0 = CR_S.get(m); if (s0 && age > CR_AGE - fadeC) m.scale.copy(s0).multiplyScalar(Math.max(.001, (CR_AGE - age) / fadeC));
   }
 }
 function attach(g: Game) {

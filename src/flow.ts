@@ -23,7 +23,7 @@ import { eyeOf } from './moveplay';
 /** Pings: the most a player may send in `win` seconds, how long a mark stays (s), how long an enemy body's mark follows it while it is
  *  seen (s), the gap (s) inside which a second tap makes the first a "Danger here", how far the crosshair is read (m), and how near to an
  *  ore seam (m) a ground ping has to land to mark the seam. */
-export const PING = { most: 3, win: 5, life: 8, follow: 3, twice: .35, reach: 400, ore: 5, keep: 12 };
+export const PING = { most: 3, win: 5, life: 8, follow: 3, twice: .35, reach: 400, ore: 5, keep: 12, /** stage 15: an enemy body this many degrees or less off the crosshair (anywhere from its feet to its health bar) is marked rather than the ground or ore behind it */ near: 1 };
 /** The call-out wheel's eight lines, in wheel order from the top, going round to the right. */
 export const CALLS = ['Need healing', 'Group up', 'Attack', 'Defend', 'Charged move ready', 'Thanks', 'Fall back', 'On my way'] as const;
 /** The line on the wheel that reads the charged-move meter. */
@@ -182,6 +182,9 @@ export function aimPing(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, me: Uni
   let drop: { id: number; x: number; z: number } | null = null, dd = hit ? hit.dist : PING.reach;
   for (const d of g.loot?.drops || []) { const ox = d.x - eye.x, oy = (T.h(d.x, d.z) + .4) - eye.y, oz = d.z - eye.z, along = ox * dir.x + oy * dir.y + oz * dir.z; if (along <= 0 || along > Math.min(dd, 80)) continue; const off = Math.sqrt(Math.max(0, ox * ox + oy * oy + oz * oz - along * along)); if (off < .6 + along * .03) { dd = along; drop = d; } }
   if (drop) return { kind: 'drop', x: drop.x, z: drop.z, tid: drop.id, text: 'Gun here' };
+  // an enemy body just off the crosshair (PING.near degrees, from its feet up to its health bar) and nearer than whatever the look met is
+  // the one meant (stage 15: aimed at a body's bar at 60 m the look went past it to the ore behind)
+  if (!(hit?.unit && isEnemy(hit.unit.team, g.myTeam))) { const u = nearFoe(g, eye, dir, hit ? hit.dist : PING.reach); if (u) return { kind: 'foe', x: u.pos.x, z: u.pos.z, tid: u.id, text: `Enemy here: ${UNIT[u.kind]?.name || 'a body'}` }; }
   if (hit?.unit && isEnemy(hit.unit.team, g.myTeam)) return { kind: 'foe', x: hit.unit.pos.x, z: hit.unit.pos.z, tid: hit.unit.id, text: `Enemy here: ${UNIT[hit.unit.kind]?.name || 'a body'}` };
   if (hit?.b) return { kind: 'bld', x: hit.b.pos.x, z: hit.b.pos.z, tid: hit.b.id, text: isEnemy(hit.b.team, g.myTeam) ? `Attack this: ${BLD[hit.b.kind]?.name || 'building'}` : `Here: our ${BLD[hit.b.kind]?.name || 'building'}` };
   if (hit?.ore) { const i = g.ores.indexOf(hit.ore); return { kind: 'ore', x: hit.ore.pos.x, z: hit.ore.pos.z, tid: i, text: 'Ore here' }; }
@@ -190,6 +193,18 @@ export function aimPing(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, me: Uni
   if (hit?.unit) { x = hit.unit.pos.x; z = hit.unit.pos.z; } else for (let t = 0; t < far; t += .5) { const px = eye.x + dir.x * t, pz = eye.z + dir.z * t; if (eye.y + dir.y * t <= T.h(px, pz)) { x = px; z = pz; break; } if (t > 60) t += 1; }
   for (let i = 0; i < g.ores.length; i++) { const n = g.ores[i]; if (n.amount > 0 && Math.hypot(n.pos.x - x, n.pos.z - z) < PING.ore) return { kind: 'ore', x: n.pos.x, z: n.pos.z, tid: i, text: 'Ore here' }; }
   return { kind: 'ground', x, z, tid: 0, text: 'Go here' };
+}
+/** The enemy body (seen on this screen) closest to the look's line within PING.near degrees, nearer than `before` metres, else null. Each
+ *  body is tried at five heights from its feet to just over its health bar. */
+function nearFoe(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, before: number): Unit | null {
+  const lim = Math.cos(PING.near * Math.PI / 180); let best: Unit | null = null, bc = lim;
+  for (const u of g.units) { if (!u.alive || !isEnemy(u.team, g.myTeam) || !u.obj?.visible) continue; const ox = u.pos.x - eye.x, oz = u.pos.z - eye.z, flat = Math.hypot(ox, oz); if (flat < 1 || flat > Math.min(before + 1.5, PING.reach)) continue;
+    const y0 = (u.pos.y || 0) + (u.alt || 0), top = (UNIT[u.kind]?.headY ?? 2) + 1;
+    for (let i = 0; i <= 4; i++) { const oy = y0 + top * i / 4 - eye.y, L = Math.hypot(flat, oy), c = (ox * dir.x + oy * dir.y + oz * dir.z) / L; if (c <= bc) continue;
+      // and the ground does not stand between (seven points along the line to its middle)
+      let hid = false; const my = y0 + top * .5 - eye.y; for (let k = 1; k < 8 && !hid; k++) { const t = k / 8; if (T.h(eye.x + ox * t, eye.z + oz * t) > eye.y + my * t + .3) hid = true; }
+      if (!hid) { bc = c; best = u; } } }
+  return best;
 }
 /** Whether a ping may go now (PING.most in PING.win seconds). `now` is the show clock. */
 export function pingOK(g: Game, now = g.pipe.time) { const s = st(g); while (s.sent.length && now - s.sent[0] > PING.win) s.sent.shift(); return s.sent.length < PING.most; }

@@ -135,6 +135,9 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .hb i{display:block;height:100%;background:var(--grn)}
 .hb.e i{background:var(--mag)} .hb.f i{background:var(--ally,#5ab4ff)} .hb.s i{background:var(--teal)} .hb.p i{background:var(--cyan)}
 .hb.big{width:120px;margin-left:-60px;height:13px}
+/* stage 15: the side pip on an aimed-at enemy's bar (src/hud.ts AIM_BAR): a small diamond in the side's colour at the bar's left end */
+.hb.pip::before{content:'';position:absolute;left:-15px;top:50%;width:9px;height:9px;margin-top:-6px;background:var(--sc,var(--mag));border:2px solid var(--ink);transform:rotate(45deg)}
+.hb.pip.s0{--sc:var(--yel)} .hb.pip.s1{--sc:var(--cyan)} .hb.pip.s2{--sc:#b8f04a}
 .lab{left:0;top:0;white-space:nowrap;will-change:transform}
 .lab>div{transform:translate(-50%,-100%)}
 .tag{background:rgba(14,13,20,.88);border:3px solid var(--cyan);padding:4px 14px 6px;transform:skewX(-7deg)}
@@ -844,6 +847,15 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .deathcard.s1{border-left-color:var(--cyan)} .deathcard.s2{border-left-color:#b8f04a}
 .deathcard b{display:block;font-size:28px;letter-spacing:.02em;margin-bottom:4px}
 .deathcard div{color:#d9cfb8}
+/* stage 15: the tag over the killer while the body is lost (src/hud.ts killTag): over everything, so it shows through walls; above the killer on
+   the screen, or pinned to the screen's edge with an arrow toward it */
+.killtag{position:absolute;left:0;top:0;z-index:6;pointer-events:none;will-change:transform;--sc:var(--yel)} .killtag.s1{--sc:var(--cyan)} .killtag.s2{--sc:#b8f04a}
+.killtag span{position:absolute;left:0;top:0;transform:translate(-50%,-100%) translateY(-10px);white-space:nowrap;padding:4px 12px;font-family:var(--display);font-size:24px;letter-spacing:.06em;color:var(--sc);background:rgba(14,13,20,.82);border:3px solid var(--ink);border-left:6px solid var(--sc);box-shadow:3px 3px 0 var(--ink)}
+.killtag span::after{content:'';position:absolute;left:50%;bottom:-13px;margin-left:-7px;border:7px solid transparent;border-top-color:var(--sc)}
+.killtag.pin span{transform:translate(-50%,-50%)} .killtag.pin span::after{display:none}
+.killtag i{position:absolute;left:0;top:0;display:none;width:0;height:0;border-top:13px solid transparent;border-bottom:13px solid transparent;border-left:22px solid var(--sc);filter:drop-shadow(2px 2px 0 var(--ink))}
+.killtag.pin i{display:block}
+.hud.cmdv .killtag{display:none!important}
 .hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
 /* stage 14: the driver's own charged move (src/kitshow.ts chargedHud): the screen edge in the family colour, and a card low in the middle */
 .chgedge{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 44%,color-mix(in srgb,var(--cc) 45%,transparent) 70%,color-mix(in srgb,var(--cc) 95%,transparent) 100%);box-shadow:inset 0 0 0 10px var(--cc),inset 0 0 0 13px var(--ink)}
@@ -969,9 +981,9 @@ body.inRange #hud .play,body.inRange #hud .qm,body.inRange #hud .res{display:non
 .fbgoal{margin-top:6px;font-size:18px;color:var(--paper);border-left:5px solid var(--sc);padding-left:10px}
 .fping{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform;pointer-events:none}
 .fping i,.fping span{position:absolute;left:0;font-style:normal}
-.fping i{top:-34px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--pc);color:var(--ink);font-family:var(--display);font-size:18px;line-height:26px;text-align:center;border:3px solid var(--ink);box-shadow:0 0 0 2px var(--pc)}
+.fping i{top:-54px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--pc);color:var(--ink);font-family:var(--display);font-size:18px;line-height:26px;text-align:center;border:3px solid var(--ink);box-shadow:0 0 0 2px var(--pc)}
 .fping.k-foe i{border-radius:4px;transform:rotate(45deg)} .fping.k-bld i{border-radius:3px} .fping.danger i{animation:fpd .5s infinite alternate}
-.fping span{top:-4px;transform:translateX(-50%);font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pc);text-shadow:0 2px 0 var(--ink),0 0 4px var(--ink)}
+.fping span{top:-24px;transform:translateX(-50%);font-size:17px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pc);text-shadow:0 2px 0 var(--ink),0 0 4px var(--ink)}
 @keyframes fpd{to{transform:scale(1.25)}}
 .fwheel{left:50%;top:50%;width:0;height:0;z-index:6}
 .fwheel .fw{position:absolute;left:0;top:0;padding:6px 14px 7px;background:rgba(14,13,20,.9);border:3px solid var(--ink);border-left:6px solid var(--sc);font-size:19px;font-weight:700;white-space:nowrap;color:var(--paper)}

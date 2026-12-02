@@ -2,7 +2,9 @@
 //  - a death: the screen noise is gone within DEATH.noise seconds, the camera then turns to face the killer (standing off to one side behind
 //    the body) and holds on it, and the death card is large, centred low, with text of 15 px or more on the 1280 x 720 screen; Space skips it;
 //  - low health: the red at the screen edge (measured on the picture: how much redder the edge band is than the middle: with Screen flash at 0 the red layer is off, and what is left is the greying of low health) at 100%, at 30%
-//    (27%, just under), at 15%, and at 15% with the Screen flash option at 0; on the Veyl at 15% hull with the shield full as well.
+//    (27%, just under), at 15%, and at 15% with the Screen flash option at 0; on the Veyl at 15% hull with the shield full as well;
+//  - (stage 15) the killer's tag: pinned to the screen edge with an arrow while the killer is behind, then over the killer in its side colour;
+//    and a second death with a low wall between the body and its killer, where the camera rises (DEATH_VIEW.lift at most) until it sees it.
 // Waits are on the match clock or the page's state.
 // Run with: npm run build && node test/death.mjs   (SHOTS=dir saves death-<side>.jpg and low-<side>.jpg; SIDES=0,2 runs only those)
 import { createRequire } from 'node:module';
@@ -64,7 +66,7 @@ try {
     await until(id => !!__ore.game.units.find(u => u.id === id && u.alive), k0.id, 60000);
     await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, me = g.me, hm = H.units.find(u => u.id === me.id) || me, f = H.units.find(u => u.id === window.__killer);
       // every drawn frame from here on: the show clock, the screen noise and how long the body has been lost
-      window.__fr = []; const rec = () => { if (window.__fr.length < 4000) { window.__fr.push([__ore.pipe.time, __ore.pipe.static, g.staticT]); requestAnimationFrame(rec); } }; requestAnimationFrame(rec);
+      window.__fr = []; const rec = () => { if (window.__fr.length < 4000) { const kt = document.getElementById('killTag'); window.__fr.push([__ore.pipe.time, __ore.pipe.static, g.staticT, kt && !kt.hidden ? +kt.dataset.pin : -1]); requestAnimationFrame(rec); } }; requestAnimationFrame(rec);
       H.truce = false; g.truce = false; H.damage(hm, 1e6, f); });
     check(await until(() => __ore.game.staticT > 0 && __ore.game.me && !__ore.game.me.alive, null, 60000), `${NAMES[side]}: the body dies`);
     await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host; g.staticT = 3; g.truce = true; if (H) H.truce = true; window.__t0 = g.pipe.time; });   // held lost long enough to measure on a slow machine
@@ -72,6 +74,15 @@ try {
     const v = await p.evaluate(() => { const g = __ore.game, dv = __feel.deathView(g), e = document.getElementById('deathcard'), r = e.getBoundingClientRect(), sc = r.width / e.offsetWidth, fs = [...e.querySelectorAll('b,div,p')].map(x => parseFloat(getComputedStyle(x).fontSize) * sc);
       const k = g.units.find(u => u.id === window.__killer), cam = g.cam, f = k ? Math.atan2(k.pos.x - cam.position.x, k.pos.z - cam.position.z) : NaN, d = Math.atan2(Math.sin(dv.yaw - f), Math.cos(dv.yaw - f));
       return { off: +Math.abs(d).toFixed(3), k: +dv.k.toFixed(2), turned: +Math.abs(Math.atan2(Math.sin(dv.yaw - g.yaw), Math.cos(dv.yaw - g.yaw))).toFixed(2), noise: +__ore.pipe.static.toFixed(2), box: [r.left, r.top, r.right, r.bottom].map(Math.round), font: +Math.min(...fs).toFixed(1), text: e.innerText.replace(/\n/g, ' | ') }; });
+    // the killer's tag (stage 15): on the screen over the killer once the camera faces it, in the killer's side colour; pinned to the edge with
+    // an arrow while the killer was still behind the camera
+    const tg = await p.evaluate(() => { const g = __ore.game, e = document.getElementById('killTag'), k = g.units.find(u => u.id === window.__killer); if (!e || e.hidden || !k) return null; const r = e.querySelector('span').getBoundingClientRect(), V = k.pos.clone(); V.y += 1; V.project(g.cam);
+      const early = __fr.filter(f => f[0] - __feel.deathAt(g) < __feel.DEATH.noise && f[2] > 0), pinned = early.filter(f => f[3] === 1).length;
+      return { text: e.innerText, pin: e.dataset.pin, col: getComputedStyle(e.querySelector('span')).color, cx: Math.round((r.left + r.right) / 2), bottom: Math.round(r.bottom), kx: Math.round((V.x * .5 + .5) * innerWidth), ky: Math.round((-V.y * .5 + .5) * innerHeight), font: parseFloat(getComputedStyle(e.querySelector('span')).fontSize) * r.height / e.querySelector('span').offsetHeight, pinned, early: early.length, arrow: getComputedStyle(e.querySelector('i')).display }; });
+    const COL = ['rgb(255, 194, 26)', 'rgb(126, 240, 255)', 'rgb(184, 240, 74)'];
+    check(!!tg && /^KILLER · \S.* · \d+ m$/.test(tg.text.trim()) && tg.pin === '0' && Math.abs(tg.cx - tg.kx) < 60 && tg.bottom < tg.ky + 10 && tg.bottom > tg.ky - 140 && tg.font >= 13, `${NAMES[side]}: the killer's tag "${tg?.text}" sits over the killer once faced (tag middle x ${tg?.cx}, bottom ${tg?.bottom}; killer at ${tg?.kx}, ${tg?.ky}), ${tg?.font?.toFixed(1)} px, colour ${tg?.col}`);
+    { const ks = await p.evaluate(() => { const m = /\bs(\d)\b/.exec(document.getElementById('deathcard')?.className || ''); return m ? +m[1] : -1; }); check(!!tg && ks >= 0 && tg.col === COL[ks], `${NAMES[side]}: the tag is in the killer's side colour (${tg?.col}, the killer's side ${ks})`); }
+    check(!!tg && (tg.pinned > 0 || tg.early === 0), `${NAMES[side]}: while the killer was behind the camera the tag was pinned to the screen edge with an arrow (${tg?.pinned} of ${tg?.early} frames in the first ${await p.evaluate(() => __feel.DEATH.noise)} s)`);
     await shot(`death-${NAMES[side].toLowerCase()}`);
     const cx = (v.box[0] + v.box[2]) / 2;
     // the noise in the drawn frames after the death: strong in the first, none from DEATH.noise seconds on
@@ -83,6 +94,22 @@ try {
     check(/Killed by/.test(v.text) && /m\./.test(v.text) && /dealt/.test(v.text) && /took/.test(v.text) && /Space/.test(v.text), `${NAMES[side]}: the card says who, with what, how far, the damage both ways and how to skip`);
     await p.keyboard.press('Space');
     check(await until(() => __ore.game.staticT <= 0 && __ore.game.me && __ore.game.me.alive, null, 60000), `${NAMES[side]}: Space takes the next body at once`);
+    // ---- a death with a low wall (a Dugout, 2 m) between the body and its killer 14 m ahead: the camera rises until it sees over it
+    const w0 = await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, me = g.me, foeT = H.buildings.find(b => b.team !== me.team && b.alive).team, a = g.yaw, sx = Math.sin(a), sz = Math.cos(a);
+      const wall = H.addBuilding('dugout', foeT, me.pos.x + sx * 7, me.pos.z + sz * 7, true); window.__wall = wall.id;
+      const f = H.spawn(['linesman', 'cantor', 'quillback'][foeT % 3], foeT, me.pos.x + sx * 14, me.pos.z + sz * 14); f.cd = 99; window.__killer = f.id;
+      const home = f.pos.clone(), pin = () => { if (f.alive && __ore.game === g) { f.pos.copy(home); requestAnimationFrame(pin); } }; pin(); return f.id; });   // held in its place behind the wall
+    await until(([id, w]) => !!__ore.game.units.find(u => u.id === id && u.alive) && !!__ore.game.buildings.find(b => b.id === w), [w0, await p.evaluate(() => window.__wall)], 60000);
+    await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host || g, hm = H.units.find(u => u.id === g.me.id) || g.me, f = H.units.find(u => u.id === window.__killer); H.truce = false; g.truce = false; H.safeT = 0; g.safeT = 0; H.damage(hm, 1e6, f); });   // (a body just taken is safe for a moment: DRIVE.safe)
+    check(await until(() => __ore.game.staticT > 0 && __ore.game.me && !__ore.game.me.alive, null, 60000), `${NAMES[side]}: the body dies behind the wall`);
+    await p.evaluate(() => { const g = __ore.game, H = __ore.split()?.host; g.staticT = 3; g.truce = true; if (H) H.truce = true; window.__t0 = g.pipe.time; });
+    await until(d => __ore.game.pipe.time > __t0 + d, (await p.evaluate(() => __feel.DEATH.noise + __feel.DEATH.turn)) + .9, 60000); await p.evaluate(() => { __ore.game.staticT = 3; });
+    const lv = await p.evaluate(() => { const g = __ore.game, dv = __feel.deathView(g), k = g.units.find(u => u.id === window.__killer), w = g.buildings.find(b => b.id === window.__wall), c = g.cam.position;
+      return { lift: +dv.lift.toFixed(2), want: dv.want, clear: dv.clear, max: __feel.DEATH_VIEW.lift, why: k && w ? `killer ${Math.hypot(k.pos.x - c.x, k.pos.z - c.z).toFixed(1)} m off, wall ${Math.hypot(w.pos.x - c.x, w.pos.z - c.z).toFixed(1)} m off, ${w.h} m tall, box ${w.hx}x${w.hz}, camera ${(c.y - w.pos.y).toFixed(2)} m over its foot` : 'killer or wall missing' }; });
+    await shot(`death-wall-${NAMES[side].toLowerCase()}`);
+    check(lv.want > 0 && lv.lift > lv.want * .8 && lv.lift <= lv.max + 1e-6 && (lv.clear || lv.want >= lv.max), `${NAMES[side]}: with the wall in the way the camera rose ${lv.lift} m (wanted ${lv.want} m, at most ${lv.max}), ${lv.clear ? 'and sees the killer over it' : 'to its limit'} (${lv.why})`);
+    await p.keyboard.press('Space');
+    check(await until(() => __ore.game.staticT <= 0 && __ore.game.me && __ore.game.me.alive, null, 60000), `${NAMES[side]}: Space takes the next body after the second death`);
     await p.evaluate(() => __ore.quit && __ore.quit());
   }
 } finally { await b.close(); }

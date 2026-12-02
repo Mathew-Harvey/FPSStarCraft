@@ -25,7 +25,7 @@ import { isEnemy } from './core/sides';
 import { costOf } from './core/econ';
 import { sfx } from './audio';
 import { fixedKeys, chargeId } from './keys';
-import { KIT, NEW, METER, CHARGE_K, chargedOf, dpsOf, fillDealt, fillTook, fillTime, oldKeys, type Slot, type Charged, type NewAbility } from './kit';
+import { KIT, NEW, METER, CHARGE_K, chargedOf, dpsOf, fillDealt, fillTook, fillTime, oldKeys, pulseAt, pulseFrom, type PulseFrom, type Slot, type Charged, type NewAbility } from './kit';
 import { showKit, showCharged, KITSHOW, unslotted } from './kitshow';
 import { lookedDrop, barracksAt } from './loot/play';
 
@@ -36,7 +36,7 @@ export const KIT_TAB = .2;
 export function useWins(g: Game, me: Unit, eye: THREE.Vector3, dir: THREE.Vector3): boolean { return !!g.loot && (!!lookedDrop(g, eye, dir) || !!barracksAt(g, me)); }
 
 // ---------------------------------------------------------------- per match state
-interface Run { u: Unit; c: Charged; pid: number; go: number; end: number; next: number; fired: boolean }
+interface Run { u: Unit; c: Charged; pid: number; go: number; end: number; next: number; fired: boolean; /** where the body stood and the way it aimed when the move started, and how many pulses have gone (stage 15: 'ahead' pulses walk along that line) */ from: PulseFrom; n: number; /** where the last pulse landed (for the tests) */ last?: [number, number] }
 interface Blast { u: Unit; x: number; z: number; at: number; dmg: number; r: number }
 export interface KitState {
   /** The charged-move meter of each player (0 to 1). */ meter: Map<number, number>;
@@ -121,7 +121,7 @@ function newDef(id: string, a: NewAbility): AbilityDef {
 function chargedDef(c: Charged): AbilityDef {
   return { key: 'q', name: c.name, hotkey: '', energy: 0, cd: 1, cast: 0, range: 0, target: 'self', blurb: c.blurb,
     can: (g, u) => driven(g, u) && chargedOn(g) && meterOf(g, pidOf(g, u)) >= 1,
-    effect: (g, u) => { const pid = pidOf(g, u), s = kitState(g); s.meter.set(pid, 0); const go = g.time + c.wind; s.runs.push({ u, c, pid, go, end: go + c.t, next: go, fired: false }); },
+    effect: (g, u) => { const pid = pidOf(g, u), s = kitState(g); s.meter.set(pid, 0); const go = g.time + c.wind; s.runs.push({ u, c, pid, go, end: go + c.t, next: go, fired: false, from: pulseFrom(u), n: 0 }); },
     show: (g, u) => { if (u === g.me && c.kind === 'veil') buffsOf(g, u).p = [g.time + c.wind + c.t, c.k]; showCharged(g, u, c); } };
 }
 // The new abilities and the charged moves are found by key for any body whose kit holds them, and for no other.
@@ -178,11 +178,9 @@ function runStep(g: Game, r: Run, dt: number) {
   while ((c.kind === 'pulses' || c.kind === 'zap') && now >= r.next && r.next <= r.end + 1e-6) {
     r.next += c.every; const amt = c.dmg * dps * c.every;
     if (c.kind === 'zap') { const o = near(g, u.pos.x, u.pos.z, c.r, foeTo(u)).sort((p, q) => Math.hypot(p.pos.x - u.pos.x, p.pos.z - u.pos.z) - Math.hypot(q.pos.x - u.pos.x, q.pos.z - u.pos.z))[0]; if (o) { g.kitHit = true; g.damage(o, amt, u); g.kitHit = false; } continue; }
-    const [x, z] = pulseAt(u, c); hurtAround(g, u, x, z, c.r, amt, c.slow, 0, c.at !== 'below');
+    const [x, z] = pulseAt(u, c, r.from, r.n++); r.last = [x, z]; hurtAround(g, u, x, z, c.r, amt, c.slow, 0, c.at !== 'below');
   }
 }
-/** Where a charged move's pulse lands now: on the body, the ground in front of it, or under it. */
-export function pulseAt(u: Unit, c: Charged): [number, number] { if (c.at !== 'ahead') return [u.pos.x, u.pos.z]; return [u.pos.x + Math.sin(u.yaw) * c.ahead, u.pos.z + Math.cos(u.yaw) * c.ahead]; }
 
 // ---------------------------------------------------------------- the keys
 /** Start of Game.updatePlayer, Fixed keys: Left Alt for a body whose movement is not the dash (a flier's boost runs here, the body's own

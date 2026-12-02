@@ -149,8 +149,13 @@ function freeKey(used: Set<string>) { return ['KeyK', 'KeyJ', 'KeyO', 'KeyP', ..
 export function logical(code: string) { const m = fpMap(); for (const a in m) if (m[a] === code) return a; return m[code] ? 'Unbound' : code; }
 /** Every first-person key of the set in use, by action id, for the tests: no two actions may share one. */
 export function fpKeysNow(): Record<string, string> { const o: Record<string, string> = {}; for (const b of fpBinds()) o[b.id] = fk(b.id); return o; }
-/** A key as a player reads it. */
-export const keyText = (code: string) => code.replace(/^Key|^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R Shift').replace('ControlLeft', 'Ctrl').replace('ControlRight', 'R Ctrl')
+/** A key as a player reads it: when a controller was used last (main.ts sets KEYNAME.pad), the controller button that does the same thing
+ *  in first person (src/padmap.ts), else the key. For first-person keys only; keyRaw is always the key. */
+export const keyText = (code: string) => (KEYNAME.pad && KEYNAME.pad(logical(code))) || keyRaw(code);
+/** Set by main.ts while a controller is the last thing used: names a first-person action's button, or null for none. */
+export const KEYNAME: { pad: ((id: string) => string | null) | null } = { pad: null };
+/** A key as a player reads it, always the key. */
+export const keyRaw = (code: string) => code.replace(/^Key|^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R Shift').replace('ControlLeft', 'Ctrl').replace('ControlRight', 'R Ctrl')
   .replace('AltLeft', 'Alt').replace('Mouse3', 'Mouse back').replace('Mouse4', 'Mouse fwd').replace(/^Arrow/, '').replace(/^Numpad/, 'Num ').replace('Backquote', '`').replace('Backspace', '⌫ Back').replace('Delete', 'Del').replace('Comma', ',').replace('Period', '.').replace('Slash', '/');
 /** A first-person key sent by a touch button or a controller while the command view is up, as the command view's key for the same thing
  *  ('' when that key means something else up there, such as H, which holds position from above). */

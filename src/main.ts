@@ -37,6 +37,7 @@ import { treeHtml, treeTabs } from './tree';
 import { TEAM_LAYOUTS } from './teammaps';
 import { isFriend, planTeams, type TeamPlan } from './core/sides';
 import { MOVED } from './sides/table';
+import { PAD_ACTS, padKey, padStep, padState, padGlyph, padLetter, loadPad, savePad } from './padmap';
 import { defineBuildings, unitRule, bldRule } from './core/registry';
 import { defineAbilities, abilitiesOf, abilityOf, useAbility, whyNot } from './core/ability';
 import { artGate, artSoon } from './artgate';
@@ -44,11 +45,11 @@ import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
 import { board, bestOf, aimPing, pingsNow, eventsOf, faceAt, openGround } from './flow';
 import { playBest, stopBest, replaying } from './flowshow';
-import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, KEYS_VER, fpBinds, fpMap, fixedKeys, CLASSIC_CHARGE, type Layout, type AbKeys } from './keys';
+import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, keyRaw, KEYNAME, rebind, loadKeys, cmdBound, KEYS_VER, fpBinds, fpMap, fixedKeys, CLASSIC_CHARGE, type Layout, type AbKeys } from './keys';
 import { FOV } from './gunplay';
 import { pingHud, pingOf } from './netping';
 import { remoteBits, remoteLift, remoteSquash } from './netmove';
-import { OPT, loadOpts, saveOpts, AutoQuality, cmPerTurn, colorSet, flashK, INPUT, PAD_GLYPH, stick, dz, padLook, slowNow, type Sec } from './options';
+import { OPT, loadOpts, saveOpts, AutoQuality, cmPerTurn, colorSet, flashK, INPUT, stick, dz, padLook, slowNow, type Sec } from './options';
 import { buildOptions } from './optpage';
 import { startSubs, subsFrame, clearSubs } from './subs';
 import { PORTRAIT as VEYL_PORTRAIT } from './factions/veyl/look/figures';
@@ -228,8 +229,8 @@ let diffI = 1, mapI = 0, sideI = 0, foeI = 0, sens = 1, vol = .5, mus = true, cu
 let fovH = FOV.def, adsSens = 1;
 /** slim HUD (stage 7): Options for the HUD's size (HUDSET in src/hud.ts) and the view model's size (0 small, 1 normal, 2 large; VMFOV in src/gunplay.ts). */
 let vmSize = 1, hudReady = false; const HINTS = ['always', 'first', 'never'] as const;
-try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (typeof o.mo === 'number' && o.mo >= 0 && o.mo <= 1) feelOpt.motion = o.mo; /* the motion setting (stage 8b dial; its slider comes later) */ if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; loadOpts(o.op); if (o.fps && !(o.op && 'fps' in o.op)) OPT.fps = 1; if (cbOn && !(o.op && 'colors' in o.op)) OPT.colors = 1; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv, o.kx, o.ka); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; if (o.hs >= .7 && o.hs <= 1.3) HUDSET.scale = o.hs; if (o.sa >= 0 && o.sa <= .08) HUDSET.safe = o.sa; if (HINTS.includes(o.hm)) HUDSET.hints = o.hm; if (o.hn > 0) HUDSET.matches = o.hn | 0; if (o.vz >= 0 && o.vz <= 2) vmSize = o.vz | 0; if (o.ag >= 0 && o.ag < 3) ARC_OPT.mode = o.ag | 0; } catch (e) { /* storage is optional */ }
-const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ mo: feelOpt.motion, d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, op: saveOpts(), ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kx: KB.fx, ka: KB.ab, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref, hs: HUDSET.scale, sa: HUDSET.safe, hm: HUDSET.hints, hn: HUDSET.matches, vz: vmSize, ag: ARC_OPT.mode })); HUDSET.onCount = save; } catch (e) { /* storage is optional */ } };
+try { const o = JSON.parse(localStorage.getItem('ore-else') || '{}'); if (o.d >= 0 && o.d < 3) diffI = o.d; if (typeof o.mo === 'number' && o.mo >= 0 && o.mo <= 1) feelOpt.motion = o.mo; /* the motion setting (stage 8b dial; its slider comes later) */ if (Array.isArray(o.vr)) vars = VARIANTS.map(v => v.id).filter(id => o.vr.includes(id) || (id === 'cover' && !o.cv)); /* a save from before the cover kit gets it on */ if (o.side >= 0 && o.side < 3) sideI = o.side; if (o.vs >= 0 && o.vs < 3) foeI = o.vs; else if (sideI) foeI = 2; else if (o.foe === 1) foeI = 1; if (validMap(o.map)) mapI = o.map % 100; if (o.st >= 2 && o.st <= 5) { if (o.camp > 0) camp = Math.min(STORY_JOBS, o.st < 5 ? fromOldSave(o.camp, o.st) : o.camp); if (o.sd > 0) sideDone = o.sd | 0; if (o.ore > 0) STORY.oreTotal = o.ore; } else if (o.camp > 0) camp = [0, 1, 2, 3, 3, 8][Math.min(5, o.camp)]; if (o.mp) mpOpen = true; if (o.mode === 'skirm') mode = 'skirm'; if (o.tp === 'on' || o.tp === 'off') touchPref = o.tp; if (typeof o.name === 'string') pname = o.name.slice(0, 14); if (typeof o.srv === 'string') srv = o.srv.slice(0, 200); if (o.s > 0) sens = o.s; if (o.v >= 0) vol = o.v; if (o.m === false) mus = false; if (o.q >= 0 && o.q < 4) gfxI = o.q | 0; cbOn = !!o.cb; loadOpts(o.op); loadPad(o.pb); if (o.fps && !(o.op && 'fps' in o.op)) OPT.fps = 1; if (cbOn && !(o.op && 'colors' in o.op)) OPT.colors = 1; splitSide = o.ss !== 0; if (o.side === 1) sideI = 1; loadKeys(o.k, o.kc, o.kl, o.kv, o.kx, o.ka); if (o.fov >= FOV.min && o.fov <= FOV.max) fovH = o.fov; if (o.as >= .3 && o.as <= 2) adsSens = o.as; if (o.hs >= .7 && o.hs <= 1.3) HUDSET.scale = o.hs; if (o.sa >= 0 && o.sa <= .08) HUDSET.safe = o.sa; if (HINTS.includes(o.hm)) HUDSET.hints = o.hm; if (o.hn > 0) HUDSET.matches = o.hn | 0; if (o.vz >= 0 && o.vz <= 2) vmSize = o.vz | 0; if (o.ag >= 0 && o.ag < 3) ARC_OPT.mode = o.ag | 0; } catch (e) { /* storage is optional */ }
+const save = () => { try { localStorage.setItem('ore-else', JSON.stringify({ mo: feelOpt.motion, d: diffI, map: mapI, camp, st: 5, sd: sideDone, ore: Math.floor(STORY.oreTotal), mp: mpOpen, mode: mode === 'multi' ? 'camp' : mode, name: pname, srv, s: sens, v: vol, m: mus, q: gfxI, cb: cbOn, op: saveOpts(), pb: savePad(), ss: splitSide ? 1 : 0, side: sideI, vs: foeI, vr: vars, cv: 1, k: KB.fp, kx: KB.fx, ka: KB.ab, kc: KB.cmd, kl: KB.layout, kv: KEYS_VER, fov: fovH, as: adsSens, tp: touchPref, hs: HUDSET.scale, sa: HUDSET.safe, hm: HUDSET.hints, hn: HUDSET.matches, vz: vmSize, ag: ARC_OPT.mode })); HUDSET.onCount = save; } catch (e) { /* storage is optional */ } };
 jobI = Math.min(camp, STORY_JOBS - 1);
 const jobOpen = (i: number) => i < STORY_JOBS ? i <= camp : camp >= (MISSIONS[i].opens || 0);
 const jobDone = (i: number) => i < STORY_JOBS ? i < camp : !!(sideDone & (1 << (i - STORY_JOBS)));
@@ -379,14 +380,12 @@ $('quit').addEventListener('click', quit);
 // ---- split screen
 /** Player two without a controller: the right-hand side of the keyboard. Values are the keys the game code listens for. */
 const P2KEYS: Record<string, string> = { Digit7: 'Digit4', ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', KeyI: 'LookU', KeyK: 'LookD', KeyJ: 'LookL', KeyL: 'LookR', KeyO: 'Mouse0', KeyP: 'Mouse2', KeyH: 'KeyE', KeyN: 'KeyR', KeyM: 'KeyC', Semicolon: 'KeyF', Quote: 'Tab', Comma: 'Wheel-', Period: 'Wheel+', Slash: 'Tool', ShiftRight: 'ShiftLeft', ControlRight: 'Space', AltRight: 'AltLeft', Digit8: 'KeyT', Digit9: 'KeyY', Digit0: 'KeyU', Backspace: 'KeyQ', Backslash: 'Mouse1', Minus: 'KeyV', BracketLeft: 'KeyZ', BracketRight: 'KeyX', Equal: 'Backquote' };
-const PADKEYS: Record<string, string> = { E: 'Y', R: 'X', C: 'B', F: 'RB', Tab: 'LB', Space: 'A', RMB: 'LT', T: '◄', Y: '▲', U: '►', Q: '▼', Z: '▲', X: '▼', V: 'Back', B: 'R3', MMB: 'R3' };
 const KBDKEYS: Record<string, string> = { E: 'H', R: 'N', C: 'M', F: ';', Tab: "'", Space: 'R Ctrl', RMB: 'P', T: '8', Y: '9', U: '0', Q: 'Bksp', MMB: '\\', V: '-', Z: '[', X: ']' };
 const look2 = new Set<string>();
 /** True once player two has a controller. Until then the keyboard fallback is live. */
 let padTwo = false, padBlocked = false, p2Seen = false, p2Hint = 0;
-const padViewT = [0, 0], padViewDone = [false, false];
-/** When each controller's A (jump) was last pressed: a second press within 0.3 s is the dash. */
-const padA = [-9, -9];
+const padViewT = [0, 0];
+const padSt = [padState(), padState()];
 const padHeld: Set<string>[] = [new Set(), new Set()], padWas: boolean[][] = [[], []], padRun = [false, false], padFire = [[false, false], [false, false]];
 function pads(): Gamepad[] { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(p => !!p && p.connected && p.buttons.length >= 10) as Gamepad[]; } catch (e) { padBlocked = true; return []; } }
 /** Turns one controller into the keys and mouse movement the game already understands. */
@@ -397,14 +396,13 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
   const trig = (i: number) => !!p.buttons[i] && Math.max(p.buttons[i].value, p.buttons[i].pressed && !p.buttons[i].value ? 1 : 0) > Math.max(.02, OPT.deadT);
   const was = padWas[slot], down = (i: number) => i === 6 || i === 7 ? trig(i) : !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > .35), hit = (i: number) => down(i) && !was[i];
   if (p.buttons.some(b => b.pressed || b.value > .5) || p.axes.some(a => Math.abs(a) > .5)) padUsed(g);
+  if (replaying(g)) { const r = padStep(padSt[slot], p.buttons.map((_, i) => down(i)), dt, ['replay']); if (r.taps.includes('skip')) stopBest(g); for (let i = 0; i < p.buttons.length; i++) was[i] = down(i); return; }   // the best moment replay: B skips it
   const mine = padHeld[slot], hold = (code: string, on: boolean) => { if (on) { if (!mine.has(code)) { mine.add(code); g.keys.add(code); g.pressed.add(code); } } else if (mine.has(code)) { mine.delete(code); g.keys.delete(code); } };
   const tap = (i: number, code: string) => { if (hit(i)) g.pressed.add(code); };
-  // Holding View (button 8) for under half a second is the squad's follow order, as before; holding it longer lifts the player into the
-  // command view, and a tap there drops back down.
-  // Counted in game time, not the clock: a slow frame must not turn a tap into a hold.
+  // From above a tap of View (button 8) drops back to first person. In first person View is the controller layout's (src/padmap.ts): held,
+  // the scoreboard; tapped, the squad's follow order. Counted in game time, not the clock: a slow frame must not turn a tap into a hold.
   if (down(8)) padViewT[slot] = was[8] ? padViewT[slot] + dt : 0;
-  const viewTap = !down(8) && was[8] && padViewT[slot] < .4, viewHeld = down(8) && padViewT[slot] >= .4 && !padViewDone[slot];
-  if (!down(8)) padViewDone[slot] = false;
+  const viewTap = !down(8) && was[8] && padViewT[slot] < .4;
   if ((game.phase === 'play' || game.phase === 'card') && g.cmd.on) {
     // From above: left stick slides the view (W A S D), right stick moves the cursor, RT picks or presses the card under the cursor,
     // LT gives an order, D-pad up and down zoom, left and right step through the card and A presses it, X idle worker, Y whole army.
@@ -417,23 +415,32 @@ function padDrive(g: Game, p: Gamepad, slot: number, dt: number) {
     if (hit(0)) C.padPress(); tap(2, ck('idle')); tap(3, ck('army')); if (viewTap) g.pressed.add(ck('fp'));
     if (hit(9)) pause();
   } else if (game.phase === 'play' || game.phase === 'card') {
-    if (viewHeld) { padViewDone[slot] = true; g.keys.delete('KeyV'); g.pressed.add('KeyN'); }
-    const lx = ax(0), ly = ax(1), rx = ax(2), ry = ax(3);
+    const lx = ax(0), ly = ax(1);
     hold('KeyW', ly < -.3); hold('KeyS', ly > .3); hold('KeyA', lx < -.3); hold('KeyD', lx > .3);
-    if (hit(10)) padRun[slot] = true; if (ly > -.5) padRun[slot] = false; hold('ShiftLeft', padRun[slot]);
-    { const [mx, my] = padLook(p.axes[2] || 0, p.axes[3] || 0, dt, g.ads, slowNow(g, INPUT.pad)); g.mdx += mx; g.mdy += my; void rx; void ry; }   // the mouse's vertical multiplier and invert Y apply as well (game.ts)
-    const f = padFire[slot], rt = down(7), lt = down(6);
-    if (rt !== f[0]) { f[0] = rt; g.lmb = rt; if (rt) g.pressed.add('Mouse0'); } if (lt !== f[1]) { f[1] = lt; g.rmb = lt; if (lt) g.pressed.add('Mouse2'); }
-    if (hit(0)) { const now = g.time; g.pressed.add(now - padA[slot] < .3 ? 'AltLeft' : 'Space'); padA[slot] = now; } tap(1, 'KeyC'); tap(2, 'KeyR'); tap(3, 'KeyE'); tap(5, 'KeyF'); if (viewTap) g.pressed.add('KeyV'); hold('ControlLeft', down(11));   /* R3 held: crouch (the squad's send-there order stays on the middle mouse button) */
-    hold('Tab', down(4));
-    // the D-pad does whatever the screen is offering
-    // Guns from kills (src/loot): Y takes a drop (it is E), the D-pad's left and right swap guns, and at a barracks D-pad down opens the rack;
-    // with the rack open the D-pad moves along it, Y puts or takes, and X (twice) scraps.
+    if (ly > -.5) padRun[slot] = false;
+    { const [mx, my] = padLook(p.axes[2] || 0, p.axes[3] || 0, dt, g.ads, slowNow(g, INPUT.pad)); g.mdx += mx; g.mdy += my; }   // the mouse's vertical multiplier and invert Y apply as well (game.ts)
+    // Stage 14: the buttons come from the player's controller layout (src/padmap.ts, Options: Controller buttons). What the screen offers
+    // takes its buttons first: the rack, a train prompt, a squad call, a menu of picks, a worker's build tool.
     const pr = g.prompt || '', rackOpen = !!g.loot?.rackOpen, rackKey = /Rack at the|Close the rack/.test(pr), train = !rackOpen && /<b>[TYU]<\/b>/.test(pr), picking = g.tab || (g.tool === 2 && !!g.me && isWorker(g.me.kind)) || wheelGuns(g), call = !!g.dir.side(g.myTeam).callout;
-    if (rackOpen) { tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); if (hit(13)) g.pressed.add('ArrowDown'); if (hit(2)) { g.pressed.delete('KeyR'); g.pressed.add('Backspace'); } if (hit(1)) { g.pressed.delete('KeyC'); g.pressed.add('KeyL'); } }
-    else if (train) { tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) tap(13, 'Digit4'); }
-    else { if (picking) { if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; } if (call) { tap(12, 'KeyZ'); tap(13, 'KeyX'); } else { if (hit(12) && g.me && isWorker(g.me.kind)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); else if (hit(12) && g.me && MOVED[g.me.kind]?.to === 'KeyT') g.pressed.add('KeyT'); tap(13, rackKey ? 'KeyL' : 'KeyQ'); } }
-    if (hit(9)) pause();
+    const skip = new Set<number>();
+    // Guns from kills (src/loot): at a barracks D-pad down opens the rack; with the rack open the D-pad moves along it, Y puts or takes, and X (twice) scraps.
+    if (rackOpen) { for (const i of [12, 13, 14, 15, 1, 2]) skip.add(i); tap(14, 'ArrowLeft'); tap(15, 'ArrowRight'); tap(12, 'ArrowUp'); tap(13, 'ArrowDown'); tap(2, 'Backspace'); tap(1, 'KeyL'); }
+    else if (train) { for (const i of [14, 12, 15]) skip.add(i); tap(14, 'KeyT'); tap(12, 'KeyY'); tap(15, 'KeyU'); if (rackKey) { skip.add(13); tap(13, 'Digit4'); } }
+    else {
+      if (picking) { skip.add(14); skip.add(15); if (hit(14)) g.wheel = -1; if (hit(15)) g.wheel = 1; }
+      if (call) { skip.add(12); skip.add(13); tap(12, 'KeyZ'); tap(13, 'KeyX'); }
+      else { if (g.me && isWorker(g.me.kind)) { skip.add(12); if (hit(12)) g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); } else if (!fixedKeys() && g.me && MOVED[g.me.kind]?.to === 'KeyT') { skip.add(12); tap(12, 'KeyT'); }
+        if (rackKey) { skip.add(13); tap(13, 'KeyL'); } }
+    }
+    const dead = g.staticT > 0 && !!g.me, downs = p.buttons.map((_, i) => down(i)), r = padStep(padSt[slot], downs, dt, dead ? ['dead', 'fp'] : ['fp'], skip), H = r.holds;
+    const f = padFire[slot], rt = H.has('fire'), lt = H.has('second');
+    if (rt !== f[0]) { f[0] = rt; g.lmb = rt; if (rt) g.pressed.add('Mouse0'); } if (lt !== f[1]) { f[1] = lt; g.rmb = lt; if (lt) g.pressed.add('Mouse2'); }
+    for (const a of PAD_ACTS) if (a.ctx === 'fp' && (a.how === 'hold' || a.how === 'board') && a.id !== 'fire' && a.id !== 'second') hold(padKey(a), H.has(a.id));
+    for (const t of r.taps) {
+      if (t === 'sprint') padRun[slot] = true; else if (t === 'menu') pause(); else if (t === 'move') g.pressed.add('AltLeft'); else if (t === 'follow') g.pressed.add('KeyV');
+      else { const a = PAD_ACTS.find(x => x.id === t); if (a) g.pressed.add(padKey(a)); }
+    }
+    hold('ShiftLeft', padRun[slot]);
   } else if (game.phase === 'paused' && hit(9)) resume(true);
   for (let i = 0; i < p.buttons.length; i++) was[i] = down(i);
 }
@@ -467,7 +474,7 @@ function padPoll(dt: number) {
 }
 /** Player two's HUD names controller buttons, or the right-hand keys when there is no controller. */
 function p2Labels() {
-  const m = padTwo ? PADKEYS : KBDKEYS; hud2.relabel(k => m[k] ?? k);
+  hud2.relabel(padTwo ? padLetter : k => KBDKEYS[k] ?? k);
   hudEl2.querySelector('.jump .foot')!.innerHTML = padTwo ? 'D-pad left or right to pick · Let go of <span class="k">LB</span> to jump' : 'Comma or full stop to pick · Let go of <span class="k">\'</span> to jump';
   hudEl2.querySelector('#build p')!.textContent = padTwo ? 'D-pad left or right pick · X rotate · RT place · D-pad up puts it away' : 'Comma or full stop pick · N rotate · O place · / puts it away';
   $('p2join').innerHTML = padTwo ? '<b>Player two</b>Left stick moves · right stick looks · RT fires · LT aims · hold LB to jump bodies · D-pad up for the build menu' : padBlocked ? '<b>Player two</b>This page is not allowed to read controllers, so player two is on the keyboard: arrows move · I J K L look · O fires · P aims · H uses · / build menu' : '<b>Player two</b>Press any button on a controller to take over this half. No controller? Arrows move · I J K L look · O fires · P aims · H uses · / build menu';
@@ -715,7 +722,7 @@ const glowFor = () => lv() === 1 ? 0 : 1;
 const aaFor = () => lv() === 1 ? 0 : 4;
 function applyOpts() { cbOn = OPT.colors > 0; document.body.classList.toggle('cb', cbOn); hud.cb = hud2.cb = cbOn; stageOpts(); pipe.shadowEvery = lv() === 1 ? 3 : 1; pipe.setShadowSize(lv() === 1 ? 1024 : 2048);   /* stage 10: Low draws a quarter of the shadow map (tools/perfbench.mjs) */ pipe.aa = aaFor(); pipe.ao = aoFor(); pipe.glow = pipe.shafts = glowFor(); LAMP_ON.value = lv() !== 1; pipe.w = 0; relabel(); resize(); }
 /** The names the HUD prints for keys: touch buttons, a controller's buttons when one was used last (src/options.ts PAD_GLYPH), else keys. */
-function relabel() { hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : INPUT.pad ? k => PAD_GLYPH[k] ?? k : Object.keys(fpMap()).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); }
+function relabel() { KEYNAME.pad = INPUT.pad && !touchOn ? padGlyph : null; hud.relabel(touchOn ? k => TOUCHKEYS[k] ?? k : INPUT.pad ? padLetter : Object.keys(fpMap()).length ? k => keyText(fk(k === 'Tab' || k === 'Space' ? k : 'Key' + k)) : null); }
 /** On a touch screen the HUD names the on-screen buttons instead of keys. */
 const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Swap', Tab: 'Swap', Space: 'Dash twice', C: 'Ability', Q: 'Back', V: 'Squad', G: 'QM', R: 'Reload' };
 function syncOpts() { fovEl.value = String(fovH); $('fovV').textContent = fovH + '°'; syncHud(); adsEl.value = String(adsSens); $('adsV').textContent = '×' + adsSens.toFixed(2); sens2.value = sensEl.value = String(sens); if (document.activeElement !== sensN) sensN.value = sens.toFixed(2); $('cm360').textContent = cmPerTurn(sens, OPT.dpi).toFixed(1) + ' cm / turn at ' + OPT.dpi + ' DPI'; optPage?.sync(); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
@@ -724,7 +731,7 @@ let keySet: 'fp' | 'cmd' = 'cmd';
 const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid'];
 function showKeys() {
   const list = keySet === 'fp' ? fpBinds() : CMD_BINDS, key = (id: string) => keySet === 'fp' ? fk(id) : ck(id); let grp = '', html = '';
-  for (const b of list) { if (keySet === 'cmd' && b.grp !== grp) { grp = b.grp; html += `<h4>${grp}</h4>`; } const on = rebinding === keySet + ':' + b.id; html += `<button type="button" data-a="${b.id}" class="${on ? 'on' : ''}">${b.label}<b>${on ? 'Press a key' : keyText(key(b.id))}</b></button>`; }
+  for (const b of list) { if (keySet === 'cmd' && b.grp !== grp) { grp = b.grp; html += `<h4>${grp}</h4>`; } const on = rebinding === keySet + ':' + b.id; html += `<button type="button" data-a="${b.id}" class="${on ? 'on' : ''}">${b.label}<b>${on ? 'Press a key' : keyRaw(key(b.id))}</b></button>`; }
   $('keys').innerHTML = html;
   keySetB.forEach((b, i) => { const on = (i ? 'cmd' : 'fp') === keySet; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('abKeysRow').hidden = keySet !== 'fp'; abB.forEach((b, i) => { const on = ABKEYS[i] === KB.ab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -878,5 +885,5 @@ function frame(now: number) {
   if (gfxI === 0 && live() && !still && !document.hidden) { const st = autoQ.frame(Math.min(1000, dt * 1000), now / 1000, game.time, autoLv > 1, autoLv < 3); if (st) { autoLv += st; applyOpts(); } }
   requestAnimationFrame(frame);
 }
-(window as any).__ore = { /** for tests and pictures: the practice range (stage 11) */ range: { start: (o: RangeStart) => startRange(o), menu: () => openRangeMenu({ start: startRange, lock: () => lock() }), of: () => rangeOf(game), picking: () => pickerOpen() }, keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests: the stage 13 flow (src/flow.ts) */ flow: { board, aimPing, pingsNow, eventsOf, bestOf, lootOf, faceAt, openGround }, /** for tests: the connection read-out's state and another player's movement state as this screen shows it (stage 12) */ net12: { ping: () => game.net ? pingOf(game.net) : null, bits: (u: any) => remoteBits(u), lift: (u: any) => remoteLift(u), squash: (u: any) => remoteSquash(u) }, /** for tests and pictures: the stage 10 settings and their page */ opts: { OPT, open: (sec: Sec) => optPage?.open(sec), apply: () => { save(); applyOpts(); syncOpts(); }, INPUT, autoLv: () => autoLv }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
+(window as any).__ore = { /** for tests and pictures: the practice range (stage 11) */ range: { start: (o: RangeStart) => startRange(o), menu: () => openRangeMenu({ start: startRange, lock: () => lock() }), of: () => rangeOf(game), picking: () => pickerOpen() }, keys: { KB, ck, rebind, show: () => showKeys() }, /** for tests: the stage 13 flow (src/flow.ts) */ flow: { board, aimPing, pingsNow, eventsOf, bestOf, lootOf, faceAt, openGround, replaying }, /** for tests: the connection read-out's state and another player's movement state as this screen shows it (stage 12) */ net12: { ping: () => game.net ? pingOf(game.net) : null, bits: (u: any) => remoteBits(u), lift: (u: any) => remoteLift(u), squash: (u: any) => remoteSquash(u) }, /** for tests and pictures: the stage 10 settings and their page */ opts: { OPT, open: (sec: Sec) => optPage?.open(sec), apply: () => { save(); applyOpts(); syncOpts(); }, INPUT, autoLv: () => autoLv }, /** for tests and pictures: the kit table and the charged meter (src/kit.ts, src/kitplay.ts) */ kit: { KIT, CHARGED, KITSHOW, kitState, meterOf, pidOf, abilityOf, whyNot }, /** for tests and pictures: the match's loot and the item code maker */ loot: { lootOf, carryOf, itemCode, OFFLINE_PID }, flushIcons: () => pumpIcons(true), MAP: () => MAP, ter: () => TER, models: MD, tx: TX, mats: M, gloamB: GLOAM_BUILDINGS, gloamBloom: bloomPatch, sounds: { ready: soundsReady, sfx }, quit, atlasUsed: MD.atlasUsed, game, start, pipe, hud, hud2, startSplit, startVeyl, pause, resume, touch: pad, setTouch, reg: { defineAbilities, abilitiesOf, useAbility, defineBuildings, UNIT, BLD, isFriend }, padDrive: (p: Gamepad, dt = 1 / 30) => padDrive(game, p, 0, dt), split: () => split, game2: () => game2, setFree: (v: boolean) => { freeMouse = v; }, hold: (v: boolean) => { still = v; if (!v) { game.noRender = false; if (game2) game2.noRender = false; } }, pickMap, pickSize, portraits: (only?: Kind[]) => portraits(true, only), setRaid: (v: boolean) => { raid = v; showSide(); if (mode === 'skirm' && builtTeam !== teamKey()) fresh(); }, pickSide: (s: number, f = 0) => { mode = "skirm"; front = 'in'; optsOpen = false; showMode(); sideI = s; foeI = s ? s - 1 : f; showSide(); fresh(); }, unlock: () => { camp = STORY_JOBS; mpOpen = true; mode = 'multi'; front = 'in'; showMode(); }, net: () => net, pickJob: (i: number) => { mode = 'camp'; front = 'in'; camp = Math.max(camp, Math.min(i, STORY_JOBS)); jobI = i; showMode(); fresh(); }, playCuts, cuts: CUTS, cutP, startStory: (i: number) => { mode = 'camp'; front = 'in'; jobI = i; camp = Math.max(camp, Math.min(i, STORY_JOBS)); start(); } };
 requestAnimationFrame(frame);

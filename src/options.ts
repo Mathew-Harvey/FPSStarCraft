@@ -196,17 +196,11 @@ export function slowNow(g: Game, pad: boolean): number {
   return 1;
 }
 
-/** The controller's default layout in first person and in the command view: what each button does (standard mapping button numbers).
- *  The four fixed ability slots are C, E, Q and the movement skill (src/kit.ts); in Classic keys the same buttons press the same keys. */
-export const PAD_FP: [number, string, string][] = [
-  [7, 'Mouse0', 'Fire (RT)'], [6, 'Mouse2', 'Second (LT)'], [1, 'KeyC', 'C slot (B)'], [3, 'KeyE', 'E slot (Y)'], [4, 'Tab', 'Hold: jump bodies (LB)'], [5, 'KeyF', 'Use / swap into the body ahead (RB)'],
-  [2, 'KeyR', 'Reload (X)'], [0, 'Space', 'Jump (A), twice: movement skill'], [10, 'ShiftLeft', 'Sprint (L3)'], [11, 'ControlLeft', 'Crouch (R3)'], [13, 'KeyQ', 'Q slot / last body (D-pad down)'], [12, 'Digit2', 'Build menu (D-pad up)'], [14, 'Wheel-', 'Wheel back (D-pad left)'], [15, 'Wheel+', 'Wheel on (D-pad right)'], [8, 'KeyV', 'View: squad, hold for command view'], [9, 'Escape', 'Menu: pause'],
-];
+/** The controller's layout in the command view: what each button does (standard mapping button numbers). First person has its own list,
+ *  which the player can change: src/padmap.ts PAD_ACTS. */
 export const PAD_CMD: [number, string, string][] = [
   [7, 'Mouse0', 'Pick / press (RT)'], [6, 'Mouse2', 'Order (LT)'], [0, 'Card', 'Press the card (A)'], [2, 'idle', 'Idle worker (X)'], [3, 'army', 'Whole army (Y)'], [12, 'Wheel-', 'Zoom in (D-pad up)'], [13, 'Wheel+', 'Zoom out (D-pad down)'], [14, 'Step-', 'Card left (D-pad left)'], [15, 'Step+', 'Card right (D-pad right)'], [8, 'fp', 'View: back down'], [9, 'Escape', 'Menu: pause'],
 ];
-/** Controller names for the keys the HUD names in its prompts, when a controller was the last thing used. */
-export const PAD_GLYPH: Record<string, string> = { E: 'Y', R: 'X', C: 'B', F: 'RB', Q: '▼', Tab: 'LB', TAB: 'LB', Space: 'A', RMB: 'LT', LMB: 'RT', V: 'View', T: '◄', Y: '▲', U: '►', Z: '▲', X: '▼', MMB: 'R3', B: 'R3', Shift: 'L3', Ctrl: 'R3', Alt: 'A A', G: 'View', N: 'View (hold)', M: 'Menu', H: '—', Esc: 'Menu' };
 /** Which device was used last, for button prompts and the aim slow-down. */
 export const INPUT = { pad: false, padT: 0 };
 

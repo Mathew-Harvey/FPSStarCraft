@@ -39,6 +39,19 @@ export const HEAL = { reach: 25 };
 export const BEST = { win: 8, len: 9, after: 1.5, hz: 15, near: 70, most: 48, kill: 100, dmg: .4, multi: 80, weak: 1.5, charged: 1.6, bigRef: 120, bigMax: 3, least: 150 };
 /** The 3-2-1 at the start: the seconds of each number, and how long "Go" stays. */
 export const COUNT = { step: 1, go: .8 };
+/** The 3-2-1's hold: a person's skirmish or story job (src/main.ts start, startVeyl, startStory, startSplit) does not tick while it counts
+ *  (`left`: seconds of the count still to run, on the screen's own clock). A match nobody plays, the practice range, an online match and a
+ *  replay never get one, so their clocks are untouched. Skipping the intro (introT set to 0, as the tests do) skips the hold as well. */
+const HOLD = new WeakMap<Game, { left: number }>();
+/** Starts the 3-2-1 hold for a match a person plays on this screen. */
+export function holdMatch(g: Game) { if (!g.evq) HOLD.set(g, { left: 3 * COUNT.step }); }   // a local host's seat (g.net is the seat) holds too: src/main.ts never calls this for an online match
+/** Runs the hold for one frame of `dt` real seconds; true while the match must not tick. */
+export function holding(g: Game, dt: number): boolean {
+  const h = HOLD.get(g); if (!h || h.left <= 0) return false; if (g.introT <= 0) { h.left = 0; return false; } if (!g.me || g.time <= 0) return false;   // one frame runs first, so the world is set up and drawn (and a local host's seat has its body from the host's first snapshot)
+  h.left -= dt; return h.left > 0;
+}
+/** The hold of a match: seconds still to count (0 once it has run), or null for a match that never had one. */
+export const holdOf = (g: Game): number | null => { const h = HOLD.get(g); return h ? Math.max(0, h.left) : null; };
 
 /** One row's numbers. */
 export interface Stat { k: number; d: number; dmg: number; heal: number; ore: number; bk: number }

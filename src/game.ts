@@ -76,15 +76,15 @@ import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, rese
 import { OPT, MOUSE_RAD, aimedK, shakeK } from './options';
 import { sideDrive, resetSide } from './sides/drive';
 import { sideView, sideFrame, contactCam } from './sides/show';
-import { KINDS, STYLE, MOVED } from './sides/table';
+import { KINDS, STYLE } from './sides/table';
 import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
 import { driveFound } from './loot/fire';
 import { lootInput, rackHint } from './loot/input';
 import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, KIT_TAB } from './kitplay';
-import { kitView, slotLabel } from './kitshow';
+import { kitView } from './kitshow';
 import { KIT, NEW } from './kit';
 import { fixedKeys, useId } from './keys';
-import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput } from './flow';
+import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput, holding } from './flow';
 import { bestFrame } from './flowshow';
 import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
@@ -727,6 +727,8 @@ export class Game {
     this.pipe.time += dtReal;
     if (this.phase === 'card') { this.cardT -= dtReal; if (this.cardT <= 0) { this.phase = 'play'; this.hud.titleCard('', '', ''); } }
     if (this.phase === 'play') {
+      // the 3-2-1 at the start of a person's match (src/flow.ts holdMatch): nothing ticks, the screen is drawn
+      if (holding(this, dtReal)) { if (!this.noRender) this.render(dtReal); P.clear(); this.mdx = this.mdy = 0; this.wheel = 0; return; }
       this.cmd.update(dtReal, P);
       let tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
       // Fixed keys: a tap of Tab is the last body; the wheel opens once Tab has been held for KIT_TAB seconds (src/keys.ts)
@@ -853,7 +855,6 @@ export class Game {
       // the Veyl or Gloam weapon (src/sides/drive.ts), then the kind's own drive for its other keys, with the mouse buttons kept from it
       const P2 = sideDrive(this, dt, P, eye, dir, look), l = this.lmb, r = this.rmb; this.lmb = false; if (arm.rmb !== 'charge') this.rmb = false;
       try { (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P2, eye, dir, look, gun || null); } finally { this.lmb = l; this.rmb = r; }
-      const mv = MOVED[me.kind]; if (mv && this.prompt) this.prompt = this.prompt.replace(mv.from === 'Mouse2' ? '<b>Right click</b>' : '<b>R</b>', `<b>${slotLabel(me.kind, mv.to)}</b>`);
     }
     else { const before = this.fireCd; (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null); if (found) lootRate(this, before); }
   }

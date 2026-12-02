@@ -205,11 +205,17 @@ export function guideThrows(g: Game): { list: Throw[]; held: boolean; braced: bo
 export function guideLand(t: Throw, dt: number, land: THREE.Vector3, out?: Float32Array) {
   return arcLand(t.from, t.v, t.grav, dt, t.floor === 'nade' ? p => p.y <= NADE_FLOOR : p => p.y <= groundH(p.x, p.z) + .02, land, out);
 }
+/** A round white dot on a clear ground, the picture each guide dot is drawn with (made once; show only, browser only). */
+let DOT: THREE.Texture | null = null;
+function dotTex(): THREE.Texture {
+  if (DOT) return DOT; const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(16, 16, 15, 0, Math.PI * 2); x.fill(); DOT = new THREE.CanvasTexture(c); return DOT;
+}
 function guideOf(g: Game): Guide {
   let G = GUIDE.get(g); if (G) return G; G = { pts: [], rings: [], pos: [], on: 0, shown: false }; GUIDE.set(g, G);
   const R = ARC_GUIDE.ring, ringGeo = new THREE.RingGeometry(R * .7, R, 32); ringGeo.rotateX(-Math.PI / 2);
   // drawn over everything (no depth test): the guide is the player's own aim and must show through the glob in flight and the body it lands on
-  const pm = (color: number, size: number) => new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+  const pm = (color: number, size: number) => new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, depthTest: false, map: dotTex(), alphaTest: .3 });   // each dot is drawn round (dotTex): a point with no picture is a plain square
   const bm = (color: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
   for (let i = 0; i < 2; i++) {
     const pos = new Float32Array(ARC_GUIDE.dots * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));

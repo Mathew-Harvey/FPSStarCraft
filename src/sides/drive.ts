@@ -11,7 +11,9 @@ import { UNIT, type Unit, type Building, isUnit } from '../data';
 import type { Hit } from '../core/registry';
 import { isEnemy } from '../core/sides';
 import { canHit } from '../core/combat';
-import { slotLabel } from '../kitshow';
+import { abilityKeyText } from '../kitshow';
+import { KIT } from '../kit';
+import { keyText, fk } from '../keys';
 import { KINDS, STYLE, RES, BEAM, BOLT, PULSE, CHAIN, LUNGE, POUNCE, SLAM, GLAND, THROW, MOVED, meleeOf, type Style, type MeleeDial } from './table';
 import { standY, coverBetween } from '../cover';
 import { arcStep, type Throw } from '../arc';
@@ -429,11 +431,11 @@ function spines(g: Game, s: State, dir: THREE.Vector3, look: Hit | null, st: Ret
 
 /** For the HUD's weapon line: the weapon's name, its state in a few words, and its keys. */
 export function sideLine(g: Game): { n: string; l: string } {
-  const me = g.me!, r = KINDS[me.kind], S = STYLE[r.style], s = sideState(g), it = sideItem(g)!, name = it.grade === 'stock' ? S.name : it.name;
-  const rmb = S.rmb === 'focus' ? 'Focus' : S.rmb === 'brace' ? 'Brace' : S.rmb === 'lunge' ? 'Lunge' : S.rmb === 'pounce' ? 'Pounce (hold)' : 'Charge', moved = MOVED[me.kind];
-  const n = S.pool === 'heat' ? (s.lock > 0 ? '<small>Overheated</small>' : s.vent >= 0 ? '<small>Venting · R</small>' : `${Math.round(s.heat * 100)}<small>% heat</small>`)
+  const me = g.me!, r = KINDS[me.kind], S = STYLE[r.style], s = sideState(g), it = sideItem(g)!, name = it.grade === 'stock' ? KIT[me.kind]?.main.name || S.name : it.name;
+  const rmb = (KIT[me.kind]?.second.name || (S.rmb === 'focus' ? 'Focus' : S.rmb === 'brace' ? 'Brace' : S.rmb === 'lunge' ? 'Lunge' : S.rmb === 'pounce' ? 'Pounce' : 'Charge')) + (S.rmb === 'pounce' ? ' (hold)' : ''), moved = MOVED[me.kind];
+  const n = S.pool === 'heat' ? (s.lock > 0 ? '<small>Overheated</small>' : s.vent >= 0 ? `<small>Venting · ${keyText(fk('KeyR'))}</small>` : `${Math.round(s.heat * 100)}<small>% heat</small>`)
     : S.pool === 'gland' ? (s.rest > 0 || s.dry ? '<small>Gland resting</small>' : `${Math.round(s.gland * 100)}<small>% gland</small>`) : s.leapOn ? '<small>Leaping</small>' : s.moveCd > 0 ? `<small>${rmb} ${s.moveCd.toFixed(1)}s</small>` : '<small>Ready</small>';
   const ab = moved ? abilitiesOf(me.kind).find(a => { const h = a.hotkey.startsWith('Mouse') || a.hotkey.startsWith('Key') ? a.hotkey : 'Key' + a.hotkey; return h === moved.from; }) : null;
-  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ' · <span class="k">R</span> Vent' : ''}${moved && ab ? ` · <span class="k">${slotLabel(me.kind, moved.to)}</span> ${ab.name}` : ''}`;
+  const l = `${name}${s.step ? ` · <b style="color:var(--yel)">chain ${s.step + 1}</b>` : ''} · <span class="k">RMB</span> ${rmb}${S.pool === 'heat' ? ` · <span class="k">${keyText(fk('KeyR'))}</span> Vent` : ''}${moved && ab ? ` · <span class="k">${abilityKeyText(me.kind, ab.key, ab.hotkey)}</span> ${ab.name}` : ''}`;
   return { n, l };
 }

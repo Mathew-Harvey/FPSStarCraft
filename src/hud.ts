@@ -14,7 +14,7 @@ import { cone, conePx } from './gunplay';
 import { KINDS, shownKey } from './sides/table';
 import { KIT } from './kit';
 import { fixedKeys } from './keys';
-import { kitRow, rowHtml, radialHtml, chargedHud } from './kitshow';
+import { kitRow, rowHtml, radialHtml, chargedHud, kitLine, ironLine, abilityKeyText } from './kitshow';
 import { meterOf, pidOf, radialNow, radialOf, kitState } from './kitplay';
 import { sideLine } from './sides/drive';
 import { sideCross } from './sides/show';
@@ -46,6 +46,17 @@ export const SLIM = { open: 6, name: 3, hintMins: 3, hintMatches: 3, newHint: 8,
 
 /** A clear one-pixel picture, for a body with no portrait drawn yet: better than the last body's face. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+/** The ammo box of a body that fights (not a worker): the number or state (`n`), whether it is low, and the words under it (`l`), which
+ *  name the body's weapon and its right mouse slot from its kit row (src/kit.ts), or a found gun's name. Exported for test/kitwords.ts. */
+export function weaponWords(g: Game): { n: string; low: boolean; l: string } {
+  const me = g.me!, vt = fac(me.team) === 1, gt = fac(me.team) === 2;
+  if (KINDS[me.kind] && !(heldItem(g)?.kind === 'gun')) { const L = sideLine(g); return { n: L.n, low: false, l: L.l }; }
+  if (gt) return { n: g.chargeT > 0 ? '<small>Charging</small>' : g.vWind > 0 ? '<small>...</small>' : g.fireCd > 0 && me.kind !== 'blister' ? '<small>...</small>' : '<small>Ready</small>', low: false,
+    l: me.kind === 'blister' ? kitLine(me.kind, '', ': click and this body bursts, then you need a new body') : kitLine(me.kind, g.vCd > 0 ? Math.ceil(g.vCd) + 's' : '') };
+  if (vt) return { n: g.vWind > 0 ? '<small>Winding</small>' : g.fireCd > 0 ? '<small>...</small>' : '<small>Ready</small>', low: false, l: kitLine(me.kind, g.vCd > 0 ? Math.ceil(g.vCd) + 's' : '') };
+  const w = g.weapon(), mag = w?.mag || 0;
+  return { n: g.reloadT > 0 ? '<small>Reloading</small>' : mag ? `${g.ammo}<small> / ${mag}</small>` : '<small>Ready</small>', low: !!mag && g.ammo <= mag / 4 && g.reloadT <= 0, l: foundLabel(g) || ironLine(g) };
+}
 export class Hud {
   /** The kit row's wipe for a slot the body's drive code runs: the longest wait seen since it was last ready stands for the whole. */
   private kitFull: Record<string, number> = {};
@@ -204,7 +215,7 @@ export class Hud {
       const rad = radialNow(g); this.vis('kitRad', on && rad.open); if (on && rad.open) this.set('kitRad', radialHtml(radialOf(me.kind), rad.pick), true); }
     else { const list = !cv && !tab ? abilitiesOf(me.kind) : []; this.vis('abil', list.length > 0); this.vis('kitRad', false); this.cls('abil', 'abil');
       if (list.length) this.set('abil', list.map(a => { const w = whyNot(g, me, a.key, { x: me.pos.x, z: me.pos.z }), why = w === 'energy' || w === 'cooldown' || w === 'busy' || w === 'cannot act' ? abilityWords(w, a, me) : '', cd = me.abCd?.[a.key] ?? 0;
-        return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${keyName(shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
+        return `<div class="${why ? 'off' : ''}" style="--cd:${(cd > 0 && a.cd ? Math.min(1, cd / a.cd) : 0).toFixed(2)}"><span class="k">${abilityKeyText(me.kind, a.key, shownKey(me.kind, a.hotkey))}</span><b>${a.name}</b><small>${why || [a.energy ? a.energy + ' energy' : '', a.cd ? a.cd + ' s' : ''].filter(Boolean).join(' · ') || 'Ready'}</small>${cd > 0 && a.cd ? `<i style="width:${(100 - cd / a.cd * 100).toFixed(0)}%"></i>` : ''}</div>`; }).join(''), true); }
     if (g.won) this.$('endTip').hidden = true;
     try { this.endCard(g); } catch (e) { console.warn('end card', e); }
     const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); { const ot = g.overtime(); this.set('clock', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` + (ot > 0 ? `<small>Overtime · buildings take +${Math.round(ot * 100)}%</small>` : ''), true); this.cls('clock', 'clock d out' + (ot > 0 ? ' ot' : '')); }
@@ -224,11 +235,8 @@ export class Hud {
     const hpw = Math.max(0, me.hp / me.maxHp * 100).toFixed(0); if (this.cache.get('hpw') !== hpw) { this.cache.set('hpw', hpw); const b = this.$('whoBar'); b.style.width = hpw + '%'; b.style.background = +hpw < 35 ? 'var(--red)' : 'var(--grn)'; }
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);
-    if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${gt ? 'Chew' : vt ? 'Hum' : 'Drill'}${g.tool === 1 ? (gt ? ' · RMB snap' : vt ? ' · RMB sharp note' : ' · RMB kick') : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
-    else if (KINDS[me.kind] && !(heldItem(g)?.kind === 'gun')) { const L = sideLine(g); this.set('ammoN', L.n, true); this.cls('ammoN', 'n d out'); this.set('ammoL', L.l, true); }
-    else if (gt) { this.set('ammoN', g.chargeT > 0 ? '<small>Charging</small>' : g.vWind > 0 ? '<small>...</small>' : g.fireCd > 0 && me.kind !== 'blister' ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'snapper' ? 'Bite · <span class="k">RMB</span> Pounce ' : me.kind === 'quillback' ? 'Quill · <span class="k">RMB</span> Quill fan ' : me.kind === 'mulcher' ? 'Tusk sweep · <span class="k">RMB</span> Charge ' : 'Click to burst. You will need a new body after') + (me.kind === 'blister' ? '' : g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
-    else if (vt) { this.set('ammoN', g.vWind > 0 ? '<small>Winding</small>' : g.fireCd > 0 ? '<small>...</small>' : '<small>Ready</small>', true); this.cls('ammoN', 'n d out'); this.set('ammoL', (me.kind === 'cantor' ? `Chorus Blades${g.combo ? ' · <b style="color:var(--yel)">Crescendo ' + g.combo + '</b>' : ''} · <span class="k">RMB</span> Whirl ` : me.kind === 'lancer' ? 'Long Note · <span class="k">RMB</span> Held Note ' : 'Ground slam · <span class="k">RMB</span> Low Note ') + (g.vCd > 0 ? Math.ceil(g.vCd) + 's' : 'ready'), true); }
-    else { const w = g.weapon()!; this.set('ammoN', g.reloadT > 0 ? '<small>Reloading</small>' : `${g.ammo}<small> / ${w.mag}</small>`, true); this.cls('ammoN', 'n d out' + (g.ammo <= w.mag / 4 && g.reloadT <= 0 ? ' low' : '')); this.set('ammoL', foundLabel(g) || (me.kind === 'longshot' ? `Long Rifle · <span class="k">RMB</span> Scope` : me.kind === 'patch' ? `Rivet Pistol · shoot friends to mend · <span class="k">C</span> Patch-up ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'gantry' ? `Autocannon · <span class="k">RMB</span> Salvo ${g.salvoCd > 0 ? Math.ceil(g.salvoCd) + 's' : 'ready'} · <span class="k">C</span> Stomp ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}` : me.kind === 'breacher' ? `Scattergun · <span class="k">RMB</span> Shield${g.brace ? ' up · click to bash' : ''}${g.payback > .3 ? ' · <b style="color:var(--yel)">Payback ' + Math.round(g.payback * 80) + '%</b>' : ''}` : `Rifle · <span class="k">C</span> Grenade ${g.nadeCd > 0 ? Math.ceil(g.nadeCd) + 's' : 'ready'}`), true); }
+    if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${KIT[me.kind]?.main.name || 'Drill'}${g.tool === 1 && KIT[me.kind] ? ' · RMB ' + KIT[me.kind].second.name : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
+    else { const W = weaponWords(g); this.set('ammoN', W.n, true); this.cls('ammoN', 'n d out' + (W.low ? ' low' : '')); this.set('ammoL', W.l, true); }
     // The crosshair's four lines (or the ring) sit at the edge of the gun's true spread, worked out from the camera's field of view
     // (src/gunplay.ts). Aimed through iron sights the sight is the mark: the lines only show once the spread opens wider than the sight's ring.
     { const c = cone(g), fov = (cam as THREE.PerspectiveCamera).fov || 68, want = c >= 0 ? conePx(c, fov, this.H) : 5.4 * (1 + g.bloom * .9 + (me.moving ? .12 : 0));
@@ -349,6 +357,9 @@ export class Hud {
   /** Set by src/main.ts each frame: 0 while the mouse is captured, 1 while the cursor is free (holding it at a screen edge turns the view), 2 while it is turning the view. */
   edge = 0;
   private sl = { g: null as Game | null, t: 0, open: 0, name: 0, me: -1, key: '', hint: 0, seen: new Set<string>(), seeded: false, m0: 0, counted: false, edge: 0, edgeT: -1, edgeN: 0 };
+  /** The kit row sits above the key hint strip (stage 14): the strip wraps to a second line when it has many keys (a seat body with a squad,
+   *  say), so its height is read whenever its words change and the row is lifted by that much (--hintH, used in src/style.css). */
+  private hintRoom(on: boolean) { if (!on) return; const k = (this.cache.get('hint') || '') + '|' + this.scale; if (this.cache.get('hintRoomK') === k) return; const h = this.$('hint').offsetHeight; if (!h) return; this.cache.set('hintRoomK', k); this.root.style.setProperty('--hintH', h + 'px'); }
   private flag(name: string, on: boolean) { const k = 'f:' + name, v = on ? '1' : '0'; if (this.cache.get(k) === v) return; this.cache.set(k, v); this.root.classList.toggle(name, on); }
   /** Whether the key hints row is showing (src/main.ts and the tests read it). */
   hintsShown = false;
@@ -372,7 +383,7 @@ export class Hud {
     // The screen-edge note: when the cursor is first freed, and again briefly when the edge starts turning the view (a few times a match).
     if (this.edge && !S.edge) S.edgeT = t + SLIM.edge; if (this.edge === 2 && S.edge !== 2 && S.edgeN < SLIM.edgeTimes && t > S.edgeT) { S.edgeN++; S.edgeT = t + SLIM.edgeAgain; } S.edge = this.edge;
     this.vis('edgeNote', !!this.edge && t < S.edgeT);
-    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
+    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.hintRoom(hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
   }
   // ---- end slim HUD
 

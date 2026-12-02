@@ -9,7 +9,7 @@ import { peerPing, pingOf } from './netping';
 import { colorSet, OPT } from './options';
 import { fk, keyText, useId } from './keys';
 import { sfx } from './audio';
-import { board, pingsNow, wheelOf, CALLS, callText, swapChoices, swapSel, bestOf, BEST, COUNT, shows, type Best, type Ping } from './flow';
+import { board, pingsNow, wheelOf, CALLS, callText, swapChoices, swapSel, bestOf, BEST, COUNT, holdOf, shows, type Best, type Ping } from './flow';
 
 /** The keys, by the ids they are bound under (src/keys.ts FP_BINDS): hold for the scoreboard, tap for a ping, hold for the call-out wheel. */
 export const FLOW_KEYS = { board: 'CapsLock', ping: 'KeyB', wheel: 'Digit5' };
@@ -76,10 +76,13 @@ export class FlowShow {
     e.className = 'fcount ' + SIDE_CLS[fac(g.myTeam)];
   }
 }
-/** The 3-2-1: the number showing (3, 2, 1, then 0 for "Go") in the first seconds of a match, else null. Off in Options (OPT.count). */
+/** The 3-2-1: the number showing (3, 2, 1, then 0 for "Go") while a person's match holds at its start, else null. Off in Options (OPT.count). */
 export function countOf(g: Game): { n: number; k: number } | null {
-  if (!OPT.count) return null; const t = g.time, end = 3 * COUNT.step + COUNT.go; if (t >= end || t < 0) return null;
-  const n = t < 3 * COUNT.step ? 3 - Math.floor(t / COUNT.step) : 0; return { n, k: t % COUNT.step };
+  // only a match that held for it (src/flow.ts holdMatch): never in the practice range or online. The numbers count the hold down; "Go"
+  // shows for COUNT.go seconds once the match clock runs.
+  const h = holdOf(g); if (!OPT.count || h === null) return null;
+  if (h > 0) return { n: Math.min(3, Math.ceil(h / COUNT.step)), k: COUNT.step - (h % COUNT.step || COUNT.step) };
+  return g.time < COUNT.go ? { n: 0, k: g.time } : null;
 }
 /** The minimap's marks (Hud.drawMap): a ring for each ping, the enemy ones in the enemy colour. */
 export function pingMap(g: Game, c: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number) {

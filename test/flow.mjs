@@ -33,10 +33,18 @@ try {
     await p.evaluate(s => { __ore.setFree(true); __ore.pickSide(s, 1); __ore.pickMap(0); __ore.start(); }, side);
     check(await until(s => !document.getElementById('artLoad') && __ore.game.me && __ore.game.phase === 'play' && __ore.game.me.team % 3 === s, side, 300000), `${NAMES[side]}: a skirmish starts`);
     // the free cursor turns the view at a screen edge; with frames this slow that spins the view, so the cursor is captured as in play
-    await p.evaluate(() => { __ore.setFree(false); const g = __ore.game; g.introT = 0; g.hourFix = 15; g.wxFix = 'clear'; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; });
-    // the 3-2-1 shows at the top of the screen in the first seconds
-    const cnt = await p.evaluate(() => { const e = document.querySelector('#hud [data-flow=count]'); return e && !e.hidden ? e.textContent : ''; });
-    if (side === 0 && cnt) await shot('countdown-ironhold');
+    await p.evaluate(() => { __ore.setFree(false); const g = __ore.game; g.hourFix = 15; g.wxFix = 'clear'; g.truce = true; const H = __ore.split()?.host; if (H) H.truce = true; });
+    // the 3-2-1 shows at the top of the screen and holds the match (stage 14): while 3, 2 or 1 shows, the match clock (and the local host's,
+    // for the Veyl and the Gloam) stays where it was (0, or the frame or two a local host runs to hand the seat its body); then "Go" shows and the clock runs. (Skipping the intro, as the rest of this test does next,
+    // would skip the hold too, so the intro is left alone until "Go".)
+    const seen = []; let pic = false;
+    for (let i = 0; i < 600; i++) { const r = await p.evaluate(() => { const e = document.querySelector('#hud [data-flow=count]'); return { c: e && !e.hidden ? e.textContent : '', t: __ore.game.time, h: __ore.split()?.host?.time ?? null }; });
+      seen.push(r); if (side === 0 && !pic && /^[123]$/.test(r.c)) { pic = true; await shot('countdown-ironhold'); }
+      if (r.c === 'Go' || r.t > 1.5) break; await p.waitForTimeout(40); }
+    const nums = seen.filter(r => /^[123]$/.test(r.c)), held = nums.every(r => r.t < .2 && (r.h === null || r.h < .2)) && new Set(nums.map(r => r.t)).size === 1, cnt = [...new Set(seen.map(r => r.c).filter(Boolean))].join(' ');
+    check(nums.length > 0 && held, `${NAMES[side]}: the 3-2-1 holds the match: ${nums.length} looks at ${[...new Set(nums.map(r => r.c))].join(', ')}, the clock at ${[...new Set(nums.map(r => r.t.toFixed(2)))].join(', ')}${nums.some(r => r.h !== null) ? ', the host at ' + [...new Set(nums.map(r => (r.h ?? 0).toFixed(2)))].join(', ') : ''}`);
+    check(seen.some(r => r.c === 'Go' && r.t < 1), `${NAMES[side]}: "Go" shows as the clock starts (${seen.filter(r => r.c === 'Go').map(r => r.t.toFixed(2)).slice(0, 3).join(', ') || 'not seen'})`);
+    await p.evaluate(() => { __ore.game.introT = 0; });
     check(await clock(4.2) || !!console.log('FAIL clock at ' + JSON.stringify(await p.evaluate(() => [__ore.game.phase, __ore.game.time, document.hidden]))), `${NAMES[side]}: the match clock runs (${cnt ? 'the count showed ' + cnt : 'the count had gone by the first look'})`);
     check(await p.evaluate(() => { const e = document.querySelector('#hud [data-flow=count]'); return !e || e.hidden; }), `${NAMES[side]}: the 3-2-1 has gone after its seconds`);
     await p.keyboard.down('CapsLock');

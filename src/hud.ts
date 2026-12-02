@@ -235,7 +235,7 @@ export class Hud {
     const hpw = Math.max(0, me.hp / me.maxHp * 100).toFixed(0); if (this.cache.get('hpw') !== hpw) { this.cache.set('hpw', hpw); const b = this.$('whoBar'); b.style.width = hpw + '%'; b.style.background = +hpw < 35 ? 'var(--red)' : 'var(--grn)'; }
     // tools
     const rig = isWorker(me.kind), vt = fac(me.team) === 1, gt = fac(me.team) === 2; this.vis('slots', rig); this.vis('ammo', !rig);
-    if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${KIT[me.kind]?.main.name || 'Drill'}${g.tool === 1 && KIT[me.kind] ? ' · <span class="k">RMB</span> ' + KIT[me.kind].second.name : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
+    if (rig) this.set('slots', `<div class="${g.tool === 1 ? 'on' : ''}"><b>1</b><span>${KIT[me.kind]?.main.name || 'Drill'}${g.tool === 1 && KIT[me.kind] ? ' · RMB ' + KIT[me.kind].second.name : ''}</span></div><div class="${me.carrying >= g.packCap(me.team) ? 'on' : ''}"><b>${me.carrying}</b><span>/ ${g.packCap(me.team)} ore in the ${gt ? 'belly' : vt ? 'sling' : 'pack'}</span></div><div class="${g.tool === 2 ? 'on' : ''}"><b>2</b><span>${gt ? 'Root' : vt ? 'Grow' : 'Build'}</span></div>`, true);
     else { const W = weaponWords(g); this.set('ammoN', W.n, true); this.cls('ammoN', 'n d out' + (W.low ? ' low' : '')); this.set('ammoL', W.l, true); }
     // The crosshair's four lines (or the ring) sit at the edge of the gun's true spread, worked out from the camera's field of view
     // (src/gunplay.ts). Aimed through iron sights the sight is the mark: the lines only show once the spread opens wider than the sight's ring.
@@ -349,6 +349,9 @@ export class Hud {
   /** Set by src/main.ts each frame: 0 while the mouse is captured, 1 while the cursor is free (holding it at a screen edge turns the view), 2 while it is turning the view. */
   edge = 0;
   private sl = { g: null as Game | null, t: 0, open: 0, name: 0, me: -1, key: '', hint: 0, seen: new Set<string>(), seeded: false, m0: 0, counted: false, edge: 0, edgeT: -1, edgeN: 0 };
+  /** The kit row sits above the key hint strip (stage 14): the strip wraps to a second line when it has many keys (a seat body with a squad,
+   *  say), so its height is read whenever its words change and the row is lifted by that much (--hintH, used in src/style.css). */
+  private hintRoom(on: boolean) { if (!on) return; const k = (this.cache.get('hint') || '') + '|' + this.scale; if (this.cache.get('hintRoomK') === k) return; const h = this.$('hint').offsetHeight; if (!h) return; this.cache.set('hintRoomK', k); this.root.style.setProperty('--hintH', h + 'px'); }
   private flag(name: string, on: boolean) { const k = 'f:' + name, v = on ? '1' : '0'; if (this.cache.get(k) === v) return; this.cache.set(k, v); this.root.classList.toggle(name, on); }
   /** Whether the key hints row is showing (src/main.ts and the tests read it). */
   hintsShown = false;
@@ -372,7 +375,7 @@ export class Hud {
     // The screen-edge note: when the cursor is first freed, and again briefly when the edge starts turning the view (a few times a match).
     if (this.edge && !S.edge) S.edgeT = t + SLIM.edge; if (this.edge === 2 && S.edge !== 2 && S.edgeN < SLIM.edgeTimes && t > S.edgeT) { S.edgeN++; S.edgeT = t + SLIM.edgeAgain; } S.edge = this.edge;
     this.vis('edgeNote', !!this.edge && t < S.edgeT);
-    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
+    this.flag('slim', !cv); this.flag('slimo', open); this.flag('named', t < S.name); this.flag('hintson', hints); this.hintRoom(hints); this.flag('teach', this.cache.get('h:objs') === '1' && !g.story);
   }
   // ---- end slim HUD
 

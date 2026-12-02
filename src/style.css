@@ -837,7 +837,7 @@ body.touch .hud.slim .lootslots{bottom:96px}
 /* the kit row's tiles: written to win over the slim HUD's older ability tiles (.hud.slim .abil div) */
 .abil.kit{display:flex;gap:6px;align-items:flex-end}
 .hud.slim .abil.kit{left:330px;bottom:12px;gap:6px}
-.hud.slim.hintson .abil.kit{bottom:40px}
+.hud.slim.hintson .abil.kit{bottom:calc(var(--hintH,28px) + 14px)}
 .hud .abil.kit div.kc{position:relative;width:40px;height:40px;min-width:0;padding:0;display:block;background:rgba(30,22,26,.88);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);overflow:visible}
 .hud .abil.kit div.kc img{position:absolute;left:2px;top:2px;width:36px;height:36px;pointer-events:none}
 .hud .abil.kit div.kc::after{content:"";position:absolute;inset:0;background:conic-gradient(rgba(8,6,12,.74) calc(var(--cd,0) * 360deg),transparent 0);pointer-events:none}

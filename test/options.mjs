@@ -26,6 +26,18 @@ try {
     check(r.shown.length === 1 && r.shown[0] === s && r.h > 60 && r.reset && r.rows > 0 && r.undesc === 0, `section ${s} opens alone with ${r.rows} rows, each described, and a Reset button (${JSON.stringify(r)})`);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/options-${s}.jpg`, type: 'jpeg', quality: 85 });
   }
+  // ---- stage 14: the controller buttons are listed and can be moved: press the action's button, then the controller button
+  const pl = await p.evaluate(() => { document.querySelector('.otabs button[data-sec="pad"]').click(); const rows = [...document.querySelectorAll('#padBinds .padrow')].map(r => r.innerText.replace(/\s+/g, ' ')); return rows; });
+  const want = ['Charged move', 'Ping', 'Call-out wheel', 'scoreboard', 'Send the squad', 'take the body offered', 'Skip the best moment replay', 'Command view'];
+  check(pl.length >= 19 && want.every(w => pl.some(r => r.includes(w))) && pl.some(r => /Charged move.*LB \+ RB/.test(r)), `Options lists ${pl.length} controller buttons, the charged move on LB + RB (${want.filter(w => !pl.some(r => r.includes(w))).join(', ') || 'all there'})`);
+  await p.evaluate(() => { window.PADO = { connected: true, id: 'test pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [PADO];
+    document.querySelector('#padBinds .padb[data-pad="ping"]').click(); });
+  await p.waitForTimeout(200); await p.evaluate(() => { PADO.buttons[3] = { pressed: true, value: 1 }; }); await p.waitForTimeout(200); await p.evaluate(() => { PADO.buttons[3] = { pressed: false, value: 0 }; });
+  const rb = await until(() => /Y/.test(document.querySelector('#padBinds .padb[data-pad="ping"]')?.textContent || ''), null, 20000);
+  const rbs = await p.evaluate(() => ({ ping: document.querySelector('#padBinds .padb[data-pad="ping"]').textContent, e: document.querySelector('#padBinds .padb[data-pad="e"]').textContent, pb: JSON.parse(localStorage.getItem('ore-else') || '{}').pb || {} }));
+  check(rb && rbs.e.includes('D-pad up') && rbs.pb.ping === '3' && rbs.pb.e === '12', `pressing Y moves the ping onto Y, ability two takes the ping's old D-pad up, and both are saved (${JSON.stringify(rbs)})`);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/options-pad-buttons.jpg`, type: 'jpeg', quality: 85 });
+  await p.evaluate(() => { navigator.getGamepads = () => []; });
   // ---- the crosshair preview follows the shape
   const pv = await p.evaluate(() => { document.querySelector('.otabs button[data-sec="cross"]').click(); const a = document.getElementById('xhPrevD').innerHTML; const sel = document.getElementById('o_xhShape'); sel.value = '5'; sel.dispatchEvent(new Event('change', { bubbles: true }));
     const b2 = document.getElementById('xhPrevD').innerHTML; const c = document.getElementById('o_xhColor'); c.value = '#00ff66'; c.dispatchEvent(new Event('input', { bubbles: true })); const c2 = document.getElementById('xhPrevD').innerHTML; return { a: a.length, changed: a !== b2, circle: /circle/.test(b2), green: /#00ff66/.test(c2), opt: __ore.opts.OPT.xhShape, code: document.getElementById('xhCode').value }; });
@@ -92,6 +104,14 @@ try {
   await p.evaluate(() => { PAD.axes = [0, 0, 0, 0]; PAD.buttons[7] = { pressed: true, value: 1 }; window.AM0 = __ore.game.ammo; });
   const fired = await until(() => __ore.game.ammo < AM0 || __ore.game.reloadT > 0);
   check(fired, `RT fires (ammo ${await p.evaluate(() => AM0 + ' → ' + __ore.game.ammo)})`);
+  // the moved ping works in play: Y pings what the player aims at
+  await p.evaluate(() => { PAD.buttons[7] = { pressed: false, value: 0 }; window.PN0 = __ore.flow.pingsNow(__ore.game).length; __ore.game.pitch = -.15; PAD.buttons[3] = { pressed: true, value: 1 }; });
+  const pinged = await until(() => __ore.flow.pingsNow(__ore.game).length > PN0, null, 30000);
+  check(pinged, 'after the move, Y on the controller pings in play');
+  await p.evaluate(() => { PAD.buttons[3] = { pressed: false, value: 0 }; });
+  // Reset this section puts every controller button back
+  const back = await p.evaluate(() => { const r = document.querySelector('section.osec[data-sec="pad"] .oreset'); r.click(); return { ping: document.querySelector('#padBinds .padb[data-pad="ping"]').textContent, pb: JSON.parse(localStorage.getItem('ore-else') || '{}').pb || {} }; });
+  check(back.ping === 'D-pad up' && !Object.keys(back.pb).length, `Reset this section puts the controller buttons back (${JSON.stringify(back)})`);
   await p.evaluate(() => { PAD.buttons[7] = { pressed: false, value: 0 }; navigator.getGamepads = () => []; });
 } finally { await b.close(); }
 console.log(fail.length ? `${fail.length} FAILED: ${fail.join('; ')}` : 'all options page checks pass'); process.exit(fail.length ? 1 : 0);

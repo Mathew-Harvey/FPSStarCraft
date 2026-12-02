@@ -14,7 +14,7 @@ import { clearMatch } from '../src/core/sides';
 import { abilitiesOf, abilityOf, whyNot } from '../src/core/ability';
 import { eyeOf } from '../src/moveplay';
 import * as T from '../src/terrain';
-import { KIT, NEW, SLOTS, ROLES, CHARGED, FAMILY, chargedOf, kitGain, dpsOf, METER, SLOT_KEY, oldKeys } from '../src/kit';
+import { KIT, NEW, SLOTS, ROLES, CHARGED, FAMILY, chargedOf, kitGain, dpsOf, METER, SLOT_KEY, oldKeys, fillMul } from '../src/kit';
 import { KB, loadKeys, fpKeysNow, fixedKeys, FP_BINDS, logical } from '../src/keys';
 import { kitState, meterOf } from '../src/kitplay';
 import { costOf } from '../src/core/econ';
@@ -131,11 +131,12 @@ if (!process.env.KIT_ONLY) { const HURT = +(process.env.KIT_HURT || 1 / 9); cons
   const over = Object.keys(KIT).filter(k => { const c = costOf(k as Kind), w = kitGain(k, dpsOf(k, c[0] + c[1])); return w.dmg > .2 || w.ehp > .2; });
   check(over.length === 0, `worked out for every body: no kit adds more than 20% damage or effective health${over.length ? ': ' + over.join(', ') : ''}`);
 }
-// the meter: a cheap and a costly body of each side fill it at a like pace (within 25%) when fighting steadily, and about in METER.full seconds
+// the meter: a cheap and a costly body of each side fill it at a like pace (within 25%) when fighting steadily, once each body's side and role
+// multiplier (METER.mul, set from scripted matches in stage 14 so each side and role fills about as often in a match) is taken out
 if (!process.env.KIT_ONLY) { const PAIRS: [string, string][] = [['linesman', 'gantry'], ['cantor', 'reedwalker'], ['snapper', 'mulcher']];
-  for (const [cheap, dear] of PAIRS) { const a = fight(cheap, 200, { hurt: METER.takeRef, tough: true }), b = fight(dear, 200, { hurt: METER.takeRef, tough: true }), r = a.full > 0 && b.full > 0 ? Math.max(a.full, b.full) / Math.min(a.full, b.full) : 99;
+  for (const [cheap, dear] of PAIRS) { const a = fight(cheap, 200, { hurt: METER.takeRef, tough: true }), b = fight(dear, 200, { hurt: METER.takeRef, tough: true }), fa = a.full * fillMul(cheap), fb = b.full * fillMul(dear), r = a.full > 0 && b.full > 0 ? Math.max(fa, fb) / Math.min(fa, fb) : 99;
     const ca = costOf(cheap as Kind), cb = costOf(dear as Kind);
-    check(r <= 1.25, `the meter: ${cheap} (${ca[0] + ca[1]} worth) full in ${a.full.toFixed(0)} s, ${dear} (${cb[0] + cb[1]} worth) in ${b.full.toFixed(0)} s: within 25% (x${r.toFixed(2)})`); }
+    check(r <= 1.25, `the meter: ${cheap} (${ca[0] + ca[1]} worth) full in ${a.full.toFixed(0)} s, ${dear} (${cb[0] + cb[1]} worth) in ${b.full.toFixed(0)} s; times their multipliers ${fa.toFixed(0)} and ${fb.toFixed(0)}: within 25% (x${r.toFixed(2)})`); }
 }
 // the charged move: starts with a wind-up, deals its damage where the rules run, empties the meter, and is refused to a bot and to a part meter
 { for (const [kind, side] of [['linesman', 0], ['cantor', 1], ['quillback', 2]] as [string, number][]) {

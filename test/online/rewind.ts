@@ -14,6 +14,9 @@ import { DIFFS, UNIT, setMap, setSides, Kind, Unit } from '../../src/data';
 import { ARMS, SLACK, checkClaim, dropped } from '../../src/net-arms';
 import { serverCmd, serverMove, Wire } from '../../src/netgame';
 import { REWIND, REWOUND, keepHistory, poseAt, rewindFor, aimMeets } from '../../src/rewind';
+import { kitState, kitTick } from '../../src/kitplay';
+import { arcStep, NADE_G } from '../../src/arc';
+import * as THREE from 'three';
 import { NETCLOCK, hearClock, hearBody, smoothBody, viewTime } from '../../src/netmove';
 import { Match, playBack, worldHash, type Seat } from '../../src/match';
 
@@ -209,6 +212,34 @@ for (const [a, b] of [[0, 1], [0, 2], [1, 2]] as [number, number][]) {
   }
   const rec = m.finish('stopped'), h = worldHash(m.g), r = playBack(rec);
   check(r.drift < 0 && r.hash === h && r.match.tick === rec.end!.tick, `a match with rewound claims and movement reports plays back to the same world (${rec.log.filter(e => e[0] === 'i').length} inputs, ${rec.end!.tick} ticks, ${h} / ${r.hash}${r.drift >= 0 ? ', drifts at tick ' + r.drift : ''})`);
+}
+// ---------------------------------------------------------------- 4. thrown charges and grenades start as of the thrower's view time (stage 14)
+// One thrown weapon a side: Ironhold's Blast Pack (Breacher), the Veyl's Chime Burst (Lancer), the Gloam's Burst Pod (Shellback). Each bursts
+// a second after it is thrown. The ask arrives with the view time the thrower's screen was drawing; the host's charge goes off a second after
+// that (no earlier than the cap allows), so it lands when and where the thrower saw it. Then the Linesman's grenade, sent on to the other
+// screens moved along its arc by the same time.
+for (const [side, kind, key] of [[0, 'breacher', 'k_i_pack'], [1, 'lancer', 'k_v_chime'], [2, 'shellback', 'k_g_pod']] as [number, Kind, string][]) {
+  const g = match(side, (side + 1) % 3); const [ox, oz] = openGround(g, 30); g.teams = { 1: side };
+  const ask = (vt?: number) => { const u = g.spawn(kind, side, ox, oz - 8); still(u); u.pilot = 1; u.energy = 999; const w = g.spawn('linesman' as Kind, (side + 1) % 3, ox, oz + 2); still(w); w.hp = w.maxHp = 1e5; w.shield = 0;
+    for (let i = 0; i < 10; i++) { g.time += TICK; keepHistory(g); }
+    const t0 = g.time, n0 = kitState(g).blasts.length; serverCmd(g, 1, u, vt === undefined ? ['ab', u.id, key, ox, oz + 2, 0] : ['ab', u.id, key, ox, oz + 2, 0, Math.round((t0 - vt) * 1000) / 1000]);
+    const b = kitState(g).blasts[n0]; let hitT = -1; const hp0 = w.hp;
+    for (let i = 0; i < 60 && hitT < 0; i++) { g.time += TICK; kitTick(g, TICK); if (w.hp < hp0) hitT = g.time - t0; }
+    u.alive = false; u.hp = 0; w.alive = false; w.hp = 0; return { at: b ? b.at - t0 : NaN, hitT }; };
+  const now = ask(.15), old = ask(), far = ask(.4);
+  check(Math.abs(now.at - (1 - .15)) < 1e-3 && now.hitT > 0 && Math.abs(now.hitT - .85) <= TICK + 1e-6, `${kind}'s ${key.slice(4)} thrown 150 ms before the ask arrives bursts 0.85 s after it, a second after the thrower threw it, and hits (${now.at.toFixed(3)} s, hit at ${now.hitT.toFixed(3)} s)`);
+  check(Math.abs(old.at - 1) < 1e-6 && old.hitT > 0, `an older browser's ask with no view time bursts a full second after it arrives, as before (${old.at.toFixed(3)} s)`);
+  check(Math.abs(far.at - (1 - REWIND.cap)) < 1e-6, `an ask 400 ms old is started at the cap, ${REWIND.cap * 1000} ms (${far.at.toFixed(3)} s)`);
+}
+{
+  const g = match(0, 1); const [ox, oz] = openGround(g, 30); g.teams = { 1: 0 }; const ln = g.spawn('linesman', 0, ox, oz); still(ln); ln.pilot = 1;
+  const P = [ox, 2, oz, 0, 4.5, 19, 0, 1], back = .15;
+  g.evq!.length = 0; serverCmd(g, 1, ln, ['pj', ...P, Math.round((g.time - back) * 1000) / 1000]); const e = g.evq!.find(x => x[0] === 'pj') as number[];
+  g.evq!.length = 0; serverCmd(g, 1, ln, ['pj', ...P]); const e0 = g.evq!.find(x => x[0] === 'pj') as number[];
+  // where the thrower's grenade is `back` seconds after it was thrown
+  const p = new THREE.Vector3(P[0], P[1], P[2]), v = new THREE.Vector3(P[3], P[4], P[5]); for (let i = 0; i < 9; i++) arcStep(p, v, NADE_G, back / 9);
+  check(!!e && Math.abs(e[1] - p.x) <= .06 && Math.abs(e[2] - p.y) <= .06 && Math.abs(e[3] - p.z) <= .06 && Math.abs(e[6] - v.z) <= .06 && Math.abs(e[5] - v.y) <= .06, `a grenade sent on with a view time 150 ms back starts where the thrower's is now (${e?.slice(1, 7).join(', ')} vs ${[p.x, p.y, p.z, v.x, v.y, v.z].map(n => n.toFixed(2)).join(', ')})`);
+  check(!!e0 && e0.slice(1, 9).join() === P.join(), 'an older browser\'s grenade (eight fields) is sent on as it came');
 }
 void replayable; void poseAt;
 console.log(fail.length ? `\n${fail.length} FAILED` : '\nall rewind checks passed'); process.exit(fail.length ? 1 : 0);

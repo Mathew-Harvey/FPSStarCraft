@@ -184,9 +184,39 @@ try {
     window.pdrive = () => { __ore.padDrive(pad); step(1); };
     window.ptap = i => { pbtn(i, true); pdrive(); pbtn(i, false); pdrive(); };
     const g = __ore.game; if (g.cmd.on) { key('KeyN'); step(25); } g.phase = 'play'; });
-  r = await p.evaluate(() => { pbtn(8, true); pdrive(); return __ore.game.cmd.on; });
-  r = await p.evaluate(was => { for (let i = 0; i < 14; i++) __ore.padDrive(pad); step(25); const on = __ore.game.cmd.on; pbtn(8, false); pdrive(); step(2); return { was, on, still: __ore.game.cmd.on }; }, r);
-  check(!r.was && r.on && r.still, 'holding View on a controller lifts the player into the command view (a short press still calls the squad)');
+  // stage 14: the first-person buttons come from the controller layout (src/padmap.ts). `pgrab` drives one frame and reads what it pressed
+  // and held before the game uses them up.
+  await p.evaluate(() => { window.pgrab = () => { const g = __ore.game; __ore.padDrive(pad); const P = [...g.pressed], K = [...g.keys]; step(1); return { P, K }; }; });
+  r = await p.evaluate(() => { const g = __ore.game, out = {}; const ln = g.own('linesman').find(u => u.alive) || g.spawn('linesman', g.myTeam, g.me.pos.x + 2, g.me.pos.z); g.possess(ln, true); step(40); g.tool = 1; g.prompt = '';
+    // both bumpers together: the charged move, and neither bumper's own action
+    pbtn(4, true); pbtn(5, true); const a = pgrab(), b = pgrab(); pbtn(4, false); pbtn(5, false); const c = pgrab();
+    out.pair = { P: [...a.P, ...b.P, ...c.P], K: [...a.K, ...b.K] };
+    // the left bumper held alone: the swap wheel (Tab held); the right bumper tapped alone: use (F)
+    pbtn(4, true); let held = false; for (let i = 0; i < 6; i++) held = pgrab().K.includes('Tab') || held; pbtn(4, false); pgrab(); out.lb = held; key('Escape'); step(2); if (g.tab) { g.tab = false; }
+    pbtn(5, true); const r1 = pgrab(); pbtn(5, false); const r2 = pgrab(); out.rb = [...r1.P, ...r2.P];
+    // D-pad up: a ping (twice: danger); D-pad left: send the squad there; D-pad right held: the call-out wheel
+    pbtn(12, true); out.up = pgrab().P; pbtn(12, false); pgrab();
+    pbtn(14, true); out.left = pgrab().P; pbtn(14, false); pgrab();
+    pbtn(15, true); let w = false; for (let i = 0; i < 12; i++) { pgrab(); const e = document.querySelector('#hud [data-flow=wheel]'); w = w || (!!e && !e.hidden); } out.wheelKey = pgrab().K.includes('Digit5'); pbtn(15, false); for (let i = 0; i < 3; i++) pgrab(); out.wheel = w;
+    // View held: the scoreboard while held; a tap: the squad's follow order
+    pbtn(8, true); let bd = false; for (let i = 0; i < 14; i++) { const q = pgrab(); const e = document.querySelector('#hud [data-flow=board]'); bd = bd || (q.K.includes('CapsLock') && !!e && !e.hidden); } pbtn(8, false); pgrab(); out.board = bd;
+    pbtn(8, true); pgrab(); pbtn(8, false); out.follow = pgrab().P;
+    out.kind = g.me?.kind; return out; });
+  check(r.pair.P.includes('KeyQ') && !r.pair.P.includes('KeyF') && !r.pair.K.includes('Tab'), `LB + RB together press the charged move (Q) and neither bumper's own action (${r.pair.P.join(' ')})`);
+  check(r.lb && r.rb.includes('KeyF'), `LB held alone holds the swap wheel key, RB tapped alone is use (${r.rb.join(' ')})`);
+  check(r.up.includes('KeyB') && r.left.includes('Mouse1'), `driving a Linesman (${r.kind}), D-pad up pings (${r.up.join(' ')}), D-pad left sends the squad where the player aims (${r.left.join(' ')})`);
+  check(r.wheel && r.wheelKey, 'holding D-pad right opens the call-out wheel');
+  check(r.board, 'holding View shows the scoreboard while held');
+  check(r.follow.includes('KeyV'), `a tap of View is the squad's follow order (${r.follow.join(' ')})`);
+  // prompts name the controller's buttons once it was used: the charged move's slot on the kit row reads LB + RB
+  r = await p.evaluate(() => { step(3); return document.querySelector('#hud')?.innerText || ''; });
+  check(/LB \+ RB/.test(r), `with a controller in use the kit row names the charged move's buttons (LB + RB)`);
+  // after a death: A takes the body offered
+  r = await p.evaluate(() => { const g = __ore.game; g.staticT = 1; pbtn(0, true); const a = pgrab(); pbtn(0, false); pgrab(); g.staticT = 0; return a.P; });
+  check(r.includes('Space'), `while the body is lost, A takes the body offered (${r.join(' ')})`);
+  // D-pad down lifts the player into the command view
+  r = await p.evaluate(() => { ptap(13); step(25); return __ore.game.cmd.on; });
+  check(r, 'D-pad down on a controller lifts the player into the command view');
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, z0 = C.zt; ptap(12); return { z0, z1: C.zt }; });
   check(r.z1 < r.z0, `D-pad up zooms in from above (${r.z0.toFixed(2)} → ${r.z1.toFixed(2)})`);
   // This section stands on its own: it sets its own supply room rather than leaning on the touch section's. With the six extra fighters

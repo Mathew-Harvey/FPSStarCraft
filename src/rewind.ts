@@ -93,3 +93,10 @@ export function aimMeets(g: Game, by: Unit, t: Unit, p: Pose | null) {
   const at = p || { x: t.pos.x, z: t.pos.z, alt: t.alt || 0, foot: movesOf(t)?.foot || 0, crouch: movesOf(t)?.bits && movesOf(t)!.bits & (MV.crouch | MV.slide) ? 1 : 0, yaw: t.yaw, t: g.time };
   return !!hitBody(o, dir, t.kind, { x: at.x, z: at.z, yaw: at.yaw, lift: at.alt + at.foot + (t.pos.y || 0), squash: 1 - CROUCH_K * at.crouch });
 }
+
+/** How far ahead (s) a thrown or lobbed shot the host starts for a player should be put (stage 14): the player threw it while their screen
+ *  drew the world at view time `vt`, so the host's copy starts as if thrown then: the time since `vt`, no more than REWIND.cap. 0 when the
+ *  message has no view time (an older browser) or rewind is off. */
+export function leadFor(g: Game, vt: unknown): number {
+  if (!REWIND.on || typeof vt !== 'number' || !isFinite(vt)) return 0; return Math.min(REWIND.cap, Math.max(0, g.time - vt));
+}

@@ -2,7 +2,8 @@
 // a row of tabs. The page's older controls are already in the page (src/page.html, in their sections); this file adds a row for every
 // setting in src/options.ts ROWS, the crosshair preview over a light and a dark sample, the crosshair share code, the controller layout list,
 // and a "Reset this section" button for each section. Browser only.
-import { OPT, ROWS, SECTIONS, DEF, XH_COLORS, crossSvg, crossCode, readCrossCode, resetSection, PAD_FP, PAD_CMD, type Row, type Sec } from './options';
+import { OPT, ROWS, SECTIONS, DEF, XH_COLORS, crossSvg, crossCode, readCrossCode, resetSection, PAD_CMD, type Row, type Sec } from './options';
+import { PAD_ACTS, padBind, padName, rebindPad, resetPad } from './padmap';
 
 export interface OptHooks {
   /** Called after any setting changes: save, and apply it. */
@@ -43,7 +44,21 @@ export function buildOptions(root: HTMLElement, hooks: OptHooks): { sync: () => 
     const host = cs.querySelector('.orows') || cs; host.insertBefore(pv, host.querySelector('.ogen')); }
   // the controller layout
   const ps = secs.get('pad');
-  if (ps) { const d = document.createElement('details'); d.className = 'fmore'; d.innerHTML = `<summary>Controller layout</summary><div class="keys"><h3>First person</h3>${PAD_FP.map(([, , t]) => `<div>${esc(t)}</div>`).join('')}<h3>Command view</h3>${PAD_CMD.map(([, , t]) => `<div>${esc(t)}</div>`).join('')}<div>Left stick moves (slides the view from above), right stick looks (moves the cursor from above). C, E and Q are the same slots in Fixed and Classic keys.</div></div>`; ps.appendChild(d); }
+  // Stage 14: every first-person button can be moved. Press the action's button, then the controller button (or two together for a pair).
+  if (ps) { const b = document.createElement('div'); b.className = 'padbinds'; b.id = 'padBinds'; ps.insertBefore(b, ps.querySelector('.oreset'));
+    const d = document.createElement('details'); d.className = 'fmore'; d.innerHTML = `<summary>Command view buttons</summary><div class="keys">${PAD_CMD.map(([, , t]) => `<div>${esc(t)}</div>`).join('')}<div>Left stick moves (slides the view from above), right stick looks (moves the cursor from above). C, E and Q are the same slots in Fixed and Classic keys.</div></div>`; ps.insertBefore(d, ps.querySelector('.oreset')); }
+  const CTX: Record<string, string> = { fp: 'First person', dead: 'After a death', replay: 'Best moment replay' };
+  let padWait = '', padSeen: number[] = [], padFree = false;
+  const padList = () => { const e = document.getElementById('padBinds'); if (!e) return; let html = '<h3>Controller buttons</h3><p class="padnote">Press a button below, then the controller button you want (two buttons together make a pair). Esc stops.</p>', ctx = '';
+    for (const a of PAD_ACTS) { if (a.ctx !== ctx) { ctx = a.ctx; html += `<h4>${CTX[ctx]}</h4>`; } const on = padWait === a.id; html += `<div class="orow padrow"><span class="olab">${esc(a.label)}</span><span class="octl"><button type="button" class="mini-btn padb${on ? ' on' : ''}" data-pad="${a.id}">${on ? 'Press a controller button...' : esc(padName(padBind(a.id), true))}</button></span></div>`; }
+    e.innerHTML = html; };
+  const padGet = (): boolean[] => { try { const p = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).find(x => !!x && x.connected); return p ? p.buttons.map(b => b.pressed || b.value > .5) : []; } catch (x) { return []; } };
+  // waits for every button to be let go, then takes the buttons pressed until they are all let go again
+  const padTick = () => { if (!padWait) return; const d = padGet(), any = d.some(Boolean);
+    if (!padFree) { if (!any) padFree = true; } else { d.forEach((v, i) => { if (v && !padSeen.includes(i) && padSeen.length < 2 && i < 16) padSeen.push(i); }); if (!any && padSeen.length) { rebindPad(padWait, padSeen.slice().sort((x, y) => x - y).join('+')); padWait = ''; padList(); hooks.changed(); return; } }
+    requestAnimationFrame(padTick); };
+  document.addEventListener('keydown', e => { if (padWait && e.code === 'Escape') { padWait = ''; padList(); e.stopPropagation(); } }, true);
+  padList();
 
   const preview = () => {
     const shape = OPT.xhShape, sv = shape ? crossSvg(shape, 4) : crossSvg(3, 4, { ...OPT, xhColor: '#ffffff', xhAlpha: 1, xhOutline: true, xhSize: 11, xhThick: 3, xhGap: 5, xhOutW: 2 });
@@ -51,6 +66,7 @@ export function buildOptions(root: HTMLElement, hooks: OptHooks): { sync: () => 
     const code = document.getElementById('xhCode') as HTMLInputElement | null; if (code && document.activeElement !== code) code.value = crossCode();
   };
   const sync = () => {
+    padList();
     for (const r of ROWS) {
       const e = document.getElementById('o_' + r.id) as HTMLInputElement | HTMLSelectElement | null; if (!e) continue; const v = OPT[r.id] as any;
       if (r.kind === 'check') (e as HTMLInputElement).checked = !!v; else if (document.activeElement !== e) e.value = String(v);
@@ -71,7 +87,8 @@ export function buildOptions(root: HTMLElement, hooks: OptHooks): { sync: () => 
   root.addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b) return;
     if (b.classList.contains('sw')) { const id = b.closest('.orow')?.getAttribute('data-id'), r = ROWS.find(x => x.id === id); if (r) set(r, b.dataset.c || ''); return; }
-    if (b.classList.contains('oreset')) { const sec = b.dataset.sec as Sec; resetSection(sec); hooks.resetOld(sec); sync(); hooks.changed(); return; }
+    if (b.classList.contains('padb')) { padWait = padWait === b.dataset.pad ? '' : b.dataset.pad || ''; padSeen = []; padFree = false; padList(); if (padWait) requestAnimationFrame(padTick); return; }
+    if (b.classList.contains('oreset')) { const sec = b.dataset.sec as Sec; resetSection(sec); if (sec === 'pad') { resetPad(); padList(); } hooks.resetOld(sec); sync(); hooks.changed(); return; }
     if (b.parentElement === tabs) { open(b.dataset.sec as Sec); return; }
     if (b.id === 'xhCopy') { const c = crossCode(); try { void navigator.clipboard?.writeText(c); } catch (x) { /* the code is in the box to copy by hand */ } const n = document.getElementById('xhCodeNote'); if (n) n.textContent = 'Copied: ' + c; return; }
     if (b.id === 'xhPaste') { const c = (document.getElementById('xhCode') as HTMLInputElement).value, ok = readCrossCode(c), n = document.getElementById('xhCodeNote'); if (n) n.textContent = ok ? 'Crosshair loaded from the code.' : 'That is not a crosshair code (they start XH1-).'; if (ok) { sync(); hooks.changed(); } return; }

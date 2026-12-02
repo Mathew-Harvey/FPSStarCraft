@@ -1005,3 +1005,10 @@ body.inRange #hud .play,body.inRange #hud .qm,body.inRange #hud .res{display:non
   #end .endcard .mc-side .emblem{width:84px;height:84px}
 }
 @media (max-height:820px){ #end .stats.sm .best::after{top:-15px;right:-8px;font-size:11px;padding:0 5px} }
+/* stage 14: the controller buttons list in Options (src/optpage.ts) */
+.padbinds { margin: 10px 0 6px; }
+.padbinds h3 { margin: 6px 0 2px; font-size: 15px; }
+.padbinds h4 { margin: 10px 0 2px; font-size: 13px; opacity: .8; }
+.padbinds .padnote { margin: 2px 0 6px; font-size: 13px; opacity: .85; }
+.padbinds .padb { min-width: 150px; }
+.padbinds .padb.on { outline: 2px solid currentColor; }

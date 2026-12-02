@@ -56,6 +56,9 @@ export function kitState(g: Game): KitState {
 interface Buffs { g?: [number, number]; m?: [number, number, number]; h?: [number, number]; v?: [number, number]; p?: [number, number] }
 const buffsOf = (g: Game, u: Unit): Buffs => { const b = (u as any).kit || ((u as any).kit = {}); kitState(g).buffed.add(u); return b; };
 
+/** On the host, while a player's ability ask is cast: how much earlier (s) a thrown charge bursts, the time since the player threw it on their
+ *  screen (src/netgame.ts abilityAsk, src/rewind.ts leadFor). Never set in a match nobody plays online. */
+export const KIT_LEAD = new WeakMap<Game, number>();
 /** Which player a body belongs to: its pilot online, 0 for this screen's own body offline, -1 for a body nobody drives. */
 export function pidOf(g: Game, u: Unit): number { return u.pilot ? u.pilot : u === g.me && g.me ? (g.net ? g.net.id : 0) : -1; }
 const worthOf = (kind: string) => { const c = costOf(kind as any); return c[0] + c[1]; };
@@ -74,12 +77,12 @@ export function kitFeed(g: Game, t: Unit | Building, took: number, from: Unit | 
   const s = kitState(g);
   if (isUnit(from)) { const pid = pidOf(g, from); if (pid >= 0) { if (!s.runs.some(r => r.pid === pid)) addMeter(g, pid, took * fillDealt(from.kind, worthOf(from.kind))); s.fight.set(pid, g.time);
     const v = (from as any).kit?.v as Buffs['v']; if (v && v[0] > g.time && from.alive) from.hp = Math.min(from.maxHp, from.hp + took * v[1]); } }
-  if (isUnit(t)) { const pid = pidOf(g, t); if (pid >= 0) { addMeter(g, pid, took * fillTook(t.maxHp)); s.fight.set(pid, g.time); if (t.hp <= 0) mulMeter(g, pid, METER.death); } }
+  if (isUnit(t)) { const pid = pidOf(g, t); if (pid >= 0) { addMeter(g, pid, took * fillTook(t.kind, t.maxHp + (t.maxShield || 0))); s.fight.set(pid, g.time); if (t.hp <= 0) mulMeter(g, pid, METER.death); } }
 }
 /** The same for this screen's own copy on a client (the death card's record calls it, src/feel.ts). `out` true for a hit this body dealt. */
 export function kitSeen(g: Game, out: boolean, amt: number) {
   const me = g.me; if (!g.net || !me || !(amt > 0) || !chargedOn(g)) return; const pid = g.net.id, s = kitState(g);
-  if (out) { if (!s.runs.length) addMeter(g, pid, amt * fillDealt(me.kind, worthOf(me.kind))); } else addMeter(g, pid, amt * fillTook(me.maxHp));
+  if (out) { if (!s.runs.length) addMeter(g, pid, amt * fillDealt(me.kind, worthOf(me.kind))); } else addMeter(g, pid, amt * fillTook(me.kind, me.maxHp + (me.maxShield || 0)));
   s.fight.set(pid, g.time);
 }
 /** A player changed bodies (not after a death): a quarter of the meter goes. */
@@ -106,7 +109,7 @@ function newDef(id: string, a: NewAbility): AbilityDef {
       else if (a.verb === 'haste') { const b = buffsOf(g, u); b.p = [now + a.t, a.k]; }
       else if (a.verb === 'heal') { const b = buffsOf(g, u); b.h = [now + a.t, a.k * u.maxHp / a.t]; }
       else if (a.verb === 'aid') { for (const o of near(g, u.pos.x, u.pos.z, a.r, friendTo(u))) o.hp = Math.min(o.maxHp, o.hp + a.k * o.maxHp); }
-      else if (a.verb === 'blast') kitState(g).blasts.push({ u, x: t.x, z: t.z, at: now + a.t, dmg: a.dmg, r: a.r });
+      else if (a.verb === 'blast') kitState(g).blasts.push({ u, x: t.x, z: t.z, at: now + a.t - (KIT_LEAD.get(g) ?? 0), dmg: a.dmg, r: a.r });
       else if (a.verb === 'mark' || a.verb === 'spot') {
         let o = t.id ? g.units.find(x => x.id === t.id && x.alive) || null : null; if (o && !isEnemy(o.team, u.team)) o = null;
         if (!o && a.r) o = near(g, t.x, t.z, a.r, foeTo(u)).sort((p, q) => Math.hypot(p.pos.x - t.x, p.pos.z - t.z) - Math.hypot(q.pos.x - t.x, q.pos.z - t.z))[0] || null;
@@ -149,7 +152,7 @@ export function kitTick(g: Game, dt: number) {
     if (!me.alive && !s.dead) { s.dead = true; if (g.net) mulMeter(g, pid, METER.death); } if (me.alive) s.dead = false;
     const full = m >= 1 && chargedOn(g); if (full && !s.full && g.evq === null) { sfx.open(); s.flash = 1; } s.full = full; s.flash = Math.max(0, s.flash - dt); }
   // the time share of the fill, for every player in a fight
-  for (const [pid, t] of s.fight) if (now - t < METER.fightT && (!g.net || (me && pid === g.net.id))) addMeter(g, pid, fillTime() * dt);
+  for (const [pid, t] of s.fight) if (now - t < METER.fightT && (!g.net || (me && pid === g.net.id))) { const b = me && pidOf(g, me) === pid ? me : g.units.find(u => u.pilot === pid && u.alive); addMeter(g, pid, fillTime(b ? b.kind : '') * dt); }
   if (g.net) { for (let i = s.runs.length - 1; i >= 0; i--) if (now > s.runs[i].end + .2) s.runs.splice(i, 1); return; }
   for (let i = s.blasts.length - 1; i >= 0; i--) { const b = s.blasts[i]; if (now < b.at) continue; s.blasts.splice(i, 1); hurtAround(g, b.u, b.x, b.z, b.r, b.dmg, 0, 0); }
   for (const u of s.buffed) { const b = (u as any).kit as Buffs; if (!u.alive) { s.buffed.delete(u); continue; } if (b.h && b.h[0] > now) u.hp = Math.min(u.maxHp, u.hp + b.h[1] * dt); }

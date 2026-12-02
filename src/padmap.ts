@@ -30,6 +30,18 @@ export const PAD_ACTS: PadAct[] = ([
   ['board', 'Hold: scoreboard; tap: squad follows you', '8', 'CapsLock', 'board', 'fp'], ['menu', 'Menu: pause', '9', 'Escape', 'tap', 'fp'],
   ['take', 'After a death: take the body offered', '0', 'Space', 'tap', 'dead'], ['skip', 'Skip the best moment replay', '1', 'Escape', 'tap', 'replay'],
 ] as [string, string, string, string, PadHow, PadCtx][]).map(([id, label, def, key, how, ctx]) => ({ id, label, def, key, how, ctx }));
+/** One plain line under each action in Options: what it does and when. */
+export const PAD_DESC: Record<string, string> = {
+  fire: 'Fires the main attack for as long as it is held.', second: "Held: the body's second use, such as aiming down the sights.",
+  c: 'Uses the ability in the first slot.', e: 'Uses the ability in the second slot.',
+  charged: 'Both bumpers pressed together, once the charged meter is full.', jump: 'Jumps; a second press soon after uses the movement skill.',
+  reload: 'Reloads the gun, or turns a building being placed.', sprint: 'Runs until you stop moving.', crouch: 'Crouches while held.',
+  wheel: 'Held: pick a body to swap into. A tap goes back to the last one.', use: 'Picks up, uses, or swaps into the body you look at.',
+  ping: 'Marks what you aim at for your side. Two quick presses mark danger.', call: 'Held: opens the call-out wheel; the right stick picks a line.',
+  send: 'Sends your squad to the spot you aim at.', cmd: 'Lifts you out of the body to the command view.',
+  board: 'Held: shows the scoreboard. A tap tells your squad to follow you.', menu: 'Pauses and opens the menu.',
+  take: 'While you wait after a death: takes the body you are offered.', skip: 'While the best moment replay plays: ends it.',
+};
 /** The player's changed buttons, by action id (only the ones moved from `def`). */
 export const PADB: Record<string, string> = {};
 /** Two buttons of a pair pressed within this many seconds of each other count as the pair; a button that is half of a pair waits this long

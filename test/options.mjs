@@ -27,7 +27,8 @@ try {
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/options-${s}.jpg`, type: 'jpeg', quality: 85 });
   }
   // ---- stage 14: the controller buttons are listed and can be moved: press the action's button, then the controller button
-  const pl = await p.evaluate(() => { document.querySelector('.otabs button[data-sec="pad"]').click(); const rows = [...document.querySelectorAll('#padBinds .padrow')].map(r => r.innerText.replace(/\s+/g, ' ')); return rows; });
+  // (textContent: the text as written, as the labels are drawn in capitals)
+  const pl = await p.evaluate(() => { document.querySelector('.otabs button[data-sec="pad"]').click(); const rows = [...document.querySelectorAll('#padBinds .padrow')].map(r => r.textContent.replace(/\s+/g, ' ')); return rows; });
   const want = ['Charged move', 'Ping', 'Call-out wheel', 'scoreboard', 'Send the squad', 'take the body offered', 'Skip the best moment replay', 'Command view'];
   check(pl.length >= 19 && want.every(w => pl.some(r => r.includes(w))) && pl.some(r => /Charged move.*LB \+ RB/.test(r)), `Options lists ${pl.length} controller buttons, the charged move on LB + RB (${want.filter(w => !pl.some(r => r.includes(w))).join(', ') || 'all there'})`);
   await p.evaluate(() => { window.PADO = { connected: true, id: 'test pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [PADO];

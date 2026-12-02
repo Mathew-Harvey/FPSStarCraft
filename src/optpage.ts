@@ -3,7 +3,7 @@
 // setting in src/options.ts ROWS, the crosshair preview over a light and a dark sample, the crosshair share code, the controller layout list,
 // and a "Reset this section" button for each section. Browser only.
 import { OPT, ROWS, SECTIONS, DEF, XH_COLORS, crossSvg, crossCode, readCrossCode, resetSection, PAD_CMD, type Row, type Sec } from './options';
-import { PAD_ACTS, padBind, padName, rebindPad, resetPad } from './padmap';
+import { PAD_ACTS, PAD_DESC, padBind, padName, rebindPad, resetPad } from './padmap';
 
 export interface OptHooks {
   /** Called after any setting changes: save, and apply it. */
@@ -50,7 +50,7 @@ export function buildOptions(root: HTMLElement, hooks: OptHooks): { sync: () => 
   const CTX: Record<string, string> = { fp: 'First person', dead: 'After a death', replay: 'Best moment replay' };
   let padWait = '', padSeen: number[] = [], padFree = false;
   const padList = () => { const e = document.getElementById('padBinds'); if (!e) return; let html = '<h3>Controller buttons</h3><p class="padnote">Press a button below, then the controller button you want (two buttons together make a pair). Esc stops.</p>', ctx = '';
-    for (const a of PAD_ACTS) { if (a.ctx !== ctx) { ctx = a.ctx; html += `<h4>${CTX[ctx]}</h4>`; } const on = padWait === a.id; html += `<div class="orow padrow"><span class="olab">${esc(a.label)}</span><span class="octl"><button type="button" class="mini-btn padb${on ? ' on' : ''}" data-pad="${a.id}">${on ? 'Press a controller button...' : esc(padName(padBind(a.id), true))}</button></span></div>`; }
+    for (const a of PAD_ACTS) { if (a.ctx !== ctx) { ctx = a.ctx; html += `<h4>${CTX[ctx]}</h4>`; } const on = padWait === a.id; html += `<div class="orow padrow"><span class="olab">${esc(a.label)}</span><span class="octl"><button type="button" class="mini-btn padb${on ? ' on' : ''}" data-pad="${a.id}">${on ? 'Press a controller button...' : esc(padName(padBind(a.id), true))}</button></span><small>${esc(PAD_DESC[a.id] || '')}</small></div>`; }
     e.innerHTML = html; };
   const padGet = (): boolean[] => { try { const p = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).find(x => !!x && x.connected); return p ? p.buttons.map(b => b.pressed || b.value > .5) : []; } catch (x) { return []; } };
   // waits for every button to be let go, then takes the buttons pressed until they are all let go again

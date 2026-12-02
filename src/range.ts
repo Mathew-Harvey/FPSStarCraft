@@ -368,13 +368,13 @@ function showTick(g: Game, st: RangeState) {
   // sun left every dummy near-black and the weak-point marks hard to read
   // (looked at every frame: a body's drawn model and its finer and coarser levels come after it is made, as the art files land)
   for (const d of st.dummies) if (d.u.alive && d.u.obj) d.u.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && !PAINTED.has(m.material)) m.material = dummyPaint(m.material); });
-  // a sign that would be drawn behind the read-out panel fades out, so the panel's words are the only ones there
-  const el = document.getElementById('rangeRead'), pr = el && !el.hidden && el.offsetWidth ? el.getBoundingClientRect() : null, cv = ((g.pipe as { renderer?: THREE.WebGLRenderer })?.renderer?.domElement || document.querySelector('canvas')) as HTMLCanvasElement | null;
+  // a sign that would be drawn behind the read-out panel or the objective box goes, so the panel's words are the only ones there
+  const boxes = ['rangeRead', 'objs'].flatMap(id => { const e = document.getElementById(id); return e && !e.hidden && e.offsetWidth ? [e.getBoundingClientRect()] : []; }), cv = ((g.pipe as { renderer?: THREE.WebGLRenderer })?.renderer?.domElement || document.querySelector('canvas')) as HTMLCanvasElement | null;
   if (cv) { const cr = cv.getBoundingClientRect(), cam = g.cam, f = cr.height / 2 / Math.tan(cam.fov * Math.PI / 360);
     for (const sp of st.show.signs) { let op = 1;
-      if (pr) { SV.copy(sp.position).project(cam); const d = cam.position.distanceTo(sp.position), hw = sp.scale.x / 2 * f / d, hh = sp.scale.y / 2 * f / d, cx = cr.left + (SV.x + 1) / 2 * cr.width, cy = cr.top + (1 - SV.y) / 2 * cr.height;
-        if (SV.z < 1 && cx + hw > pr.left && cx - hw < pr.right && cy + hh > pr.top && cy - hh < pr.bottom) op = 0; }
-      const m = sp.material as THREE.SpriteMaterial; m.opacity += (op - m.opacity) * .35; } }
+      if (boxes.length) { SV.copy(sp.position).project(cam); const d = cam.position.distanceTo(sp.position), hw = sp.scale.x / 2 * f / d, hh = sp.scale.y / 2 * f / d, cx = cr.left + (SV.x + 1) / 2 * cr.width, cy = cr.top + (1 - SV.y) / 2 * cr.height;
+        if (SV.z < 1 && boxes.some(pr => cx + hw > pr.left && cx - hw < pr.right && cy + hh > pr.top && cy - hh < pr.bottom)) op = 0; }
+      const m = sp.material as THREE.SpriteMaterial; m.opacity = op ? m.opacity + (op - m.opacity) * .35 : 0; } }   // gone at once, back gently
   // the weak point marks follow the line bodies
   const S = st.show; for (const d of st.dummies) { if (d.move !== 'line') continue; let m = S.marks.get(d.u);
     if (!m && d.u.alive) { m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: .55, depthWrite: false })); S.root.add(m); S.marks.set(d.u, m); }

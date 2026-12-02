@@ -7,19 +7,25 @@ import type { Unit } from './data';
 import { UNIT } from './data';
 import { sfx } from './audio';
 import { keyText, fk, fixedKeys, chargeId } from './keys';
-import { KIT, NEW, FAMILY, chargedOf, type Charged, type NewAbility, type Slot, type Verb } from './kit';
+import { KIT, NEW, FAMILY, chargedOf, pulseAt, pulseFrom, type PulseFrom, type Charged, type NewAbility, type Slot, type Verb } from './kit';
+import { M } from './gfx';
+import { flashLamp } from './light';
+import { FIRE, TEAL, SICK } from './core/lamps';
+import * as T from './terrain';
 import { abilitiesOf, type Target } from './core/ability';
 import { shownKey } from './sides/table';
 
 /** Dials: how long C is held before the radial opens (s); the icon size in the row (px); how far away the charged move's sound carries (m). */
 export const KITSHOW = { radialT: .25, icon: 40, iconQ: 54, hear: 160, column: 16,
   /** For the tests: the last charged move this screen saw start (when, whose, how loud it came out here) and how many it has seen. */
-  seen: new WeakMap<Game, { n: number; t: number; kind: string; by: number; v: number; name: string }>() };
+  seen: new WeakMap<Game, { n: number; t: number; kind: string; by: number; v: number; name: string }>(),
+  /** For the tests (stage 15): each charged pulse this screen set off as a blast, by the body's id: where it went off (x, z) in order. */
+  pulses: new WeakMap<Game, Map<number, [number, number][]>>() };
 const off = (g: Game) => !!g.evq || g.noRender || typeof document === 'undefined';
 
 // ---------------------------------------------------------------- marks in the world
 interface Mark { m: THREE.Mesh; t: number; life: number; grow: number; s0: number; follow: Unit | null; y: number; spin: number }
-interface View { u: Unit; c: Charged; go: number; end: number; next: number; done: boolean }
+interface View { u: Unit; c: Charged; go: number; end: number; next: number; done: boolean; /** the line its pulses walk along, and how many have gone (as the rules: kit.ts pulseAt) */ from: PulseFrom; n: number }
 interface ShowState { marks: Mark[]; views: View[] }
 const SS = new WeakMap<Game, ShowState>();
 const RING = new THREE.RingGeometry(.86, 1, 40), COL = new THREE.CylinderGeometry(.5, .8, 1, 16, 1, true), DOME = new THREE.SphereGeometry(1, 20, 12);
@@ -62,7 +68,7 @@ export function showCharged(g: Game, u: Unit, c: Charged) {
   if (u !== g.me) mark(g, COL, F.col, p.x, (p.y || 0) + KITSHOW.column / 2, p.z, 1, 0, c.wind + .3, u, false)?.m.scale.set(1.4, KITSHOW.column, 1.4);
   mark(g, RING, F.col, p.x, (p.y || 0) + .1, p.z, 6, -5, c.wind, u);
   g.hud.damage(new THREE.Vector3(p.x, (p.y || 0) + UNIT[u.kind].headY + 1.2, p.z), `${F.name.toUpperCase()}: ${c.name.toUpperCase()}`, 'ko');
-  let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] }); const go = g.time + c.wind; S.views.push({ u, c, go, end: go + c.t, next: go, done: false });
+  let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] }); const go = g.time + c.wind; S.views.push({ u, c, go, end: go + c.t, next: go, done: false, from: pulseFrom(u), n: 0 });
   // stage 14: from 25 m off, a ring on the ground round the body and a slim column of the family's colour over it stay up through the whole
   // run, so the hold reads as well as the start (the driver's own view gets the screen edge and the name card instead: chargedHud)
   const all = c.wind + Math.max(.6, c.t);
@@ -93,9 +99,30 @@ export function kitView(g: Game, dt: number) {
       else if (c.kind === 'veil') { mark(g, DOME, col, u.pos.x, UNIT[u.kind].bodyY, u.pos.z, UNIT[u.kind].rad * 3, 2, .5); } }
     while ((c.kind === 'pulses' || c.kind === 'zap') && g.time >= w.next && w.next <= w.end + 1e-6) { w.next += c.every;
       if (c.kind === 'zap') { const o = g.units.filter(x => x.alive && x.team !== u.team && Math.hypot(x.pos.x - u.pos.x, x.pos.z - u.pos.z) < c.r).sort((a, b) => Math.hypot(a.pos.x - u.pos.x, a.pos.z - u.pos.z) - Math.hypot(b.pos.x - u.pos.x, b.pos.z - u.pos.z))[0]; if (o) mark(g, COL, col, o.pos.x, 1.5, o.pos.z, .5, 0, .2, null, false); continue; }
-      const x = c.at === 'ahead' ? u.pos.x + Math.sin(u.yaw) * c.ahead : u.pos.x, z = c.at === 'ahead' ? u.pos.z + Math.cos(u.yaw) * c.ahead : u.pos.z;
-      mark(g, RING, col, x, .12, z, .4, c.r, .4); if (Math.random() < .7) sfx.boom(g.vol(new THREE.Vector3(x, 0, z), 90) * .5); }
+      const [x, z] = pulseAt(u, c, w.from, w.n++);
+      // a wave round the body stays a ring on the ground; shells and spores landing ahead or below go off as a real blast (stage 15)
+      if (c.at === 'self') { mark(g, RING, col, x, .12, z, .4, c.r, .4); if (Math.random() < .7) sfx.boom(g.vol(new THREE.Vector3(x, 0, z), 90) * .5); }
+      else { pulseBurst(g, KIT[u.kind]?.side ?? 0, x, z, c.r); let R = KITSHOW.pulses.get(g); if (!R) KITSHOW.pulses.set(g, R = new Map()); const l = R.get(u.id) || []; if (w.n === 1) l.length = 0; l.push([x, z]); R.set(u.id, l); } }
   }
+}
+
+/** How a charged move's pulse goes off (stage 15): the grenade's blast drawn again (src/game.ts explode: fire and smoke, thrown chips, the
+ *  inked flash, a scorch, a lamp flash and the bang), made from the show's own pool helpers (src/hitfx.ts) so it draws no seeded dice.
+ *  `flash` and `scorch` are times the blast's radius, `chips` and `puffs` how many, `shake` how hard a blast at the camera shakes it. */
+export const PULSE_FX = { flash: 1.1, scorch: 1.2, chips: 6, puffs: 5, shake: .45, hear: 120 };
+/** One pulse going off at x, z with radius r, in the side's look: Ironhold fire and soot, Veyl light and crystal, Gloam acid. */
+function pulseBurst(g: Game, side: number, x: number, z: number, r: number) {
+  if (off(g)) return; const fx = g.fx, P = PULSE_FX, y = T.h(x, z), rr = (a: number, b: number) => a + Math.random() * (b - a);
+  const hot = side === 2 ? M.gGlow : side === 1 ? M.cyan : M.fireD, body = side === 2 ? M.gS : side === 1 ? M.teal : M.fire, smoke = side === 2 ? M.gGlow : side === 1 ? M.indigoL : M.soot, chip = side === 2 ? M.gH : side === 1 ? M.crys : M.rock;
+  const p = new THREE.Vector3(x, y + .6, z);
+  for (let i = 0; i < P.puffs; i++) { const a = i / P.puffs * 6.283 + rr(-.3, .3), s = rr(1.2, 2.2); fx.puff(p, r * .5, body, Math.cos(a) * s, rr(1, 2), Math.sin(a) * s, .55); }
+  for (let i = 0; i < 3; i++) fx.puff(p, r * .4, hot, rr(-1, 1), rr(1.4, 2.4), rr(-1, 1), .4);
+  for (let i = 0; i < 4; i++) fx.puff(new THREE.Vector3(x + rr(-1, 1), y + 1.1, z + rr(-1, 1)), r * .55, smoke, rr(-.8, .8), rr(1.2, 2), rr(-.8, .8), 1.1);
+  for (let i = 0; i < P.chips; i++) fx.bit(p, .26, chip, rr(-5, 5), rr(4, 8), rr(-5, 5), 1.2);
+  fx.star(new THREE.Vector3(x, y + 1, z), r * P.flash * .5, side === 2 ? 3 : side === 1 ? 2 : 1, .16);
+  if (side === 2) fx.splat(x, z, r * .5); else fx.decal(x, z, r * P.scorch, side === 1 ? 3 : 0, 30);
+  flashLamp(x, y + 1.4, z, r * 4 + 8, side === 2 ? SICK : side === 1 ? TEAL : FIRE, .45);
+  const v = g.vol(p, P.hear); g.shake = Math.max(g.shake, Math.min(1, g.vol(p)) * P.shake); g.vol(p, P.hear); sfx.boom(v * .8);
 }
 
 // ---------------------------------------------------------------- icons, drawn by hand

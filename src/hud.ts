@@ -21,13 +21,22 @@ import { sideCross } from './sides/show';
 import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
-import { deathCard, deathLine, feelHud, lostStatic } from './feel';
+import { deathCard, deathLine, feelHud, lostStatic, deathTag, DEATH_VIEW, wallBetween } from './feel';
 import { OPT, flashK, famOf, shapeFor, crossSvg, colorSet } from './options';
 import { sayLine } from './subs';
 import { FlowShow, pingMap } from './flowshow';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
+/** An enemy body's health bar and side pip over it while the crosshair is near it (stage 15): within `deg` degrees of the crosshair anywhere
+ *  from its feet to its bar, out to `reach` metres, with nothing between (the ground, rock, a building or cover: src/feel.ts wallBetween). */
+export const AIM_BAR = { deg: 3, reach: 80 };
+const AIM_D = new THREE.Vector3(), AIM_E = new THREE.Vector3();
+function aimedAt(g: Game, u: Unit) {
+  const ox = u.pos.x - AIM_E.x, oz = u.pos.z - AIM_E.z, y0 = (u.pos.y || 0) + (u.alt || 0), top = UNIT[u.kind].headY + .95, lim = Math.cos(AIM_BAR.deg * Math.PI / 180); let on = false;
+  for (let i = 0; i <= 4 && !on; i++) { const oy = y0 + top * i / 4 - AIM_E.y; if ((ox * AIM_D.x + oy * AIM_D.y + oz * AIM_D.z) / Math.hypot(ox, oy, oz) >= lim) on = true; }
+  return on && !wallBetween(g, AIM_E.x, AIM_E.y, AIM_E.z, u.pos.x, y0 + (UNIT[u.kind].bodyY ?? 1), u.pos.z);
+}
 interface Floater { el: HTMLElement; pos: THREE.Vector3; t: number; life: number; cls: string; word: string; n: number; bump: number; /** A damage number: its running total, whether any of it was a weak-point hit, and when it last grew. */ sum?: number; crit?: boolean; at?: number }
 /** Hit feedback dials: how long rapid hits on one body keep adding to one number, how near (m) two hits must land to count as one body,
  *  how long weak-point hits keep climbing the bell and how many steps it climbs, and how long the kill mark holds. */
@@ -268,6 +277,7 @@ export class Hud {
     // effects
     this.dirA = Math.max(0, this.dirA - dt * 1.1); this.$('hurtDir').style.opacity = this.dirA.toFixed(2); this.hurtA = Math.max(0, this.hurtA - dt * 1.2); this.$('hurt').style.opacity = (this.hurtA + (me.hp / me.maxHp < .3 ? .25 + Math.sin(now * 6) * .1 : 0)).toFixed(2);
     this.feel(g, cv);   // stage 8b: low health edge, break flash and mark, death card
+    this.killTag(g, cam);   // stage 15: the tag over the killer while the body is lost
     if (this.hitT > 0) { this.hitT -= dt; this.$('hitm').style.opacity = this.hitT > 0 ? '1' : '0'; }
 
     // world-anchored bars
@@ -279,8 +289,13 @@ export class Hud {
     // the minimap top left (down to 240), so a building near the top of the screen does not write over them.
     const lab = (p: THREE.Vector3, y: number, html: string) => { if (li >= this.labs.length) return; const q = new THREE.Vector3(p.x, y, p.z); if (!this.project(q, cam)) return; const l = this.labs[li]; l.hidden = false; const lx = Math.max(150, Math.min(this.W - 150, V.x)); l.style.transform = `translate(${lx.toFixed(1)}px,${Math.max(lx > this.W - 400 ? 400 : lx < 330 ? 240 : 130, V.y).toFixed(1)}px)`; const k = 'l' + li; if (this.cache.get(k) !== html) { this.cache.set(k, html); l.firstElementChild!.innerHTML = html; } li++; };
     if (g.seam) lab(V.set(g.seam.x, 0, g.seam.z).clone(), 3, `<div class="mark ping out">Rich seam · ${Math.round(Math.hypot(g.seam.x - me.pos.x, g.seam.z - me.pos.z))}m</div>`);
+    // stage 15: in first person an enemy body near the crosshair (AIM_BAR.deg, out to AIM_BAR.reach m, not behind ground or a wall) shows its
+    // health bar and its side's pip even at full health and past the usual 40 m
+    const aimOn = !cv && !tab && me.alive && g.staticT <= 0; if (aimOn) { cam.getWorldDirection(AIM_D); AIM_E.setFromMatrixPosition(cam.matrixWorld); }
     for (const u of g.units as Unit[]) {
       if (!u.alive || u === me && !tab && !cv || !u.obj.visible) continue; const d = u.pos.distanceTo(ref), sel = cv && C.sel.has(u);
+      const aimed = aimOn && u.team !== g.myTeam && !isFriend(u.team, g.myTeam) && d <= AIM_BAR.reach && aimedAt(g, u);
+      if (aimed) { const y = UNIT[u.kind].headY + .75; if (u.maxShield && u.shield > 0) bar(u.pos, y + .22, u.shield / u.maxShield, 'hb s'); bar(u.pos, y, u.hp / u.maxHp, 'hb e pip s' + fac(u.team)); continue; }
       if (u.pilot && u !== me && g.names[u.pilot] && d < (u.team === g.myTeam ? 120 : 30)) lab(u.pos, UNIT[u.kind].headY + 1.25, `<div class="mark out" style="color:var(--yel)">${g.names[u.pilot]}</div>`);
       if (!tab && !sel && d > Math.max(70, cv ? C.h * 2.2 : 0)) continue;
       if (u.status && u.status.length && si < this.sts.length) { const w = statusWords(u); if (w) { V.set(u.pos.x, UNIT[u.kind].headY + 1.15, u.pos.z); if (this.project(V, cam)) { const t = this.sts[si++]; t.hidden = false; t.style.transform = `translate(${V.x.toFixed(1)}px,${V.y.toFixed(1)}px)${zsc}`; const cls = 'st ' + w[1]; if (t.className !== cls) t.className = cls; if (t.textContent !== w[0]) t.textContent = w[0]; } } }
@@ -348,6 +363,26 @@ export class Hud {
     const c = cv ? null : deathCard(g); let e = this.dcEl;
     if (c && !e) { e = this.dcEl = document.createElement('div'); e.id = 'deathcard'; this.root.appendChild(e); }
     if (e) { const lost = !!c && g.staticT > 0 && !!g.me && !g.me.alive, key = c ? c.at + '|' + c.lines.join('|') + (lost ? '|lost' : '') : ''; if (this.cache.get('dc') !== key) { this.cache.set('dc', key); e.className = 'deathcard' + (c ? ' s' + Math.max(0, c.side) : ''); e.innerHTML = ''; if (c) { const [a, ...rest] = c.lines; const b = document.createElement('b'); b.textContent = a; e.appendChild(b); for (const l of rest) { const d = document.createElement('div'); d.textContent = l; e.appendChild(d); } if (lost) { const p = document.createElement('p'); p.textContent = 'Press Space to take the next body now.'; e.appendChild(p); } } } e.hidden = !c; }
+  }
+  // ---- stage 15: the killer's tag while the body is lost (src/feel.ts deathTag): "KILLER · name · n m" in its side's colour, drawn over
+  // everything (so it shows through walls) at the killer's place on the screen; when the killer is off the screen or behind the camera the tag
+  // is pinned to the screen's edge (DEATH_VIEW.edge pixels in) in the killer's direction, with an arrow pointing the way.
+  private ktEl: HTMLElement | null = null;
+  private killTag(g: Game, cam: THREE.Camera) {
+    const t = deathTag(g); let e = this.ktEl; if (!t) { if (e && !e.hidden) e.hidden = true; return; }
+    if (!e) { e = this.ktEl = document.createElement('div'); e.id = 'killTag'; e.innerHTML = '<i></i><span></span>'; this.root.appendChild(e); }
+    const txt = `KILLER · ${t.name} · ${t.dist} m`, sp = e.lastElementChild as HTMLElement; if (sp.textContent !== txt) sp.textContent = txt;
+    // the killer in the camera's own space: in front when z is below 0
+    cam.updateMatrixWorld(); V.set(t.x, t.y, t.z).applyMatrix4(cam.matrixWorldInverse); const front = V.z < -.1; V.set(t.x, t.y, t.z).project(cam);
+    let nx = V.x, ny = V.y; if (!front) { nx = -nx; ny = -ny; if (Math.hypot(nx, ny) < 1e-3) ny = -1; }   // behind: the way to turn is the other side
+    const W = this.W, H = this.H, hx = W / 2 - DEATH_VIEW.edgeX, hy = H / 2 - DEATH_VIEW.edgeY; let x = nx * W / 2, y = -ny * H / 2, pin = !front || Math.abs(x) > hx || Math.abs(y) > hy;
+    if (pin) { const k = Math.min(hx / Math.max(1e-6, Math.abs(x)), hy / Math.max(1e-6, Math.abs(y))); if (!front || k < 1) { x *= k; y *= k; } }
+    const cls = 'killtag s' + t.side + (pin ? ' pin' : ''); if (e.className !== cls) e.className = cls; e.hidden = false;
+    e.style.transform = `translate(${(x + W / 2).toFixed(1)}px,${(y + H / 2).toFixed(1)}px)`;
+    // the arrow sits just outside the words' box, on the side toward the killer
+    { const a = Math.atan2(y, x), c = Math.cos(a), s = Math.sin(a), r = Math.min(sp.offsetWidth / 2 / Math.max(1e-3, Math.abs(c)), sp.offsetHeight / 2 / Math.max(1e-3, Math.abs(s))) + 16;
+      (e.firstElementChild as HTMLElement).style.transform = `translate(${(c * r).toFixed(1)}px,${(s * r).toFixed(1)}px) translate(-50%,-50%) rotate(${a.toFixed(3)}rad)`; }
+    e.dataset.pin = pin ? '1' : '0';
   }
   /** The death card's text as shown (for the tests): empty when none. */
   deathText() { return this.dcEl && !this.dcEl.hidden ? this.dcEl.innerText || this.dcEl.textContent || '' : ''; }

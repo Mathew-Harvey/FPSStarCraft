@@ -2,6 +2,7 @@
 // match runs on a host and both halves are its clients (the same path as online). For one body of each side and role (15 bodies):
 //  - the body is made 25 m from the other player's body, and driven in its half;
 //  - C and E each fire: the icon for that slot shows its wait as a wipe (--cd above 0) in the driver's kit row;
+//  - (stage 15) a Line body's charged move whose shells land ahead draws a blast for each, walking along the aim it started with;
 //  - Q at a full meter starts the charged move: the meter empties (the ring's wipe goes back to full), and the start is seen and heard in
 //    BOTH halves: each half's record (KITSHOW.seen) counts it, names the move, and says how loud its sound came out there (above 0 at 25 m);
 //  - the host's own meter (the one that counts) is what the move needs: a half that fakes a full meter while the host's is empty gets nothing.
@@ -90,6 +91,7 @@ async function charged(drv, kind, side, role) {
   await until(([drv]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv); return !!row?.querySelector('[data-slot="q"].on'); }, [drv], 30000);   // the row has drawn the full meter
   const ring0 = await cell(drv, 'q');
   const tq = await p.evaluate(() => __ore.split().host.time); await tap(drv, 'KeyQ');
+  await until(([drv]) => { const H = __ore.split().host, D = drv ? __ore.game2() : __ore.game, r = __ore.kit.kitState(H).runs.find(q => q.u.id === D.me.id); if (r) window.__runFrom = r.from; return !!r; }, [drv], 20000);   // the host's run: where it started and its aim (stage 15)
   if (SHOTS) { // the start as the other half sees it (the column and the closing ring), then mid-effect; the driver's half is the first person view
     const c = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r], [side, role]), tag = `${NAMES[side].toLowerCase()}-${role.toLowerCase()}-${kind}-${drv ? 'p2' : 'p1'}`;
     await until(([drv, n]) => ((__ore.kit.KITSHOW.seen.get(drv ? __ore.game : __ore.game2()) || { n: 0 }).n > n), [drv, pre.v], 20000); await p.screenshot({ path: `${SHOTS}/charged-${tag}-start.jpg`, quality: 80 });
@@ -108,6 +110,14 @@ async function charged(drv, kind, side, role) {
   await until(([drv]) => { const row = [...document.querySelectorAll('#abil')].find(e => e.closest('.hud') && e.closest('.hud').classList.contains('p2') === !!drv), c = row?.querySelector('[data-slot="q"]'); return !!c && (parseFloat(c.style.getPropertyValue('--cd')) || 0) > .9; }, [drv], 30000);   // and the empty one
   const ring1 = await cell(drv, 'q');
   check(ring0 && ring1 && ring0.cd < .05 && ring0.on && ring1.cd > .9, `${NAMES[side]} ${role} (${kind}): the charged ring was full and lit before (${ring0?.cd}) and is empty after (${ring1?.cd})`);
+  // stage 15: a move whose shells land ahead walks them along the aim it had at the start, as the rules do: each blast this screen drew is
+  // `walk` metres past the one before on one straight line, the first `ahead` metres out from where the host's run started
+  { const c = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r], [side, role]);
+    if (c.kind === 'pulses' && c.at === 'ahead') { await until(t => __ore.split().host.time > t, tq + c.wind + c.t + .6, 240000);
+      const w = await p.evaluate(([drv]) => { const D = drv ? __ore.game2() : __ore.game, l = __ore.kit.KITSHOW.pulses.get(D)?.get(D.me.id) || [], f = window.__runFrom; if (l.length < 2 || !f) return { n: l.length, f: !!f };
+        const st = l.slice(1).map((q, i) => Math.hypot(q[0] - l[i][0], q[1] - l[i][1])), dir = [(l[l.length - 1][0] - l[0][0]), (l[l.length - 1][1] - l[0][1])], L = Math.hypot(...dir), off = Math.max(...l.map(q => Math.abs(((q[0] - l[0][0]) * dir[1] - (q[1] - l[0][1]) * dir[0]) / (L || 1))));
+        return { n: l.length, step: [Math.min(...st), Math.max(...st)].map(v => +v.toFixed(2)), off: +off.toFixed(2), first: +Math.hypot(l[0][0] - f.x, l[0][1] - f.z).toFixed(2), along: +((dir[0] * f.dx + dir[1] * f.dz) / (L || 1)).toFixed(3) }; }, [drv]);
+      check(w.n >= 10 && Math.abs(w.step[0] - c.walk) < .05 && Math.abs(w.step[1] - c.walk) < .05 && w.off < .05 && Math.abs(w.first - c.ahead) < 1 && w.along > .99, `${NAMES[side]} ${role} (${kind}): ${c.name}'s ${w.n} blasts walk ${w.step?.join(' to ')} m apart (${c.walk} m) on one line (${w.off} m off it) along the aim at the start (${w.along}), the first ${w.first} m out (${c.ahead} m)`); } }
   await until(t => __ore.split().host.time > t + 2, r0, 240000);   // (the next body is a new one: its checks look only at its own run, so this one's need not end first)
 }
 

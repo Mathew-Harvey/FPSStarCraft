@@ -17,6 +17,9 @@ export const FLOW_KEYS = { board: 'CapsLock', ping: 'KeyB', wheel: 'Digit5' };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const V = new THREE.Vector3();
 const SIDE_CLS = ['s0', 's1', 's2'];
+/** Where a ping mark keeps off the crosshair (stage 15): a mark within `wide` HUD pixels (of 1600 x 900) left or right of the middle and
+ *  `clear` above or below it is drawn with its words ending `clear` pixels above the middle (its icon over them), not on the crosshair. */
+export const PING_SHOW = { wide: 170, clear: 44 };
 /** A short word for each kind of mark, drawn in its icon. */
 const ICON: Record<string, string> = { foe: '!', bld: '#', drop: '+', ground: 'v', ore: 'o' };
 
@@ -36,7 +39,9 @@ export class FlowShow {
     // ping marks: in the world (first person) with a distance; the minimap draws its own (pingMap)
     const list = play && !g.tab ? pingsNow(g) : [], anchors = this.root.querySelector('#anchors') as HTMLElement | null; let n = 0;
     if (list.length && anchors && !cv) for (const p of list) { if (n >= 12) break; const y = p.kind === 'foe' ? (UNIT[(g.units.find(u => u.id === p.tid) as Unit | undefined)?.kind || 'linesman']?.headY ?? 2) + 1.4 : p.kind === 'bld' ? 6 : 1.6;
-      V.set(p.x, (g.units.find(u => u.id === p.tid)?.pos.y ?? 0) + y, p.z).project(cam); if (V.z > 1 || V.z < -1) continue; const x = Math.max(110, Math.min(W - 110, (V.x * .5 + .5) * W)), yy = (-Math.max(-.92, Math.min(.92, V.y)) * .5 + .5) * H;
+      V.set(p.x, (g.units.find(u => u.id === p.tid)?.pos.y ?? 0) + y, p.z).project(cam); if (V.z > 1 || V.z < -1) continue; const x = Math.max(110, Math.min(W - 110, (V.x * .5 + .5) * W)); let yy = (-Math.max(-.92, Math.min(.92, V.y)) * .5 + .5) * H;
+      // a mark over the crosshair is lifted clear of it (stage 15): its words end PING_SHOW.clear HUD pixels above the middle of the screen
+      if (Math.abs(x - W / 2) < PING_SHOW.wide && yy > H / 2 - PING_SHOW.clear && yy < H / 2 + PING_SHOW.clear) yy = H / 2 - PING_SHOW.clear;
       const e = this.marks[n] || (this.marks[n] = (() => { const d = document.createElement('div'); d.className = 'fping'; anchors.appendChild(d); return d; })()); n++;
       const d = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z)), cls = `fping k-${p.kind}${p.danger ? ' danger' : ''}`; if (e.className !== cls) e.className = cls;
       const CS = colorSet(), col = p.danger || p.kind === 'foe' ? CS.foe : CS.ping; e.style.setProperty('--pc', col); e.style.transform = `translate(${x.toFixed(1)}px,${yy.toFixed(1)}px)`;

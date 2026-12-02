@@ -177,7 +177,8 @@ export const FAMILY: Record<0 | 1 | 2, { name: string; col: number; css: string 
 /** What a charged move does. Every one winds up for `wind` seconds first (at least 0.6) with a loud sound and a sign over the body that
  *  every player near it can see, then:
  *   pulses   every `every` s for `t` s, a blast of `dmg` x worth on everything within `r` of `at` (the body itself, the ground `ahead`
- *            metres in front of it, or under it for a flier). `slow`: the share it slows them by for 1 s.
+ *            metres in front of it, or under it for a flier). `slow`: the share it slows them by for 1 s. With `at` 'ahead' the line is
+ *            the aim when the move starts (stage 15): the first blast lands `ahead` metres along it and each next one `walk` metres further.
  *   ring     one ring out to `r`: `dmg` x worth to each enemy, rooting them for `root` s and slowing them by `slow`.
  *   zap      every `every` s for `t` s, the nearest enemy within `r` takes `dmg` x worth.
  *   guard    for `t` s the body takes `k` less, every friend within `r` takes `k2` less.
@@ -186,15 +187,21 @@ export const FAMILY: Record<0 | 1 | 2, { name: string; col: number; css: string 
  *   veil     for `t` s the body is unseen and moves `k` faster; its hits heal it by `k2` of what they deal.
  *  `dmg` is a share of the body's own damage a second (dpsOf), so a costly body's move hits as much harder as its gun does. */
 export type ChargeKind = 'pulses' | 'ring' | 'zap' | 'guard' | 'shield' | 'heal' | 'veil';
-export interface Charged { name: string; kind: ChargeKind; wind: number; t: number; every: number; dmg: number; r: number; at: 'self' | 'ahead' | 'below'; ahead: number; slow: number; root: number; k: number; k2: number; blurb: string }
-const C = (name: string, kind: ChargeKind, o: Partial<Charged>, blurb: string): Charged => ({ name, kind, wind: .7, t: 0, every: 0, dmg: 0, r: 0, at: 'self', ahead: 0, slow: 0, root: 0, k: 0, k2: 0, ...o, blurb });
+export interface Charged { name: string; kind: ChargeKind; wind: number; t: number; every: number; dmg: number; r: number; at: 'self' | 'ahead' | 'below'; ahead: number; walk: number; slow: number; root: number; k: number; k2: number; blurb: string }
+const C = (name: string, kind: ChargeKind, o: Partial<Charged>, blurb: string): Charged => ({ name, kind, wind: .7, t: 0, every: 0, dmg: 0, r: 0, at: 'self', ahead: 0, walk: 0, slow: 0, root: 0, k: 0, k2: 0, ...o, blurb });
+/** Where a body stood and the way it aimed (as a flat unit step) when its charged move started. */
+export interface PulseFrom { x: number; z: number; dx: number; dz: number }
+export const pulseFrom = (u: { pos: { x: number; z: number }; yaw: number }): PulseFrom => ({ x: u.pos.x, z: u.pos.z, dx: Math.sin(u.yaw), dz: Math.cos(u.yaw) });
+/** Where a charged move's `i`th pulse (from 0) lands: on the body or under it as it is now, or, for 'ahead', on the line of the aim when the
+ *  move started (`from`): `ahead` metres along it for the first, `walk` metres further for each next one (the rules and the show both use this). */
+export function pulseAt(u: { pos: { x: number; z: number } }, c: Charged, from: PulseFrom, i: number): [number, number] { if (c.at !== 'ahead') return [u.pos.x, u.pos.z]; const d = c.ahead + c.walk * i; return [from.x + from.dx * d, from.z + from.dz * d]; }
 /** How much each charged move is worth, all together: the dial tools/fp.ts lead mode was measured against (see the report for stage 9a). */
 export const CHARGE_K = { worth: 1 };
 /** One per side and role. Damage numbers: `dmg` x the body's dps x CHARGE_K.worth per pulse; over the move that comes to about twice what the
  *  body would deal in the same time on a single target. */
 export const CHARGED: Record<0 | 1 | 2, Record<Role, Charged>> = {
   0: {
-    Line: C('Rolling Barrage', 'pulses', { wind: .8, t: 6, every: .5, dmg: 1, r: 3.5, at: 'ahead', ahead: 10 }, 'A siren, then shells walk the ground 10 m in front of you for 6 s.'),
+    Line: C('Rolling Barrage', 'pulses', { wind: .8, t: 6, every: .5, dmg: 1, r: 3.5, at: 'ahead', ahead: 10, walk: .75 }, 'A siren, then for 6 s shells walk the ground along your aim, from 10 m out to about 19 m.'),
     Flank: C('Quick Draw', 'zap', { wind: .6, t: 6, every: .3, dmg: .6, r: 22 }, 'For 6 s a second gun in your other hand snaps at the nearest enemy within 22 m.'),
     Heavy: C('Iron Wall', 'guard', { wind: .7, t: 7, k: .6, k2: .3, r: 9 }, 'Plates slam down: for 7 s you take 60% less and friends within 9 m take 30% less.'),
     Support: C('Shift Change', 'heal', { wind: .7, t: 6, k: .07, r: 12 }, 'Fresh crew: for 6 s every friend within 12 m mends 7% of its health a second.'),
@@ -208,7 +215,7 @@ export const CHARGED: Record<0 | 1 | 2, Record<Role, Charged>> = {
     Air: C('Falling Star', 'pulses', { wind: .9, t: 1.2, every: .4, dmg: 8, r: 4.5, at: 'below' }, 'A long falling note, then three crashes of light on the ground below you.'),
   },
   2: {
-    Line: C('Spore Volley', 'pulses', { wind: .7, t: 6, every: .5, dmg: 1, r: 3.5, at: 'ahead', ahead: 12 }, 'For 6 s the brood spits spore bursts onto the ground 12 m in front of you.'),
+    Line: C('Spore Volley', 'pulses', { wind: .7, t: 6, every: .5, dmg: 1, r: 3.5, at: 'ahead', ahead: 12, walk: .75 }, 'For 6 s the brood spits spore bursts that walk the ground along your aim, from 12 m out to about 21 m.'),
     Flank: C('Frenzy', 'veil', { wind: .6, t: 6, k: .4, k2: .4 }, 'For 6 s you go to ground in the noise: unseen, 40% faster, and your bites heal you by 40% of what they deal.'),
     Heavy: C('Rootquake', 'ring', { wind: .9, dmg: 9, r: 10, root: 2.5 }, 'The ground heaves: every enemy within 10 m is hurt and held by roots for 2.5 s.'),
     Support: C('Mend Bloom', 'heal', { wind: .7, t: 7, k: .06, r: 11, slow: .3 }, 'For 7 s a bloom heals every friend within 11 m by 6% a second and slows enemies in it.'),

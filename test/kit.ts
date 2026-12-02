@@ -149,7 +149,8 @@ if (!process.env.KIT_ONLY) { const PAIRS: [string, string][] = [['linesman', 'ga
   for (const side of [0, 1, 2]) for (const ro of ROLES) { const kind = Object.keys(KIT).find(k => KIT[k].side === side && KIT[k].role === ro && !['hauldrone', 'shaftmine', 'staketurret', 'stingerwalk', 'puffwalk', 'husk', 'pup', 'drifter', 'lookoutsac', 'hopper', 'surveyor', 'ferry', 'listener', 'choirmaster', 'grazer', 'tender', 'rigger', 'flakwalker'].includes(k))!;
     if (process.env.KIT_ONLY && !process.env.KIT_ONLY.split(',').includes(kind)) continue;
     C.push(kind);
-    // fill the meter by hand at the start, then press Q: the run must deal more than the plain fight
+    // fill the meter by hand at the start, then press Q: the run must deal more than the plain fight (a move whose shells walk ahead along
+    // the aim, stage 15, has its target 3 m past where the first one lands, inside the walk)
     const plain = fightQ(kind, false), q = fightQ(kind, true), c = (CHARGED as any)[side][ro];
     const dmgMove = c.kind === 'pulses' || c.kind === 'ring' || c.kind === 'zap';
     check(q.started && q.meter === 0 && (dmgMove ? q.dealt > plain.dealt * 1.25 : q.effect), `${NAMES[side]} ${ro} (${kind}): ${c.name} starts on Q at a full meter, empties it, and ${dmgMove ? `deals more (${Math.round(plain.dealt)} plain, ${Math.round(q.dealt)} with it in 10 s)` : 'puts its effect on'}`);
@@ -158,7 +159,7 @@ if (!process.env.KIT_ONLY) { const PAIRS: [string, string][] = [['linesman', 'ga
 function fightQ(kind: string, useQ: boolean) {
   seed = 11; const side = KIT[kind].side, { g, H, O } = match(side, side === 0 ? 2 : 0), [x, z] = open(g);
   const me = g.spawn(kind as Kind, H, x, z); if ((UNIT as any)[kind].air) me.alt = 4; g.possess(me, true); (g as any).safeT = 0;
-  const cq = (CHARGED as any)[side][KIT[kind].role], heal = cq.kind === 'heal', near = KIT[kind].role === 'Air' ? 0 : cq.at === 'ahead' ? 6 : 3, t = g.spawn(side === 0 ? 'mulcher' : 'linesman', O, x, z + near + 2); t.pilot = 99; t.hp = t.maxHp = 1e7;
+  const cq = (CHARGED as any)[side][KIT[kind].role], heal = cq.kind === 'heal', near = KIT[kind].role === 'Air' ? 0 : cq.at === 'ahead' ? cq.ahead + 1 : 3, t = g.spawn(side === 0 ? 'mulcher' : 'linesman', O, x, z + near + 2); t.pilot = 99; t.hp = t.maxHp = 1e7;
   let dealt = 0, started = false, effect = false; const dmg0 = g.damage.bind(g); (g as any).damage = (to: any, amt: number, from: any, crit?: boolean) => { const h0 = to.hp; const r = dmg0(to, amt, from, crit); if (from === me && to === t) dealt += Math.max(0, h0 - to.hp); return r; };
   kitState(g).meter.set(0, 1); let meter = 1; const half = me.maxHp * .4;   // a healing move is checked on a hurt body: its health must climb
   for (let f = 0; f < 300; f++) { t.pos.set(x, t.pos.y, z + near + 2); t.target = null; t.cd = 9; t.hp = 1e7; me.pos.x = x; me.pos.z = z; if (!heal) me.hp = me.maxHp; else if (f === 0) me.hp = half; g.yaw = 0; g.pitch = -.3; g.keys.clear(); g.lmb = false;

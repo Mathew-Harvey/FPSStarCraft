@@ -36,6 +36,11 @@ export const STEPS = { reach: 20, friend: .6, own: .5, perFrame: 6 };
 /** State cues: how long (s) after the driven body's hit a target's break still counts as the shooter's, how long the crosshair mark
  *  shows (s), and the share of health where Ironhold plate and a Gloam hide give way. */
 export const CUE = { mine: .5, mark: .4, half: .5 };
+/** The death camera's view of its killer (stage 15): when ground, rock, a building or cover stands on the line from the camera to the killer,
+ *  the camera rises in `step` metre tries up to `lift` metres until the line is clear (or the limit is reached), moving `rate` of the way
+ *  per second (eased). The killer's tag ("KILLER · name · n m") keeps its middle `edgeX` and `edgeY` HUD pixels (of 1600 x 900) from the
+ *  screen's sides when it is pinned there. */
+export const DEATH_VIEW = { lift: 3, step: .5, rate: 4, edgeX: 190, edgeY: 70 };
 
 /** One hit in the record: when (match time), `out` true for damage the driven body dealt, the other body's id, kind, side and the
  *  player's name if a person drove it, whether it was a weak point, and what did it. */
@@ -56,11 +61,11 @@ interface State {
   /** Each body's half step of its walk last frame. */ ph: WeakMap<Unit, number>;
   /** How dark the screen edge is for low health (0 none), and the shooter's break mark: until when (show clock) and whose side. */ low: number; /** The red edge of low health (0 none to 1). */ red: number; markT: number; markSide: number;
   /** The driven body's own break flash: until when, and its side. */ flashT: number; flashSide: number;
-  /** The death camera's last view (deathCam). */ dv: { yaw: number; pitch: number; k: number; face: number; facePitch: number };
+  /** The death camera's last view (deathCam). */ dv: { yaw: number; pitch: number; k: number; face: number; facePitch: number; lift: number; want: number; at: number; lt: number; clear: boolean };
   /** This game's wall check, made once (src/audio.ts keeps its answers per check). */ wall: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean;
 }
 const ST = new WeakMap<Game, State>();
-const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, red: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0, dv: { yaw: 0, pitch: 0, k: 0, face: 0, facePitch: 0 }, wall: (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) }); return s; };
+const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, red: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0, dv: { yaw: 0, pitch: 0, k: 0, face: 0, facePitch: 0, lift: 0, want: 0, at: -1, lt: 0, clear: true }, wall: (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) }); return s; };
 const sideOf = (t: Unit | Building) => fac(t.team);
 const kindName = (t: Unit | Building) => isUnit(t) ? UNIT[t.kind]?.name || t.kind : BLD[(t as Building).kind]?.name || (t as Building).kind;
 /** A plain word for a body's attack: the gun's name for an Ironhold gun, the style's word for a Veyl or Gloam weapon. */
@@ -135,11 +140,24 @@ const ease = (x: number) => { const a = Math.max(0, Math.min(1, x)); return a * 
  *  face its killer (DEATH), for show. Returns the view it set, or null when it did nothing. */
 export function deathCam(g: Game, cam: { position: { x: number; y: number; z: number }; rotation: { set: (x: number, y: number, z: number, o: string) => unknown } }) {
   if (off(g)) return null; const c = lostCard(g); if (!c || g.cmd.on) return null;
-  const k = ease((g.pipe.time - c.at - DEATH.noise) / DEATH.turn); cam.position.y -= DEATH.sink * k;
-  const [x, y, z] = killerAt(g, c), dx = x - cam.position.x, dz = z - cam.position.z, face = Math.hypot(dx, dz) > .5 ? Math.atan2(dx, dz) : g.yaw, fp = Math.atan2(y - cam.position.y, Math.hypot(dx, dz) || 1);
-  let d = face - g.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const DV = st(g).dv;
+  const k = ease((g.pipe.time - c.at - DEATH.noise) / DEATH.turn), DV = st(g).dv; cam.position.y -= DEATH.sink * k;
+  const [x, y, z] = killerAt(g, c), kb = c.kid ? g.buildings.find(o => o.id === c.kid) || null : null;
+  // the camera rises (up to DEATH_VIEW.lift m, eased) when the straight line to the killer is blocked, to the first height that sees it
+  if (DV.at !== c.at) { DV.at = c.at; DV.lift = 0; DV.want = 0; DV.lt = g.pipe.time; }
+  { const V = DEATH_VIEW, cx = cam.position.x, cy = cam.position.y, cz = cam.position.z; let want = V.lift, clear = false;
+    for (let h = 0; h <= V.lift + 1e-6; h += V.step) if (!wallBetween(g, cx, cy + h, cz, x, y, z, kb)) { want = h; clear = true; break; }
+    const dt = Math.max(0, Math.min(.1, g.pipe.time - DV.lt)); DV.lt = g.pipe.time; DV.want = want; DV.clear = clear;
+    DV.lift += (want - DV.lift) * Math.min(1, dt * V.rate); cam.position.y += DV.lift; }
+  const dx = x - cam.position.x, dz = z - cam.position.z, face = Math.hypot(dx, dz) > .5 ? Math.atan2(dx, dz) : g.yaw, fp = Math.atan2(y - cam.position.y, Math.hypot(dx, dz) || 1);
+  let d = face - g.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
   DV.yaw = g.yaw + d * k; DV.pitch = g.pitch + (Math.max(-.6, Math.min(.6, fp)) - g.pitch) * k; DV.k = k; DV.face = face; DV.facePitch = fp;
   cam.rotation.set(DV.pitch, DV.yaw + Math.PI, 0, 'YXZ'); return DV;
+}
+/** The tag drawn over the killer while the body is lost (src/hud.ts killTag): where to point it (the killer's middle, raised a little), its
+ *  side (for the colour), its kind's name and how far it is from where the body died (m). Null when the body is not lost or the killer is not known. */
+export function deathTag(g: Game): { x: number; y: number; z: number; side: number; name: string; dist: number } | null {
+  if (off(g)) return null; const c = lostCard(g); if (!c || g.cmd.on || !c.kind) return null; const [x, y, z] = killerAt(g, c);
+  return { x, y: y + .6, z, side: Math.max(0, c.side), name: c.kind, dist: Math.round(Math.hypot(x - c.x, z - c.z)) };
 }
 /** The death camera's last view (for tests): its yaw and pitch, how far through the turn, and the yaw that faces the killer. */
 export const deathView = (g: Game) => ({ ...st(g).dv });
@@ -148,8 +166,9 @@ export function deathLine(g: Game): DeathCard | null { const c = ST.get(g)?.card
 
 // ---------------------------------------------------------------- walls between the ear and a sound
 /** True when ground, a rock, a building or a piece of cover stands between two points. The game's own sight and terrain checks, no
- *  dice. The last metre and a half before the source is left out, so what a sound comes from (a wall it hits) does not hide it. */
-export function wallBetween(g: Game, ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+ *  dice. The last metre and a half before the source is left out, so what a sound comes from (a wall it hits) does not hide it. `skip`: a
+ *  building left out (the killer itself, when the death camera looks for it). */
+export function wallBetween(g: Game, ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip: Building | null = null) {
   const dx = bx - ax, dz = bz - az, dy = by - ay, L = Math.hypot(dx, dz); if (L < 2) return false;
   const e = (L - 1.5) / L, ex = ax + dx * e, ey = ay + dy * e, ez = az + dz * e;
   // the ground: seven points along the line, and a rise of more than 0.4 m over it
@@ -161,7 +180,7 @@ export function wallBetween(g: Game, ax: number, ay: number, az: number, bx: num
   }
   // buildings: the line through the box of one, under its roof
   for (const b of g.buildings) {
-    if (!b.alive || b.air) continue; let t0 = 0, t1 = e; const lo = [b.pos.x - b.hx, b.pos.z - b.hz], hi = [b.pos.x + b.hx, b.pos.z + b.hz], o = [ax, az], d = [dx, dz];
+    if (!b.alive || b.air || b === skip) continue; let t0 = 0, t1 = e; const lo = [b.pos.x - b.hx, b.pos.z - b.hz], hi = [b.pos.x + b.hx, b.pos.z + b.hz], o = [ax, az], d = [dx, dz];
     for (let k = 0; k < 2 && t0 <= t1; k++) { if (Math.abs(d[k]) < 1e-6) { if (o[k] < lo[k] || o[k] > hi[k]) t1 = -1; continue; } let a = (lo[k] - o[k]) / d[k], c = (hi[k] - o[k]) / d[k]; if (a > c) { const q = a; a = c; c = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, c); }
     if (t0 <= t1 && ay + dy * (t0 + t1) / 2 < b.pos.y + (b.alt || 0) + b.h) return true;
   }
@@ -227,4 +246,4 @@ export function feelHud(g: Game) {
 }
 
 // for tests and pictures: the death camera's view and the dials
-if (typeof window !== 'undefined') (window as any).__feel = { deathView, feelHud, DEATH, LOW_RED, CARD, deathAt: (g: Game) => ST.get(g)?.card?.at ?? -1 };
+if (typeof window !== 'undefined') (window as any).__feel = { deathView, deathTag, wallBetween, feelHud, DEATH, DEATH_VIEW, LOW_RED, CARD, deathAt: (g: Game) => ST.get(g)?.card?.at ?? -1 };

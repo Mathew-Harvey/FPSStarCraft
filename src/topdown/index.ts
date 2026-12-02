@@ -15,7 +15,7 @@ import { belt } from './belt';
 import { mini } from './minimap';
 import { plates } from './plates';
 import { rings } from './rings';
-import { airFrame } from './air';
+import { airFrame, airDraw } from './air';
 import { aim, castFlash, holdAim } from './aim';
 import './prefs';
 import './swde';
@@ -68,6 +68,8 @@ export interface TopHooks {
   steer?: (g: Game, C: Command, dt: number, P: Set<string>) => void;
   /** Stage E. Command.view(), after the look: hit flashes, stars, numbers and words from above. */
   juice?: (g: Game, C: Command, s: number) => void;
+  /** Stage X1. Game.render, just before (true) and just after (false) the 3D draw: fliers from above drawn at their ground size. */
+  draw?: (g: Game, before: boolean) => void;
   [k: string]: any;
 }
 let lastT = 0;
@@ -76,4 +78,5 @@ export const TOP: TopHooks = {
   ground: (g, on) => { const t = g.pipe.time, dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t; airFrame(g, on); rings(g, on); aim(g, on, dt); },
   mark, paths, cursor, pan, follow, lifted, kick, steer,
   juice: (g, C, s) => { hitsFrame(g, C, s); juice(g, C, s); },   // stage S: hits that keep the body in sight (hits.ts), then stage E's juice
+  draw: airDraw,   // stage X1: fliers from above at their ground size, for the draw only (air.ts)
 };

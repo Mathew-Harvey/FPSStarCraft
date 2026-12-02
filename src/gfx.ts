@@ -305,7 +305,9 @@ void main(){
   // counts: a Hopper's or a Gadfly's hull is kit paint the Ironhold yard shares (uFig 0 or .5), not a body's own skin.
   if(uTop>0.){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
     for(int i=0;i<8;i++){ vec4 S=uTopS[i]; vec2 Y=uTopSY[i]; if(S.w>=0.||vW.y<Y.x+3.4) continue; vec2 gp=vW.xz+sd.xz*((vW.y-Y.y)/max(-sd.y,.05)); cut=max(cut,-S.w*(1.-smoothstep(.55,1.,length(gp-S.xy)/S.z))); }
-    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.36,cut)) discard; } }
+    // (stage X3) a coarser, lighter screen: a 12 px grid keeping about a fifth. Each kept dot carries its own ink ring (a step in depth), so
+    // a fine grid turns the patch into a dark net; on a coarse one the crew under it shows as bodies.
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(12.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.25,cut)) discard; } }
 #endif
 #ifdef CLIFF
   // A mesa is one huge slow curve, so a fine wobble on its shadow edge turns into a field of speckle. Break it in big brush shapes instead.

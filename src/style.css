@@ -817,7 +817,9 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .hurt i{position:absolute;inset:0;opacity:0;--c:var(--yel);background:radial-gradient(ellipse at center,transparent 48%,var(--c) 100%)}
 .hurt i.s1{--c:var(--cyan)} .hurt i.s2{--c:#b8f04a}
 .hud.slim .hurt{opacity:1!important;background:none}
-.hud.slim .hurt::before,.hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
+.hud.slim .hurt::before,/* stage 14: the red edge of low health (src/feel.ts LOW_RED): clear in the middle, deep red at the edge; opacity set each frame */
+.hurt .lowred{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 36%,rgba(190,10,8,.55) 62%,rgba(230,14,10,.95) 88%,#f0140e 100%)}
+.hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
 .hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 44%,rgba(8,5,12,.62) 72%,rgba(6,4,10,.94) 100%);opacity:var(--low,0);transition:opacity .35s}
 .hud.slim .hurt::after{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,30,.6) 100%);opacity:var(--hurt,0)}
 /* the shooter's mark when its hit broke a guard: a broken ring round the crosshair in the target's side's colour, for 0.4 s */
@@ -827,9 +829,11 @@ body.touch .hud.slim .lootslots{bottom:96px}
 /* dead in first person: only the minimap stays up, with its line to the killer */
 .hud.slim.dead #hudMain>:not(.mini){display:none!important}
 /* the death card: small, lower centre-left, never over the crosshair; shown only while dead */
-.deathcard{left:21%;top:64%;width:410px;padding:7px 12px 8px 11px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--yel);box-shadow:3px 3px 0 var(--ink);font-size:16px;line-height:1.3;color:var(--paper)}
+/* stage 14: large and centred low, the text at 15 px or more on a 1280 x 720 screen (the HUD is drawn at 1600 x 900 and scaled) */
+.deathcard{left:50%;top:58%;transform:translateX(-50%);width:720px;padding:12px 20px 14px 18px;background:rgba(14,13,20,.86);border:3px solid var(--ink);border-left:10px solid var(--yel);box-shadow:4px 4px 0 var(--ink);font-size:22px;line-height:1.32;color:var(--paper)}
+.deathcard p{margin:8px 0 0;font-size:20px;color:var(--yel)} .deathcard.s1 p{color:var(--cyan)} .deathcard.s2 p{color:#b8f04a}
 .deathcard.s1{border-left-color:var(--cyan)} .deathcard.s2{border-left-color:#b8f04a}
-.deathcard b{display:block;font-size:19px;letter-spacing:.02em;margin-bottom:2px}
+.deathcard b{display:block;font-size:28px;letter-spacing:.02em;margin-bottom:4px}
 .deathcard div{color:#d9cfb8}
 .hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
 /* ---- end stage 8b */
@@ -957,10 +961,11 @@ body.inRange #hud .play,body.inRange #hud .qm,body.inRange #hud .res{display:non
 .fwheel .fw{position:absolute;left:0;top:0;padding:6px 14px 7px;background:rgba(14,13,20,.9);border:3px solid var(--ink);border-left:6px solid var(--sc);font-size:19px;font-weight:700;white-space:nowrap;color:var(--paper)}
 .fwheel .fw.on{background:var(--sc);color:var(--ink)} .fwheel.s1 .fw{border-radius:12px;border:2px solid var(--sc)} .fwheel.s2 .fw{border-radius:18px 6px}
 .fwheel .fwmid{position:absolute;left:0;top:0;transform:translate(-50%,34px);font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:#d9cfb8;text-shadow:0 2px 0 var(--ink);white-space:nowrap}
-.fswap{left:calc(21% + 430px);top:64%;width:300px;padding:7px 12px 8px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--sc);font-size:17px;color:var(--paper)}
+.fswap{left:calc(50% + 375px);top:58%;width:300px;padding:7px 12px 8px;background:rgba(14,13,20,.84);border:3px solid var(--ink);border-left:7px solid var(--sc);font-size:17px;color:var(--paper)}
 .fswap b{display:block;font-family:var(--display);font-weight:400;font-size:20px;text-transform:uppercase;color:var(--sc)} .fswap div{padding:2px 4px} .fswap div.on{background:var(--sc);color:var(--ink)}
 .fswap div .k{font-size:13px;padding:0 5px;margin-right:6px} .fswap small{opacity:.8} .fswap p{margin:5px 0 0;font-size:14px;color:#d9cfb8} .fswap p .k{font-size:12px;padding:0 4px}
 .hud.cmdv .fswap,.hud.cmdv .fwheel{display:none!important}
+#game.split .fswap{left:50%;transform:translateX(-50%);top:79%}   /* a half is too narrow for the swap list beside the death card: it goes under it */
 .fcount{left:50%;top:9%;transform:translateX(-50%);font-family:var(--display);font-size:96px;line-height:1;color:var(--sc);text-shadow:4px 4px 0 var(--ink),-3px -3px 0 var(--ink);animation:fcn .5s cubic-bezier(.2,1.6,.4,1) both}
 @keyframes fcn{from{transform:translateX(-50%) scale(1.8);opacity:0}}
 .feed div.pg{border-left-color:var(--ping,var(--yel))} .feed div.co{border-left-color:var(--teal)}

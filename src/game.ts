@@ -23,7 +23,7 @@ import { ENV, hourOf, matchHour, matchWeather, lampsBegin, lamp, flashLamp, lamp
 import type { Mission } from './campaign';
 import type { Net } from './net';
 import { HitFx, Surface, FREEZE } from './hitfx';
-import { logHit, onDeath, noteMine, tickFeel, ownStep, meleeKind } from './feel';
+import { logHit, onDeath, noteMine, tickFeel, ownStep, meleeKind, lostStatic, deathCam } from './feel';
 import { unitRule, bldRule, factionRule, DEFAULTS, HIT_FILTERS, type Hit } from './core/registry';
 import './factions';
 import { plainBody } from './core/plain';
@@ -744,7 +744,7 @@ export class Game {
       // the call-out wheel (stage 13, src/flow.ts): held, the mouse picks a line instead of turning the view
       if (this.me && !this.evq) { wheelInput(this, this.keys.has('Digit5') && this.me.alive && this.staticT <= 0 && !this.cmd.on && !this.tab, this.mdx, this.mdy, dtReal); if (wheelOf(this).open) this.mdx = this.mdy = 0; }
       // the body lost: the death card's "Swap to" pick is taken at once with the use key or Space (stage 13), else the nearest comes when the static clears
-      if (this.staticT > 0) { const pick = this.me && !this.cmd.on ? swapInput(this, P, useId()) : null; if (pick) { this.staticT = 0; this.jumpCd = 0; this.safeT = Math.max(this.safeT, DRIVE.safe); this.possess(pick, true); sfx.jump(); this.pipe.flash = .4; } else { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); } }
+      if (this.staticT > 0) { const pick = this.me && !this.cmd.on ? swapInput(this, P, useId()) : null; if (pick) { this.staticT = 0; this.jumpCd = 0; this.safeT = Math.max(this.safeT, DRIVE.safe); this.possess(pick, true); sfx.jump(); this.pipe.flash = .4; } else if (this.me && !this.me.alive && !this.cmd.on && (P.has('Space') || P.has(useId()))) { this.staticT = 0; this.respawn(); /* the death view skipped with nobody to swap to: the nearest body now */ } else { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); } }
       else if (this.me?.alive && !this.tab && !this.cmd.on) this.updatePlayer(dt, P);
       // Who is leading from the ground this tick: this screen's own body offline, every driven body on a server.
       { const L = this.leads; L.length = 0; const me = this.me; if (LEAD.dmg !== 1 || LEAD.guard !== 1) { if (me && me.alive && !this.net && !this.cmd.on && this.staticT <= 0 && this.human[me.team]) L.push(me); for (const u of this.units) if (u.alive && u.pilot && !u.aloft && u !== me) L.push(u); } }
@@ -1289,7 +1289,7 @@ export class Game {
     holoOK.opacity = .2 + Math.sin(pipe.time * 3) * .05; warnMat.opacity = .6 + Math.sin(pipe.time * 30) * .3;
     const near = !this.tab && !this.cmd.on && this.phase !== 'menu' && me ? me : null, picked = this.cmd.on ? this.cmd.sel : null;
     for (const u of this.units) { u.ring.visible = picked ? picked.has(u) : this.tab && u.team === this.myTeam; u.obj.visible = !u.inside && (u.obj.userData.shim ?? 1) > 0 && !(near && u !== near && u.team === this.myTeam && Math.hypot(u.pos.x - near.pos.x, u.pos.z - near.pos.z) < 1.05); }
-    pipe.static = this.staticT > 0 && !this.cmd.on ? .85 : 0; pipe.sat = this.tab ? .8 : 1; if (this.phase === 'menu' || this.phase === 'cut' || this.tab) this.cmd.veil(false, dt);
+    pipe.static = this.staticT > 0 && !this.cmd.on ? lostStatic(this) : 0;   /* after a death the noise lasts DEATH.noise s (src/feel.ts) */ pipe.sat = this.tab ? .8 : 1; if (this.phase === 'menu' || this.phase === 'cut' || this.tab) this.cmd.veil(false, dt);
     for (const k in vm) vm[k].visible = false;
     if (this.phase === 'menu') {
       const a = pipe.time * .07; cam.fov = 46; cam.position.set(Math.sin(a) * 36 + 4, 8 + Math.sin(a * 2) * 2, Math.cos(a) * 36); cam.lookAt(2, 5.5, 0); if (me) this.bodyLayer(me, false);
@@ -1311,7 +1311,7 @@ export class Game {
       const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH + fovAdd(me.kind)) /* a low body sees wider (src/seats.ts) */, fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
       const bobY = me.moving && !OPT.calm ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03 * shakeK();   /* Options: camera shake, and Reduce motion turns off head bob (src/options.ts) */
       if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
-      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - (OPT.calm ? 0 : eyeDip(this)) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving && !OPT.calm ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt);   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
+      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - (OPT.calm ? 0 : eyeDip(this)) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving && !OPT.calm ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt); if (!me.alive) deathCam(this, cam);   /* after a death: the turn to face the killer (src/feel.ts) */   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
       const intro = this.introT > 0 ? 1 - this.introT / 1.8 : 1;
       if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {

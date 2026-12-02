@@ -21,7 +21,7 @@ import { sideCross } from './sides/show';
 import { viewKind, heldItem } from './loot/play';
 import { foundLabel, lootDots } from './loot/show';
 import { sfx } from './audio';
-import { deathCard, deathLine, feelHud } from './feel';
+import { deathCard, deathLine, feelHud, lostStatic } from './feel';
 import { OPT, flashK, famOf, shapeFor, crossSvg, colorSet } from './options';
 import { sayLine } from './subs';
 import { FlowShow, pingMap } from './flowshow';
@@ -190,7 +190,7 @@ export class Hud {
     const me = g.me; if (!me) return;
     const C = g.cmd, cv = C.on, tab = g.tab, lost = g.staticT > 0 && !cv, ref = cv ? C.focus : me.pos;
     if (this.cache.get('cv') !== (cv ? '1' : '0')) { this.cache.set('cv', cv ? '1' : '0'); this.root.classList.toggle('cmdv', cv); } this.command(g, cv);
-    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost); this.vis('jump', tab); this.vis('lost', lost); this.vis('anchors', !lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b)
+    this.vis('hudMain', !tab && (!lost || !cv)); this.flag('dead', lost); this.vis('jump', tab); this.vis('lost', lost && lostStatic(g) > 0);   /* after a death only while the noise lasts: then the view turns to the killer (src/feel.ts DEATH) */ this.vis('anchors', !lost);   // dead in first person: only the minimap stays (its line to the killer, stage 8b)
     // top row
     const side = g.myTeam, F = FACTION[side], cash = g.cash(side); this.set('ore', String(Math.floor(cash)));
     // Supply is out of 200 at most, however many supply buildings stand. Flux is the second resource; it reads 0 until the side has any.
@@ -325,14 +325,15 @@ export class Hud {
   private feel(g: Game, cv: boolean) {
     const F = feelHud(g), h = this.$('hurt'), r = (n: number) => n.toFixed(2);
     // In first person the red of a hit and the dark of low health are two layers on the screen edge (CSS variables on the hurt layer).
-    const fk = flashK(); h.style.setProperty('--hurt', r(this.hurtA * fk)); h.style.setProperty('--low', r(cv ? 0 : F.low * fk));   /* Options: Screen flash (src/options.ts) */
+    const fk = flashK(); h.style.setProperty('--hurt', r(this.hurtA * fk)); h.style.setProperty('--low', r(cv ? 0 : F.low * fk));
+    { let red = h.querySelector('#lowRed') as HTMLElement | null; if (!red) { red = document.createElement('b'); red.id = 'lowRed'; red.className = 'lowred'; h.appendChild(red); } red.style.opacity = r(cv ? 0 : F.red * fk); }   /* the red edge of low health (stage 14, src/feel.ts LOW_RED) */   /* Options: Screen flash (src/options.ts) */
     const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK * fk : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
     // the shooter's mark round the crosshair for CUE.mark seconds when its hit broke a guard (src/feel.ts)
     this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
-    // the death card, lower centre-left: who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
+    // the death card, large and centred low (stage 14): who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
     const c = cv ? null : deathCard(g); let e = this.dcEl;
     if (c && !e) { e = this.dcEl = document.createElement('div'); e.id = 'deathcard'; this.root.appendChild(e); }
-    if (e) { const key = c ? c.at + '|' + c.lines.join('|') : ''; if (this.cache.get('dc') !== key) { this.cache.set('dc', key); e.className = 'deathcard' + (c ? ' s' + Math.max(0, c.side) : ''); e.innerHTML = ''; if (c) { const [a, ...rest] = c.lines; const b = document.createElement('b'); b.textContent = a; e.appendChild(b); for (const l of rest) { const d = document.createElement('div'); d.textContent = l; e.appendChild(d); } } } e.hidden = !c; }
+    if (e) { const lost = !!c && g.staticT > 0 && !!g.me && !g.me.alive, key = c ? c.at + '|' + c.lines.join('|') + (lost ? '|lost' : '') : ''; if (this.cache.get('dc') !== key) { this.cache.set('dc', key); e.className = 'deathcard' + (c ? ' s' + Math.max(0, c.side) : ''); e.innerHTML = ''; if (c) { const [a, ...rest] = c.lines; const b = document.createElement('b'); b.textContent = a; e.appendChild(b); for (const l of rest) { const d = document.createElement('div'); d.textContent = l; e.appendChild(d); } if (lost) { const p = document.createElement('p'); p.textContent = 'Press Space to take the next body now.'; e.appendChild(p); } } } e.hidden = !c; }
   }
   /** The death card's text as shown (for the tests): empty when none. */
   deathText() { return this.dcEl && !this.dcEl.hidden ? this.dcEl.innerText || this.dcEl.textContent || '' : ''; }

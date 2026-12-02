@@ -17,11 +17,19 @@ import { LOW } from './hitfx';
 import { heldItem } from './loot/play';
 import { kitSeen } from './kitplay';
 import { bestHit } from './flow';
+import { OPT } from './options';
 
 /** The death card and its damage record: seconds of damage kept, the most hits kept, how long the card shows at most (s, it also goes
  *  when the next body is taken), and how long the line on the minimap from the body to its killer stays (s). */
 export const RING = { secs: 10, max: 400 };
 export const CARD = { secs: 4, line: 4 };
+/** After a death (stage 14): the screen noise lasts `noise` seconds at most (it fades out over them), then the camera turns to face the
+ *  killer over `turn` seconds, eased, and holds on it until the next body is taken; it sinks `sink` metres as it turns, as a body falling.
+ *  Space or the use key takes the next body at once. */
+/** The red screen edge of low health (stage 14): its strength at LOW.at (rising to 1 at none left), how much of it the pulse takes away at
+ *  the bottom of each beat, and the beat's length (s). */
+export const LOW_RED = { base: .7, pulse: .3, period: 1.6 };
+export const DEATH = { noise: .4, turn: .8, sink: .5 };
 /** Footsteps: how far off (m) other bodies' steps are listened for, how loud a friend's are against an enemy's, how loud the driven
  *  body's own are, and the most steps started in one frame. */
 export const STEPS = { reach: 20, friend: .6, own: .5, perFrame: 6 };
@@ -38,6 +46,7 @@ export interface DeathCard {
   /** The killer: kind name, side, the player's name online, what it used, how far, whether it was a weak-point hit. */ kind: string; side: number; name: string; what: string; dist: number; weak: boolean;
   /** Damage dealt to and taken from the killer in the last RING.secs, and the three biggest sources of damage taken. */ dealt: number; took: number; top: [string, number][];
   /** Where the killer was, and whether the line on the minimap goes all the way to it (it does only if it could be seen). */ kx: number; kz: number; line: boolean;
+  /** The killer's id, to follow it while the camera turns (0: not known). */ kid: number;
   /** The card's lines, in plain words. */ lines: string[];
 }
 interface State {
@@ -45,12 +54,13 @@ interface State {
   /** The driven body's guard (shield for a Veyl body, health otherwise) last frame, whether it was growing, and when it last fell. */ gid: number; gv: number; grow: boolean; gFall: number;
   /** Bodies the driven body hit lately: when, and their shield and health then (for the shooter's break mark). */ mine: Map<Unit, { t: number; sh: number; hp: number }>;
   /** Each body's half step of its walk last frame. */ ph: WeakMap<Unit, number>;
-  /** How dark the screen edge is for low health (0 none), and the shooter's break mark: until when (show clock) and whose side. */ low: number; markT: number; markSide: number;
+  /** How dark the screen edge is for low health (0 none), and the shooter's break mark: until when (show clock) and whose side. */ low: number; /** The red edge of low health (0 none to 1). */ red: number; markT: number; markSide: number;
   /** The driven body's own break flash: until when, and its side. */ flashT: number; flashSide: number;
+  /** The death camera's last view (deathCam). */ dv: { yaw: number; pitch: number; k: number; face: number; facePitch: number };
   /** This game's wall check, made once (src/audio.ts keeps its answers per check). */ wall: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean;
 }
 const ST = new WeakMap<Game, State>();
-const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0, wall: (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) }); return s; };
+const st = (g: Game): State => { let s = ST.get(g); if (!s) ST.set(g, s = { log: [], card: null, gid: -1, gv: 0, grow: false, gFall: -9, mine: new Map(), ph: new WeakMap(), low: 0, red: 0, markT: -9, markSide: 0, flashT: -9, flashSide: 0, dv: { yaw: 0, pitch: 0, k: 0, face: 0, facePitch: 0 }, wall: (ax, ay, az, bx, by, bz) => wallBetween(g, ax, ay, az, bx, by, bz) }); return s; };
 const sideOf = (t: Unit | Building) => fac(t.team);
 const kindName = (t: Unit | Building) => isUnit(t) ? UNIT[t.kind]?.name || t.kind : BLD[(t as Building).kind]?.name || (t as Building).kind;
 /** A plain word for a body's attack: the gun's name for an Ironhold gun, the style's word for a Veyl or Gloam weapon. */
@@ -99,16 +109,40 @@ export function onDeath(g: Game, me: Unit, from: Unit | Building | null) {
   const line = !!from && (g.fog ? g.fog.sees(kx, kz) || dist < 25 : true);
   const lines: string[] = [];
   if (!kind) lines.push('Body lost.');
-  else lines.push(`Killed by ${name ? `${name} (${an(kind)})` : an(kind)}${name ? ` with a ${what}` : `'s ${what}`}${dist >= 1 ? ` from ${Math.round(dist)} m` : ''}.${weak ? ' A weak-point hit.' : ''}`);
+  else lines.push(`Killed by ${name ? `${name} (${an(kind)})` : an(kind)}${name ? ` with ${/s$/.test(what) ? 'its' : 'a'} ${what}` : `'s ${what}`}${dist >= 1 ? ` from ${Math.round(dist)} m` : ''}.${weak ? ' A weak-point hit.' : ''}`);
   lines.push(id > 0 ? `You dealt ${Math.round(dealt)}, took ${Math.round(took)}.` : `You took ${Math.round(log.filter(r => !r.out).reduce((a, r) => a + r.amt, 0))} in the last ${RING.secs} s.`);
   if (top.length) lines.push('Most damage: ' + top.map(([k, v]) => `${k} ${v}`).join(' · '));
-  s.card = { at: g.pipe.time, me: me.id, x: me.pos.x, z: me.pos.z, kind, side, name, what, dist, weak, dealt, took, top, kx, kz, line, lines };
+  s.card = { at: g.pipe.time, me: me.id, x: me.pos.x, z: me.pos.z, kind, side, name, what, dist, weak, dealt, took, top, kx, kz, kid: Math.max(0, id), line, lines };
 }
 /** The death card while it shows (CARD.secs at most, and only until the next body is taken), else null. */
 export function deathCard(g: Game): DeathCard | null {
   const s = ST.get(g), c = s?.card; if (!c) return null; const live = g.pipe.time - c.at < CARD.secs && !!g.me && g.me.id === c.me && !g.cmd.on;
   return live ? c : null;
 }
+/** The card of the death the screen is showing now (the body still lost, the card made for it), else null. */
+const lostCard = (g: Game) => { const c = ST.get(g)?.card, me = g.me; return c && me && !me.alive && me.id === c.me && g.staticT > 0 && g.pipe.time - c.at < CARD.secs ? c : null; };
+/** How strong the screen noise is while the body is lost (src/game.ts render: pipe.static): full at first, gone after DEATH.noise seconds of
+ *  a death; full for the other short waits (online, a body someone else took). */
+export function lostStatic(g: Game) { const c = lostCard(g); return c ? .85 * Math.max(0, 1 - (g.pipe.time - c.at) / DEATH.noise) : .85; }
+/** Where the killer is now (its body if it still stands, else where it was), and the height of its middle. */
+function killerAt(g: Game, c: DeathCard): [number, number, number] {
+  const u = c.kid ? g.units.find(o => o.id === c.kid && o.alive) : null; if (u) return [u.pos.x, (u.pos.y || 0) + (u.alt || 0) + (UNIT[u.kind]?.bodyY ?? 1), u.pos.z];
+  const b = c.kid ? g.buildings.find(o => o.id === c.kid && o.alive) : null; if (b) return [b.pos.x, (b.pos.y || 0) + (b.alt || 0) + (b.h || 3) * .5, b.pos.z];
+  return [c.kx, T.h(c.kx, c.kz) + 1, c.kz];
+}
+const ease = (x: number) => { const a = Math.max(0, Math.min(1, x)); return a * a * (3 - 2 * a); };
+/** After the first person camera is placed (src/game.ts render): while the body is lost, the camera turns from where the body was looking to
+ *  face its killer (DEATH), for show. Returns the view it set, or null when it did nothing. */
+export function deathCam(g: Game, cam: { position: { x: number; y: number; z: number }; rotation: { set: (x: number, y: number, z: number, o: string) => unknown } }) {
+  if (off(g)) return null; const c = lostCard(g); if (!c || g.cmd.on) return null;
+  const k = ease((g.pipe.time - c.at - DEATH.noise) / DEATH.turn); cam.position.y -= DEATH.sink * k;
+  const [x, y, z] = killerAt(g, c), dx = x - cam.position.x, dz = z - cam.position.z, face = Math.hypot(dx, dz) > .5 ? Math.atan2(dx, dz) : g.yaw, fp = Math.atan2(y - cam.position.y, Math.hypot(dx, dz) || 1);
+  let d = face - g.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const DV = st(g).dv;
+  DV.yaw = g.yaw + d * k; DV.pitch = g.pitch + (Math.max(-.6, Math.min(.6, fp)) - g.pitch) * k; DV.k = k; DV.face = face; DV.facePitch = fp;
+  cam.rotation.set(DV.pitch, DV.yaw + Math.PI, 0, 'YXZ'); return DV;
+}
+/** The death camera's last view (for tests): its yaw and pitch, how far through the turn, and the yaw that faces the killer. */
+export const deathView = (g: Game) => ({ ...st(g).dv });
 /** The minimap's line from where the body died to its killer, while it lasts (CARD.line seconds), else null. */
 export function deathLine(g: Game): DeathCard | null { const c = ST.get(g)?.card; return c && g.pipe.time - c.at < CARD.line ? c : null; }
 
@@ -156,7 +190,7 @@ function steps(g: Game, s: State, me: Unit) {
 export function tickFeel(g: Game) {
   if (off(g) || g.noRender) return; const s = st(g), me = g.me, fp = !!me && !g.cmd.on && g.phase === 'play';
   setWalls(fp ? s.wall : null);
-  if (!fp || !me) { s.low = 0; setDull(0); return; }
+  if (!fp || !me) { s.low = 0; s.red = 0; setDull(0); return; }
   if (me.alive && g.staticT <= 0) steps(g, s, me);
   // the driven body's guard: its shield for a Veyl body that has one, its health otherwise
   const side = sideOf(me), shield = side === 1 && me.maxShield > 0, v = shield ? me.shield : me.hp, max = shield ? me.maxShield : me.maxHp;
@@ -172,6 +206,9 @@ export function tickFeel(g: Game) {
   // low health: the screen edge darkens and the mix dulls, more the lower it goes; both clear as health comes back
   const k = me.alive && g.staticT <= 0 ? me.hp / Math.max(1, me.maxHp) : 1, deep = k < LOW.at ? 1 - k / LOW.at : 0;
   s.low = deep > 0 ? .45 + .55 * deep : 0; setDull(deep > 0 ? .3 + .7 * deep : 0);
+  // and a red edge under LOW.at (stage 14), stronger the lower it goes, pulsing slowly (steady with Reduce motion); a Veyl body's shield does
+  // not hide it, as it goes by the hull. The HUD scales it by the Screen flash option (src/hud.ts).
+  s.red = deep > 0 ? (LOW_RED.base + (1 - LOW_RED.base) * deep) * (OPT.calm ? 1 : 1 - LOW_RED.pulse * (.5 + .5 * Math.cos(g.pipe.time * Math.PI * 2 / LOW_RED.period))) : 0;
   // the shooter's mark: a body the driven body hit lately whose guard just gave way
   for (const [u, m] of s.mine) {
     if (g.time - m.t > CUE.mine * 2 || !u.alive) { s.mine.delete(u); continue; }
@@ -185,6 +222,9 @@ export function noteMine(g: Game, u: Unit) { if (off(g)) return; const s = st(g)
 /** What the HUD draws from this module each frame: the low health edge (0 to 1), the shooter's break mark (`mark` the target's side, or -1
  *  for none, and `markK` how much of it is left, 1 to 0) and the driven body's own break flash (`flash` its side or -1, and `flashK`). */
 export function feelHud(g: Game) {
-  const s = ST.get(g); if (!s) return { low: 0, mark: -1, markK: 0, flash: -1, flashK: 0 }; const t = g.pipe.time;
-  return { low: s.low, mark: t < s.markT ? s.markSide : -1, markK: Math.max(0, (s.markT - t) / CUE.mark), flash: t < s.flashT ? s.flashSide : -1, flashK: Math.max(0, (s.flashT - t) / .35) };
+  const s = ST.get(g); if (!s) return { low: 0, red: 0, mark: -1, markK: 0, flash: -1, flashK: 0 }; const t = g.pipe.time;
+  return { low: s.low, red: s.red, mark: t < s.markT ? s.markSide : -1, markK: Math.max(0, (s.markT - t) / CUE.mark), flash: t < s.flashT ? s.flashSide : -1, flashK: Math.max(0, (s.flashT - t) / .35) };
 }
+
+// for tests and pictures: the death camera's view and the dials
+if (typeof window !== 'undefined') (window as any).__feel = { deathView, feelHud, DEATH, LOW_RED, CARD, deathAt: (g: Game) => ST.get(g)?.card?.at ?? -1 };

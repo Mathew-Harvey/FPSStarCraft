@@ -123,10 +123,12 @@ export const SLAM = { chargeT: .65, win: .18, true: 1.35, wide: 1.25, early: [.3
  *  nothing has been spat for `wait` seconds; empty, it must rest `rest` seconds first and cannot spit again until it is `wet` full. */
 export const GLAND = { beat: [1.35, 1.9] as [number, number], cleanK: .5, quickK: 2.5, thin: .7, wet: .5, refill: .38, wait: .45, rest: 1.5 };
 /** Thrown things (quill, spit, lob): speed (m/s), gravity (m/s²), splash radius (m) and the splash's share of the hit. */
-export const THROW: Record<'quill' | 'spit' | 'lob', { speed: number; grav: number; splash: number; splashK: number }> = {
-  quill: { speed: 62, grav: 9, splash: 0, splashK: 0 },
-  spit: { speed: 30, grav: 16, splash: 1.1, splashK: .5 },
-  lob: { speed: 24, grav: 14, splash: 2.2, splashK: .6 },
+/** `up` (stage 14): m/s added straight up when it leaves, as the grenade has, so a lob or spit aimed level at a body carries to it (a lob
+ *  aimed level at a body 21 m off reaches it about chest high; with no lift it fell at 12 m). Driven bodies only: bots throw their own way. */
+export const THROW: Record<'quill' | 'spit' | 'lob', { speed: number; grav: number; splash: number; splashK: number; up: number }> = {
+  quill: { speed: 62, grav: 9, splash: 0, splashK: 0, up: 0 },
+  spit: { speed: 30, grav: 16, splash: 1.1, splashK: .5, up: 4 },   // a spit aimed at the middle of a body 18 m off lands on it
+  lob: { speed: 24, grav: 14, splash: 2.2, splashK: .6, up: 5.5 },
 };
 
 // ---------------------------------------------------------------- every driven kind

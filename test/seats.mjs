@@ -94,6 +94,41 @@ async function strokes(p, kind) {
   return r;
 }
 
+// ---------------------------------------------------------------- the arc guide while fire is held (stage 14)
+/** Drives `kind`, holds its throw (`how`: 'lmb', 'rmb' or 'c') looking a little up, and measures the guide alone: its pixels drawn on a
+ *  black screen (everything else hidden), and how far its dots bend away from the straight line between their two ends on the screen (a
+ *  guide seen end-on from the eye is a straight up-and-down line). For a Gloam thrower it then lets the shot go and finds where it lands
+ *  against the ring. Saves arc-<kind>-held.jpg with SHOTS. */
+async function guideProbe(p, kind, how, pitch = .1) {
+  if (await p.evaluate(k => drive(k), kind) !== kind) return { kind, no: true };
+  const r = await p.evaluate(([how, pitch]) => {
+    const g = __ore.game, S = __sideShow.sideState(g); step(10); face(); g.pitch = pitch; g.nadeCd = 0; g.salvoCd = 0; S.gland = 1; S.rest = 0; S.dry = false; S.gap = 0;
+    const hold = () => { if (how === 'lmb') g.lmb = true; else if (how === 'rmb') g.rmb = true; else g.keys.add('KeyC'); };
+    // held but not let go: the thrower's gap is kept up so nothing leaves while it is measured
+    const thrower = ['quill', 'spit', 'lob'].includes(__sideShow.styleOf(g.me.kind)); for (let i = 0; i < 6; i++) { hold(); if (thrower) S.gap = 1; g.nadeCd = 0; g.salvoCd = 0; step(1, 1); }
+    const ring = __sideShow.guideShown(g)[0] || null, parts = __sideShow.guideParts(g).filter(o => o.visible);
+    const rd = __ore.pipe.renderer, cam = g.cam, gl = rd.getContext(), hid = [];
+    for (const c of g.scene.children) if (c.visible && !parts.includes(c)) { c.visible = false; hid.push(c); }
+    rd.setRenderTarget(null); rd.setClearColor(0x000000, 1); rd.clear(); rd.render(g.scene, cam); for (const c of hid) c.visible = true;
+    const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let lit = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 120) lit++;
+    // the dots on the screen: the bend is the largest distance of a dot from the line through the first and last dot on the screen (px)
+    const pts = parts.find(o => o.isPoints), P = pts ? pts.geometry.attributes.position : null, sc = []; if (P) for (let i = 0; i < P.count; i++) { const v = cam.position.clone().set(P.getX(i), P.getY(i), P.getZ(i)).project(cam); if (v.z < 1) sc.push([(v.x * .5 + .5) * bw, (.5 - v.y * .5) * bh]); }
+    let bend = 0; if (sc.length > 2) { const [a, b] = [sc[0], sc[sc.length - 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; for (const q of sc) bend = Math.max(bend, Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / L); }
+    return { kind: g.me.kind, lit: +(lit / (bw * bh) * 100).toFixed(2), bend: Math.round(bend), ring: ring && [ring.x, ring.y, ring.z], at: [g.me.pos.x, g.me.pos.z] };
+  }, [how, pitch]);
+  await shot(p, `arc-${kind}-guide-alone`); await p.evaluate(h => { const g = __ore.game; if (h === 'lmb') g.lmb = true; else if (h === 'rmb') g.rmb = true; const S = __sideShow.sideState(g); if (['quill', 'spit', 'lob'].includes(__sideShow.styleOf(g.me.kind))) S.gap = 1; g.nadeCd = 0; g.salvoCd = 0; step(1, 1); }, how); await shot(p, `arc-${kind}-held`);
+  if (how === 'lmb' && r.ring && ['lobber', 'bloater', 'keeper', 'shellback', 'quillback'].includes(kind)) r.land = await p.evaluate(() => {
+    const g = __ore.game, S = __sideShow.sideState(g), x0 = g.me.pos.x, z0 = g.me.pos.z; g.lmb = true; S.gap = 1; step(1, 1); const ring = __sideShow.guideShown(g)[0]; S.gap = 0;   /* the ring again from where it is thrown (the body can be pushed a little between) */ S.spat = g.time + 1 / 30 - 1.6 * __sideShow.statsNow(g).every;   /* on the beat: no spread, which no guide can show */ let last = null, n0 = S.shots.length;
+    g.lmb = true; for (let i = 0; i < 150; i++) { g.me.pos.x = x0; g.me.pos.z = z0; step(1, 0); g.lmb = false; if (S.shots.length > n0 || last) { if (S.shots.length) { const q = S.shots[S.shots.length - 1]; last = q.p.clone().addScaledVector(q.v, 1 / 30); } else if (last) break; } }
+    return last && ring && [last.x, last.y, last.z, ring.x, ring.y, ring.z]; });   /* the last place seen, carried on one step: the step it came down in */
+  await p.evaluate(() => { const g = __ore.game; g.lmb = g.rmb = false; g.keys.delete('KeyC'); step(20); face(); });
+  return r;
+}
+const guideCheck = r => { if (r.no) { check(false, `${r.kind}: driven`); return; } const d = r.land ? Math.hypot(r.land[0] - r.land[3], r.land[2] - r.land[5]) : null;
+  const bendMin = r.kind === 'quillback' ? 0 : 12;   /* a quill flies nearly flat: its guide is a straight line from the hand */
+  check(r.lit > .05 && r.bend >= bendMin && !!r.ring && (r.land === undefined || (d !== null && d <= 1)), `${r.kind}: while fire is held the arc guide draws ${r.lit}% of the screen (over 0.05%), bends ${r.bend} px off a straight line on the screen (${bendMin} or more), shows its ring${r.land !== undefined ? ` and the shot comes down ${d === null ? '(never)' : d.toFixed(2) + ' m'} from the ring (1 m or less)` : ''}`); };
+
 try {
   // every Gloam body a person can drive
   // the three sides' pages load at once (in one browser): loading the art and starting a match is most of this test's time
@@ -112,6 +147,7 @@ try {
   if (framesOf('gloam')) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
     await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
     check(rings === 1, `the arc guide shows one landing ring while a Lobber holds fire (${rings})`); }
+  if (want('lobber')) for (const [k, how] of [['lobber', 'lmb'], ['bloater', 'lmb'], ['keeper', 'lmb'], ['shellback', 'lmb'], ['quillback', 'lmb']]) guideCheck(await guideProbe(gp, k, how, k === 'quillback' ? -.07 : .1));
   await gp.close();
   if (want('breacher')) {
     const ip = ipP; await ip.evaluate(() => drive('breacher')); await settle(ip, 40);
@@ -122,6 +158,7 @@ try {
       await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); }   /* the rifle held with a grenade ready: the grenade's arc shows (C would throw it, and the guide goes while it waits) */ });
       const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
       check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
+    for (const [k, how] of [['linesman', 'lmb'], ['gantry', 'rmb']]) guideCheck(await guideProbe(ip, k, how, .1));
     await ip.close();
   }
   // the Veyl: a staged blade hit and miss, a flier's view pitching with its climb and dive
@@ -141,6 +178,7 @@ try {
       await vp.evaluate(() => { drive('reedwalker'); const g = __ore.game; step(10); g.pitch = -.2; g.lmb = true; for (let i = 0; i < 8; i++) step(1); });
       const rings = await vp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(vp, 'arc-veyl-reedwalker'); await vp.evaluate(() => { __ore.game.lmb = false; step(20); });
       check(rings === 1, `the slam guide shows where a Reedwalker's slam lands while it winds up (${rings})`); }
+    guideCheck(await guideProbe(vp, 'reedwalker', 'lmb', -.1));
     await vp.close();
   }
 } finally { await b.close(); }

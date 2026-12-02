@@ -307,7 +307,7 @@ function quillShot(g: Game, at: THREE.Vector3, to: THREE.Vector3, _k: number) {
 function quillFly(g: Game, p: THREE.Vector3): THREE.Object3D {
   const o = new THREE.Group(); o.add(mesh(geo('quillShaft', () => { const g = new THREE.CylinderGeometry(.012, .012, .5, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0xe9dab2, 1, false)), mesh(geo('quillTip', () => { const g = new THREE.ConeGeometry(.025, .1, 5); g.rotateX(Math.PI / 2); return g; }), glowM(0x3a2a18, 1, false), 0, 0, .3), mesh(geo('quillVanes', () => { const a = new THREE.PlaneGeometry(.14, .07); a.rotateY(Math.PI / 2); const b = a.clone(); b.rotateZ(Math.PI / 2); return mergeGeometries([a, b])!; }), glowM(0xb8f04a, .9, false), 0, 0, -.2)); o.position.copy(p);   // two vanes crossed along the shaft, edge-on from behind
   // flight: nose along the path, turning slowly round its length, a thin pale trail
-  o.userData.step = (v: THREE.Vector3, dt: number) => { if (v.lengthSq() > 1e-6) lookAlong(o, v); o.rotateZ(dt * 9); if (Math.random() < .6) trailDot(g, o.position, 0xe9dab2, .02, .2); }; return o;
+  o.userData.step = (v: THREE.Vector3, dt: number, k = 1) => { if (v.lengthSq() > 1e-6) lookAlong(o, v); o.rotateZ(dt * 9); if (Math.random() < .6 * k) trailDot(g, o.position, 0xe9dab2, .02, .2); }; return o;
 }
 function quillMark(g: Game, p: THREE.Vector3, body: boolean) {
   if (body) { (g.fx as any).spray(p, V3(0, 1, 0), 5, 6, 5, .5, .016); return; }
@@ -334,7 +334,7 @@ function glandAnim(P: Piece, A: Phase) {
 /** A glob of spit in flight: a wobbling, dripping ball. */
 function glandFly(g: Game, p: THREE.Vector3): THREE.Object3D { const o = mesh(geo('glandGlob', () => new THREE.SphereGeometry(.14, 10, 8)), glowM(0xc8ff3c, .95, false)); o.position.copy(p);
   // flight: wobbling as it goes, dripping
-  let t = 0; o.userData.step = (_v: THREE.Vector3, dt: number) => { t += dt; o.scale.set(1 + .15 * Math.sin(t * 25), 1 - .12 * Math.sin(t * 25), 1 + .1 * Math.cos(t * 19)); if (Math.random() < .35) trailDot(g, o.position, 0x9fd23a, .04, .4, -3); }; return o; }
+  let t = 0; o.userData.step = (_v: THREE.Vector3, dt: number, k = 1) => { t += dt; o.scale.set(1 + .15 * Math.sin(t * 25), 1 - .12 * Math.sin(t * 25), 1 + .1 * Math.cos(t * 19)); if (Math.random() < .35 * k * k) trailDot(g, o.position, 0x9fd23a, .04, .4, -3); }; return o; }
 function glandShot(g: Game, at: THREE.Vector3, _to: THREE.Vector3, _k: number) { for (let i = 0; i < 4; i++) trailDot(g, at.clone().add(V3(rnd(-.1, .1), rnd(-.1, .1), rnd(-.1, .1))), 0xc8ff3c, .05, .3, -1); }
 function glandMark(g: Game, p: THREE.Vector3, body: boolean) {
   const fx = g.fx as any; if (body) { fx.spray(p, V3(0, 1, 0), 10, 3, 4, 1.2, .03); return; }
@@ -360,8 +360,8 @@ function sacAnim(P: Piece, A: Phase) {
 }
 /** A lobbed glob in flight: big, lumpy and turning, with smoke behind. */
 function sacFly(g: Game, p: THREE.Vector3): THREE.Object3D { const o = mesh(geo('sacGlob', () => new THREE.DodecahedronGeometry(.22, 0)), glowM(0x9fd23a, .95, false)); o.position.copy(p);
-  // flight: tumbling end over end, smoke rising behind
-  o.userData.step = (_v: THREE.Vector3, dt: number) => { o.rotation.x += dt * 5; o.rotation.z += dt * 3; if (Math.random() < .5) trailDot(g, o.position, 0x6b8a2a, .1, .7, .8); }; return o; }
+  // flight: tumbling end over end, smoke rising behind (`k`: 0 near the thrower's eye, 1 from 5 m on: no smoke close to the eye)
+  o.userData.step = (_v: THREE.Vector3, dt: number, k = 1) => { o.rotation.x += dt * 5; o.rotation.z += dt * 3; if (Math.random() < .5 * k * k) trailDot(g, o.position, 0x6b8a2a, .1, .7, .8); }; return o; }
 function sacShot(g: Game, at: THREE.Vector3, _to: THREE.Vector3, _k: number) { for (let i = 0; i < 3; i++) trailDot(g, at.clone().add(V3(rnd(-.2, .2), 0, rnd(-.2, .2))), 0x6b8a2a, .12, .6, 1); }
 function sacMark(g: Game, p: THREE.Vector3, body: boolean) {
   const fx = g.fx as any; if (body) { fx.spray(p, V3(0, 1, 0), 14, 3, 6, 1.4, .035); fx.ring(p.x, p.z, 2.4, 0xd8ff6a, .3); return; }

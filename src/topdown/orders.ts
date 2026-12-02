@@ -16,6 +16,7 @@ import type { Command, Step } from '../command';
 import { STEP_COL } from '../command';
 import { offDice, L_FX, SHARED } from '../gfx';
 import { SW } from './switch';
+import type { Unit } from '../data';
 
 /** Kinds of mark, as the shader reads them. */
 const K = { go: 0, pulse: 1, box: 2, dot: 3, flag: 4 };
@@ -81,19 +82,19 @@ function make(g: Game) {
     // ---- ribbons: one quad per segment, widened in screen pixels
     rg = new THREE.BufferGeometry();
     const at = (n: number) => { const a = new THREE.BufferAttribute(new Float32Array(MAXS * 4 * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
-    rg.setAttribute('position', at(3)); rg.setAttribute('aB', at(3)); rg.setAttribute('aS', at(2)); rg.setAttribute('aD', at(2)); rg.setAttribute('aC', at(3));
+    rg.setAttribute('position', at(3)); rg.setAttribute('aB', at(3)); rg.setAttribute('aS', at(2)); rg.setAttribute('aD', at(2)); rg.setAttribute('aC', at(4));
     const ix = new Uint32Array(MAXS * 6); for (let i = 0; i < MAXS; i++) { const v = i * 4; ix.set([v, v + 2, v + 1, v + 1, v + 2, v + 3], i * 6); } rg.setIndex(new THREE.BufferAttribute(ix, 1));
     const S = rg.getAttribute('aS') as THREE.BufferAttribute; for (let i = 0; i < MAXS; i++) { S.setXY(i * 4, -1, 0); S.setXY(i * 4 + 1, 1, 0); S.setXY(i * 4 + 2, -1, 1); S.setXY(i * 4 + 3, 1, 1); }
     const rm = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: U,
-      vertexShader: `attribute vec3 aB; attribute vec2 aS; attribute vec2 aD; attribute vec3 aC; uniform vec2 uRes; uniform float uW; varying float vD; varying float vSide; varying vec3 vC;
+      vertexShader: `attribute vec3 aB; attribute vec2 aS; attribute vec2 aD; attribute vec4 aC; uniform vec2 uRes; uniform float uW; varying float vD; varying float vSide; varying vec4 vC;
         void main(){ vec4 a=projectionMatrix*viewMatrix*vec4(position,1.), b=projectionMatrix*viewMatrix*vec4(aB,1.);
           vec2 sa=a.xy/a.w*uRes*.5, sb=b.xy/b.w*uRes*.5; vec2 d=sb-sa; d=length(d)>1e-4?normalize(d):vec2(1.,0.); vec2 n=vec2(-d.y,d.x);
           vec4 c=aS.y>.5?b:a; c.xy+=n*aS.x*uW/(uRes*.5)*c.w; gl_Position=c; vD=mix(aD.x,aD.y,aS.y); vSide=aS.x; vC=aC; }`,
-      fragmentShader: `uniform float uTime,uW,uCore,uPer; varying float vD; varying float vSide; varying vec3 vC; ${INK_GLSL}
+      fragmentShader: `uniform float uTime,uW,uCore,uPer; varying float vD; varying float vSide; varying vec4 vC; ${INK_GLSL}
         void main(){ float f=fract(vD/uPer-uTime*1.4); float dash=smoothstep(0.,.06,f)*(1.-smoothstep(.56,.62,f));
           float s=abs(vSide)*uW, core=1.-smoothstep(uCore-.5,uCore+.5,s), edge=1.-smoothstep(uW-1.,uW,s);
-          float al=dash*edge*mix(.55,.78,core)*smoothstep(.35,1.3,vD); if(al<.01) discard;
-          gl_FragColor=vec4(mix(INK,vC,core),al); }` });
+          float al=dash*edge*mix(.55,.78,core)*smoothstep(.35,1.3,vD)*vC.a; if(al<.01) discard;
+          gl_FragColor=vec4(mix(INK,vC.rgb,core),al); }` });
     ribs = new THREE.Mesh(rg, rm); ribs.frustumCulled = false; ribs.renderOrder = 41; ribs.layers.set(L_FX); g.scene.add(ribs);
   });
 }
@@ -118,6 +119,10 @@ export function mark(g: Game, C: Command, kind: string, x: number, z: number, id
 }
 
 const ST: { x: number; z: number; c: number[] }[] = [];
+/** Stage Y (Small 10): how many picked bodies on one target share a ribbon, after how long it fades, and to what. */
+const YRIB = { n: 4, t: 1.2, a: .35 };
+/** Each shared ribbon's target id, and when it first showed. */
+const SHARE = new Set<Unit>(), RIB_0 = new Map<number, number>();
 /** Draws the marks and the picked crew's ribbons for this frame. False when the bench switch is off, so the old lines draw instead. */
 export function paths(g: Game, C: Command, on: boolean): boolean {
   if (!SW.marks) { if (marks) marks.visible = ribs!.visible = false; return false; }
@@ -130,14 +135,28 @@ export function paths(g: Game, C: Command, on: boolean): boolean {
   const P = rg!.getAttribute('position') as THREE.BufferAttribute, B = rg!.getAttribute('aB') as THREE.BufferAttribute, D = rg!.getAttribute('aD') as THREE.BufferAttribute, Cc = rg!.getAttribute('aC') as THREE.BufferAttribute;
   let n = 0; ST.length = 0;
   const stop = (x: number, z: number, c: number[]) => { for (const s of ST) if (Math.abs(s.x - x) < .6 && Math.abs(s.z - z) < .6) return; ST.push({ x, z, c }); };
-  const seg = (x0: number, z0: number, x1: number, z1: number, d0: number, c: number[]) => {
+  const seg = (x0: number, z0: number, x1: number, z1: number, d0: number, c: number[], al = 1) => {
     const len = Math.hypot(x1 - x0, z1 - z0); if (n >= MAXS || len < .05) return d0 + len;
-    for (let j = 0; j < 4; j++) { const v = n * 4 + j; P.setXYZ(v, x0, .12, z0); B.setXYZ(v, x1, .12, z1); D.setXY(v, d0, d0 + len); Cc.setXYZ(v, c[0], c[1], c[2]); }
+    for (let j = 0; j < 4; j++) { const v = n * 4 + j; P.setXYZ(v, x0, .12, z0); B.setXYZ(v, x1, .12, z1); D.setXY(v, d0, d0 + len); Cc.setXYZW(v, c[0], c[1], c[2], al); }
     n++; return d0 + len;
   };
+  // stage Y (Small 10, bench key `small`): four or more picked bodies whose order now is an attack on one target share one ribbon, from the
+  // middle of those bodies to it, and it fades to 35% once it has been up 1.2 s. Their own ribbons start after that step (their queues).
+  SHARE.clear(); if (!C.map && SW.small) {
+    const by = new Map<number, Unit[]>();
+    for (const u of C.sel) { const s = C.cur.get(u); if (s && s.k === 'a') { let l = by.get(s.id); if (!l) by.set(s.id, l = []); l.push(u); } }
+    for (const [id, l] of by) if (l.length >= YRIB.n) {
+      let x = 0, z = 0; for (const u of l) { x += u.pos.x; z += u.pos.z; SHARE.add(u); } x /= l.length; z /= l.length;
+      const s = C.cur.get(l[0])!, [tx, tz] = C.where(s); if (!RIB_0.has(id)) RIB_0.set(id, t);
+      const up = t - RIB_0.get(id)!, al = 1 - (1 - YRIB.a) * Math.min(1, Math.max(0, (up - YRIB.t) / .4));
+      seg(x, z, tx, tz, 0, STEP_COL.a, al); stop(tx, tz, STEP_COL.a);
+    }
+    for (const id of [...RIB_0.keys()]) if (!by.has(id) || by.get(id)!.length < YRIB.n) RIB_0.delete(id);
+  }
   if (!C.map) {
     for (const u of C.sel) {
       const s = C.cur.get(u); if (!s) continue; let x = u.pos.x, z = u.pos.z, d = 0;
+      if (SHARE.has(u)) { const [tx, tz] = C.where(s); x = tx; z = tz; for (const st of (C.queue.get(u) || []) as Step[]) { const [qx, qz] = st.k === 'a' ? C.where(st) : [st.x, st.z], c = STEP_COL[st.k]; d = seg(x, z, qx, qz, d, c); stop(qx, qz, c); if (st.k === 'p') { seg(qx, qz, st.x2!, st.z2!, d, STEP_COL.p); stop(st.x2!, st.z2!, STEP_COL.p); } x = qx; z = qz; } continue; }
       for (const st of [s, ...(C.queue.get(u) || [])] as Step[]) {
         const [tx, tz] = st.k === 'a' ? C.where(st) : [st.x, st.z], c = STEP_COL[st.k];
         d = seg(x, z, tx, tz, d, c); stop(tx, tz, c);

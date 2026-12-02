@@ -194,6 +194,8 @@ try {
     // the left bumper held alone: the swap wheel (Tab held); the right bumper tapped alone: use (F)
     pbtn(4, true); let held = false; for (let i = 0; i < 6; i++) held = pgrab().K.includes('Tab') || held; pbtn(4, false); pgrab(); out.lb = held; key('Escape'); step(2); if (g.tab) { g.tab = false; }
     pbtn(5, true); const r1 = pgrab(); pbtn(5, false); const r2 = pgrab(); out.rb = [...r1.P, ...r2.P];
+    // use (F) may have swapped into a body in front: back into the Linesman for the D-pad
+    if (g.me !== ln) { g.possess(ln, true); step(4); } g.tool = 1; out.kind = g.me?.kind;
     // D-pad up: a ping (twice: danger); D-pad left: send the squad there; D-pad right held: the call-out wheel
     pbtn(12, true); out.up = pgrab().P; pbtn(12, false); pgrab();
     pbtn(14, true); out.left = pgrab().P; pbtn(14, false); pgrab();
@@ -201,7 +203,7 @@ try {
     // View held: the scoreboard while held; a tap: the squad's follow order
     pbtn(8, true); let bd = false; for (let i = 0; i < 14; i++) { const q = pgrab(); const e = document.querySelector('#hud [data-flow=board]'); bd = bd || (q.K.includes('CapsLock') && !!e && !e.hidden); } pbtn(8, false); pgrab(); out.board = bd;
     pbtn(8, true); pgrab(); pbtn(8, false); out.follow = pgrab().P;
-    out.kind = g.me?.kind; return out; });
+    return out; });
   check(r.pair.P.includes('KeyQ') && !r.pair.P.includes('KeyF') && !r.pair.K.includes('Tab'), `LB + RB together press the charged move (Q) and neither bumper's own action (${r.pair.P.join(' ')})`);
   check(r.lb && r.rb.includes('KeyF'), `LB held alone holds the swap wheel key, RB tapped alone is use (${r.rb.join(' ')})`);
   check(r.up.includes('KeyB') && r.left.includes('Mouse1'), `driving a Linesman (${r.kind}), D-pad up pings (${r.up.join(' ')}), D-pad left sends the squad where the player aims (${r.left.join(' ')})`);

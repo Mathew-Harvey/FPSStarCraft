@@ -19,7 +19,9 @@ let p = null;
 const until = (fn, arg, ms = 120000) => p.waitForFunction(fn, arg, { timeout: ms, polling: 50 }).then(() => true, e => { console.log('  (wait ended: ' + String(e.message || e).split('\n')[0].slice(0, 200) + ')'); return false; });
 const clock = async s => { const t0 = await p.evaluate(() => __ore.game.time); return until(t => __ore.game.time >= t, t0 + s, 300000); };
 /** A fresh drawn frame, as JPEG bytes. */
-const frame = async () => { const n = await p.evaluate(() => __ore.pipe.frameN); await until(n => __ore.pipe.frameN >= n + 2, n, 60000); return p.screenshot({ type: 'jpeg', quality: 90 }); };
+// A software-drawn page sometimes hands the screenshot a canvas caught between draws (all black, a small JPEG); such a picture is taken
+// again after a further frame, up to three times. A replay that really draws black stays black and fails the checks.
+const frame = async () => { let f = null; for (let i = 0; i < 4; i++) { const n = await p.evaluate(() => __ore.pipe.frameN); await until(n => __ore.pipe.frameN >= n + 2, n, 60000); f = await p.screenshot({ type: 'jpeg', quality: 90 }); if (f.length > 60000) break; console.log('  (a black picture, taken again)'); } return f; };
 /** Mean difference (0 to 255) of two pictures, over the whole screen and over its middle third. */
 const diff = (a, c) => p.evaluate(async ([a, c]) => {
   const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/jpeg;base64,' + s; });

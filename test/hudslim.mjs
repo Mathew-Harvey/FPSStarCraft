@@ -69,6 +69,8 @@ try {
   let first = null;
   for (const [side, kind] of [[1, 'lancer'], [2, 'quillback'], [0, 'linesman']]) {   // one page at a time; the Ironhold one stays open for the rest
     const p = await open(side, kind);
+    // the shift's opening radio lines are let go by first: two of them at once (the Gloam's opening has two long ones) are 3% of the screen for a few seconds, and this measures the HUD that stays
+    await p.evaluate(() => { for (let i = 0; i < 80 && document.getElementById('feed').children.length > 1; i++) { step(15); face(); } });
     for (const [w, h] of [[1600, 900], [1920, 1080], [1280, 720]]) {
       // a slow machine can take longer than the settle to hand the page its new size: wait until the window, the HUD and the picture all have it
       await p.setViewportSize({ width: w, height: h });
@@ -117,7 +119,7 @@ try {
   r = await p.evaluate(() => { const t = __ore.game.time; folded(); return { open: document.getElementById('hud').classList.contains('slimo'), after: +(__ore.game.time - t).toFixed(1), left: +(__ore.hud.sl.open - __ore.game.time).toFixed(1), key: __ore.hud.sl.key, held: __ore.game.keys.has('KeyU') }; });
   check(!r.open, `... and they fold back a few seconds later (${r.after} s${r.open ? `; still open ${r.left} s more, I held ${r.held}, ${r.key}` : ''})`);
   await p.evaluate(() => { __ore.game.keys.add('KeyU'); step(2); }); r = await st(); check(r.open, 'holding U opens them');
-  await p.evaluate(() => { __ore.game.keys.delete('KeyU'); step(2); face(); folded(); }); r = await st(); check(!r.open, 'letting go of U folds them');   // folded(): the match goes on and can open them itself in the same instant
+  r = await p.evaluate(() => { __ore.game.keys.delete('KeyU'); step(2); face(); folded(); const H = __ore.hud.sl; return { open: document.getElementById('hud').classList.contains('slimo'), left: +(H.open - __ore.game.time).toFixed(1), key: H.key, held: __ore.game.keys.has('KeyU') }; }); check(!r.open, `letting go of U folds them${r.open ? ` (still open ${r.left} s more, U held ${r.held}, opened by ${r.key})` : ''}`);   // read in the same step as folded(): the page's own frames go on between two reads, and the match can open them again there   // folded(): the match goes on and can open them itself in the same instant
   // ---- the HUD size slider
   const box = () => p.evaluate(() => { const r = document.getElementById('ammo').getBoundingClientRect(); return { h: r.height, s: __ore.hud.scale }; });
   const b0 = await box(); await p.evaluate(() => { const e = document.getElementById('hudScale'); e.value = '130'; e.dispatchEvent(new Event('input')); step(2); }); await p.waitForTimeout(300);

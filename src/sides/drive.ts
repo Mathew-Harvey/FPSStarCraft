@@ -402,7 +402,9 @@ function flyShots(g: Game, s: State, dt: number) {
   for (let i = s.shots.length - 1; i >= 0; i--) {
     const q = s.shots[i], Th = THROW[q.style as 'quill' | 'spit' | 'lob']; q.t += dt; const a = q.p.clone(); arcStep(q.p, q.v, Th.grav, dt);   /* the same step as the arc guide (src/arc.ts) */
     const seg = V().subVectors(q.p, a), len = seg.length(); if (len < 1e-4) continue; seg.divideScalar(len);
-    const h = g.ray(a, seg, len, -1, me), ground = q.p.y <= groundH(q.p.x, q.p.z) + .02;
+    // an ore seam's ball in the ray (the 2.1 m ball the drill aims at, not a solid thing) does not stop a throw (stage 15: a lob thrown by a
+    // body standing at a seam met that ball at the mouth and burst there, so a body 20 m off took nothing); the step is under a metre long
+    const h0 = g.ray(a, seg, len, -1, me), h = h0 && h0.ore ? null : h0, ground = q.p.y <= groundH(q.p.x, q.p.z) + .02;
     if (!h && !ground && q.t < 4) continue;
     s.shots.splice(i, 1); q.obj?.parent?.remove(q.obj);
     const end = h ? V().copy(a).addScaledVector(seg, h.dist) : q.p.clone(); if (!h) end.y = Math.max(groundH(end.x, end.z), end.y);

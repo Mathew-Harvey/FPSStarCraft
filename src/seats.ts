@@ -69,7 +69,7 @@ export function fitView(g: Game) {
 // ---------------------------------------------------------------- seats (vehicles and fliers)
 /** One seat: how a vehicle or flier feels from inside. Angles in radians unless named.
  *  frame: the frame piece at the screen's edges (built the first time it is needed, in the side's style): 'struts' (Ironhold ground: two
- *    bolted struts at the bottom corners), 'cowl' (Ironhold air: a riveted rim along the bottom corners and a strut at each top corner),
+ *    bolted struts at the bottom corners), 'cowl' (Ironhold air: the canopy's frame, see canopy() below),
  *    'lens' (Veyl: thin crystal ribs in the four corners), 'membrane' (Gloam: veined skin edges in the bottom corners).
  *  lift: metres added to the drawn camera's height. fov: degrees added across the screen. lean: roll per radian a second of turning (and the
  *    most it rolls is `leanMax`); surge: pitch per m/s² of speeding up (nose up) or braking (nose down). bob: a flier's hover bob (m) and its
@@ -178,13 +178,73 @@ function buildFrame(style: Seat['frame']): THREE.Group {
   const g = new THREE.Group(), [a, b] = frameMats(style), z = -.5, box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.z = rz; g.add(o); return o; };
   for (const sx of [-1, 1]) {
     if (style === 'struts') { box(.04, .3, .03, a, sx * .43, -.3, sx * .5); box(.025, .025, .035, b, sx * .4, -.22); box(.025, .025, .035, b, sx * .47, -.36); }
-    else if (style === 'cowl') { box(.3, .035, .03, a, sx * .34, -.27, sx * .22); box(.03, .2, .03, a, sx * .47, .25, -sx * .35); for (const t of [.22, .33, .44]) box(.016, .016, .035, b, sx * t, -.26 + (t - .22) * sx * sx * .22, 0); }
+    else if (style === 'cowl') { if (sx > 0) canopy(g, z); }
     else if (style === 'lens') { box(.012, .26, .012, a, sx * .45, .2, -sx * .5); box(.012, .26, .012, a, sx * .45, -.22, sx * .5); box(.02, .02, .02, b, sx * .41, .28, 0); }
     else { const c = new THREE.Mesh(new THREE.CircleGeometry(.15, 10, sx < 0 ? 0 : Math.PI / 2, Math.PI / 2), a); c.position.set(sx * .6, -.337, z); g.add(c);   /* a quarter of skin reaching in from each bottom corner (up and right on the left, up and left on the right) */
       for (let i = 0; i < 3; i++) box(.006, .1 + i * .03, .006, b, sx * (.38 + i * .03), -.27 - i * .015, sx * (.6 + i * .25)); }
   }
-  g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.renderOrder = 18; m.frustumCulled = false; } });
+  g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.renderOrder = m.renderOrder || 18; m.frustumCulled = false; } });   // the canopy sets its own (ink under paint under rivets)
   return g;
+}
+/** Ironhold air's frame (stage 15): the canopy's own frame drawn the way the rest of the game is drawn: two curved bows that come down from
+ *  the top of the screen and leave by its sides, a gusset where each meets the top, a thin riveted sill along the bottom right, each in
+ *  Ironhold yellow worn down to the metal, with an ink edge round it, a lighter edge along its inner side and pale steel rivets. The bottom left (the kit row and the health bar)
+ *  and the middle of the screen are left clear: nothing comes nearer the middle than 0.33 m across (the sill's end at the bottom edge).
+ *  Laid out in the frame's own metres at z, for a 68 degree view at 16:9 (the screen runs -0.6 to 0.6 across and -0.337 to 0.337 up). */
+export const CANOPY = {
+  /** the two bows: from the top edge (top), through bend, out at the side (out), at width w0 at the top to w1 at the side */
+  bow: { top: [.47, .36], bend: [.555, .19], out: [.64, -.04], w0: .03, w1: .021, rivets: 4 },
+  /** the sill along the bottom right, from the right edge (from) to the bottom edge (to) */
+  sill: { from: [.64, -.3], bend: [.48, -.318], to: [.33, -.36], w0: .026, w1: .018, rivets: 3 },
+  /** the ink edge (m added to each side), the lighter inner edge (its width) and a rivet's size */
+  ink: .0045, edge: .0045, rivet: .0062,
+  /** colours: the worn Ironhold yellow, its chips down to bare metal, the scratches, brighter flecks of paint, the inner edge, the rivets, the ink */
+  col: { paint: '#a8843f', chip: '#77706a', scratch: '#3a2c1c', fleck: '#d8ab4c', edge: 0xf0cf78, rivet: 0xd9cfbb, ink: 0x17100e },
+};
+let CANOPY_MATS: THREE.Material[] | null = null;
+/** The worn paint: a small hand-drawn sheet (chips to bare metal, scratches, flecks of the old yellow, a light hatching), repeated along
+ *  each piece. Show only, so it uses Math.random. Without a page (no document) the paint is a plain colour. */
+function canopyMats(): THREE.Material[] {
+  if (CANOPY_MATS) return CANOPY_MATS; const C = CANOPY.col; let map: THREE.Texture | null = null;
+  if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    if (x) { const R = Math.random; x.fillStyle = C.paint; x.fillRect(0, 0, 256, 256);
+      x.fillStyle = C.chip; for (let i = 0; i < 46; i++) { const cx = R() * 256, cy = R() * 256, r = 2 + R() * 7; x.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2, q = r * (.5 + R() * .7); x.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } x.fill(); }
+      x.fillStyle = C.fleck; for (let i = 0; i < 18; i++) x.fillRect(R() * 256, R() * 256, 2 + R() * 6, 1 + R() * 3);
+      x.strokeStyle = C.scratch; x.lineCap = 'round'; for (let i = 0; i < 34; i++) { x.globalAlpha = .25 + R() * .3; x.lineWidth = .8 + R(); const ax = R() * 256, ay = R() * 256, l = 6 + R() * 22, a = R() * Math.PI; x.beginPath(); x.moveTo(ax, ay); x.lineTo(ax + Math.cos(a) * l, ay + Math.sin(a) * l); x.stroke(); }
+      x.globalAlpha = .1; x.lineWidth = 1.2; for (let i = -256; i < 256; i += 9) { x.beginPath(); x.moveTo(i, 256); x.lineTo(i + 256, 0); x.stroke(); } x.globalAlpha = 1;
+      map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(5, 5); } }
+  // unlit, as every frame piece is (the view model's pass has no lamps of its own)
+  return CANOPY_MATS = [map ? new THREE.MeshBasicMaterial({ map }) : new THREE.MeshBasicMaterial({ color: C.paint }), new THREE.MeshBasicMaterial({ color: C.edge }), new THREE.MeshBasicMaterial({ color: C.rivet }), new THREE.MeshBasicMaterial({ color: C.ink })];
+}
+/** A point on the curve from a through b to c at t (0 to 1), and its direction there. */
+const bez = (a: number[], b: number[], c: number[], t: number) => { const u = 1 - t; return { x: u * u * a[0] + 2 * u * t * b[0] + t * t * c[0], y: u * u * a[1] + 2 * u * t * b[1] + t * t * c[1], dx: 2 * u * (b[0] - a[0]) + 2 * t * (c[0] - b[0]), dy: 2 * u * (b[1] - a[1]) + 2 * t * (c[1] - b[1]) }; };
+/** A strip along the curve a-b-c, `w0` wide at a and `w1` at c, moved `off` to its left (+) or right, at depth z, mirrored across if mx < 0. */
+function strip(a: number[], b: number[], c: number[], w0: number, w1: number, off: number, mx: number, z: number, m: THREE.Material, order: number): THREE.Mesh {
+  const L: THREE.Vector2[] = [], Rr: THREE.Vector2[] = [], n = 18;
+  for (let i = 0; i <= n; i++) { const t = i / n, p = bez(a, b, c, t), l = Math.hypot(p.dx, p.dy) || 1, nx = -p.dy / l, ny = p.dx / l, w = (w0 + (w1 - w0) * t) / 2, ox = p.x + nx * off, oy = p.y + ny * off;
+    L.push(new THREE.Vector2((ox + nx * w) * mx, oy + ny * w)); Rr.push(new THREE.Vector2((ox - nx * w) * mx, oy - ny * w)); }
+  const sh = new THREE.Shape([...L, ...Rr.reverse()]), o = new THREE.Mesh(new THREE.ShapeGeometry(sh), m); o.position.z = z; o.renderOrder = order; return o;
+}
+function canopy(g: THREE.Group, z: number) {
+  const [paint, edge, rivet, ink] = canopyMats(), C = CANOPY, add = (o: THREE.Mesh) => { g.add(o); return o; };
+  const piece = (P: { w0: number; w1: number; rivets: number }, a: number[], b: number[], c: number[], mx: number, inner: number) => {
+    add(strip(a, b, c, P.w0 + C.ink * 2, P.w1 + C.ink * 2, 0, mx, z - .002, ink, 17));
+    add(strip(a, b, c, P.w0, P.w1, 0, mx, z, paint, 18));
+    add(strip(a, b, c, C.edge, C.edge, inner * ((P.w0 + P.w1) / 4 - C.edge / 2), mx, z + .001, edge, 19));   // the lighter edge on the side toward the middle
+    for (let i = 0; i < P.rivets; i++) { const p = bez(a, b, c, (i + .7) / (P.rivets + .4)), q = new THREE.Vector3(p.x * mx, p.y, z + .002);
+      const r0 = add(new THREE.Mesh(new THREE.CircleGeometry(C.rivet + C.ink * .7, 10), ink)); r0.position.copy(q); r0.renderOrder = 19;
+      const r1 = add(new THREE.Mesh(new THREE.CircleGeometry(C.rivet, 10), rivet)); r1.position.copy(q).setZ(z + .003); r1.renderOrder = 20; }
+  };
+  const B = C.bow, S = C.sill;
+  for (const mx of [-1, 1]) {
+    piece(B, B.top, B.bend, B.out, mx, -1);
+    // the gusset where the bow meets the top edge: a small plate in the corner side of it, with one rivet
+    const gx = B.top[0] + .04, gy = .337, gs = new THREE.Shape([new THREE.Vector2(B.top[0] * mx, gy + .02), new THREE.Vector2((gx + .07) * mx, gy + .02), new THREE.Vector2(gx * mx, gy - .06)]);
+    const gi = add(new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2((B.top[0] - C.ink) * mx, gy + .03), new THREE.Vector2((gx + .07 + C.ink * 2) * mx, gy + .03), new THREE.Vector2(gx * mx, gy - .06 - C.ink * 2.2)])), ink)); gi.position.z = z - .002; gi.renderOrder = 17;
+    const gp = add(new THREE.Mesh(new THREE.ShapeGeometry(gs), paint)); gp.position.z = z; gp.renderOrder = 18;
+    const gr = add(new THREE.Mesh(new THREE.CircleGeometry(C.rivet, 10), rivet)); gr.position.set((gx + .02) * mx, gy - .005, z + .003); gr.renderOrder = 20;
+  }
+  piece(S, S.from, S.bend, S.to, 1, -1);
 }
 function seatFrame(g: Game, kind: string, s: Seat, cam: THREE.PerspectiveCamera) {
   const st = seatSt(g); if (!st.frame || st.frame.userData.style !== s.frame) { st.frame?.parent?.remove(st.frame); st.frame = buildFrame(s.frame); st.frame.userData.style = s.frame; const mask = g.vmBox?.children[0]?.layers.mask ?? cam.layers.mask; st.frame.traverse(o => { o.layers.mask = mask; }); cam.add(st.frame); }

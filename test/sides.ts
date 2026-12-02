@@ -106,6 +106,11 @@ const eyeV = (g: Game) => new THREE.Vector3(g.me!.pos.x, eyeOf(g, g.me!) + (g.me
 /** The pitch that lands a throw of speed v under gravity gr on a spot dx away and dy up (the low arc), or null when out of reach. */
 const lobPitch = (v: number, gr: number, dx: number, dy: number) => { const r = v ** 4 - gr * (gr * dx * dx + 2 * dy * v * v); return r < 0 ? null : Math.atan((v * v - Math.sqrt(r)) / (gr * dx)); };
 
+/** The same with the throw's lift (THROW.up, stage 14: m/s added straight up as it leaves), found by trying pitches: the lowest pitch whose
+ *  flight passes within reach of the spot's height at its distance. Null when none does. */
+const liftPitch = (v: number, up: number, gr: number, dx: number, dy: number) => { let best: number | null = null, bd = .3;
+  for (let p = -.6; p < .9; p += .002) { const vx = v * Math.cos(p), vy = v * Math.sin(p) + up, t = dx / vx, y = vy * t - gr * t * t / 2; if (Math.abs(y - dy) < bd) { bd = Math.abs(y - dy); best = p; } if (best !== null && Math.abs(y - dy) > bd + .5) break; }
+  return best; };
 /** How far from the target each style stands. */
 const standOff = (k: string) => { const r = KINDS[k]; if (!r) return 18; if (r.style === 'blade' || r.style === 'bite' || r.style === 'tusk') return Math.min(r.range, CHAIN[r.style].reach) * .6; if (r.style === 'slam') return k === 'warden' ? 3.4 : 12; if (r.style === 'spine') return 8; return Math.min(18, r.range * .6); };
 
@@ -152,7 +157,7 @@ function sim(kind: string, play: 'good' | 'bad', secs = 24, code = 0): Run {
       else { // thrown and spines: on the beat when played well (and braced), held down when played badly
         rmb = play === 'good'; const since = (g.time - s.spat) / it.every;
         lmb = play === 'bad' ? true : s.rest <= 0 && (s.spat < 0 || since >= GLAND.beat[0] + .08);
-        if (sty !== 'spine') { const Th = THROW[sty as 'quill' | 'spit' | 'lob'], from = eye.clone(); from.y -= .25; const dx = Math.hypot(aimP.x - from.x, aimP.z - from.z), p = lobPitch(Th.speed, Th.grav, dx, aimP.y - from.y); if (p !== null) g.pitch = p; }
+        if (sty !== 'spine') { const Th = THROW[sty as 'quill' | 'spit' | 'lob'], from = eye.clone(); from.y -= .25; const dx = Math.hypot(aimP.x - from.x, aimP.z - from.z), p = liftPitch(Th.speed, Th.up, Th.grav, dx, aimP.y - from.y); if (p !== null) g.pitch = p; }
       }
       if (P.includes('Mouse0')) lmb = true;
     }

@@ -327,6 +327,10 @@ function lessonTick(g: Game, st: RangeState, dt: number) {
 }
 
 // ---------------------------------------------------------------- what the range looks like (pages that draw only)
+/** The range's signs on the screen (stage 15): `px` the least height of their letters in screen pixels (a far sign is drawn bigger, up to
+ *  `most` times its own size), `letter` the letters' height over the board's, `gap` the pixels kept between two signs (a sign whose box comes
+ *  closer than that to a nearer one's is hidden) and `clear` the metres a sign is kept above a cover piece standing under it. */
+export const SIGN = { px: 14, most: 3, letter: .47, gap: 2, clear: .15 };
 /** A sign: the words in big letters on a dark board fitted to them, `h` metres tall (the letters are about two thirds of it). */
 function sign(text: string, h: number, col = '#f4ead2'): THREE.Sprite {
   const x0 = document.createElement('canvas').getContext('2d')!; x0.font = 'bold 84px sans-serif';
@@ -350,7 +354,16 @@ function dummyPaint(m: THREE.Material): THREE.Material {
     DUMMY_MAT.set(m, c = k); PAINTED.add(k); }
   return c;
 }
-const SV = new THREE.Vector3();
+const SV = new THREE.Vector3(), SD = new THREE.Vector3(), SR = new THREE.Vector3();
+/** True when a cover piece stands between the eye and a sign: a line to its middle or to either end of its words meets the piece first
+ *  (stage 15: a container cut through a sign's words). Looked at four times a second per sign, and kept in between. */
+function coverCuts(g: Game, sp: THREE.Sprite, d: number): boolean {
+  const U = sp.userData; if (U.cutT !== undefined && g.pipe.time - U.cutT < .25) return !!U.cut; U.cutT = g.pipe.time; U.cut = false;
+  const cam = g.cam; SR.set(1, 0, 0).applyQuaternion(cam.quaternion);
+  for (const k of [0, -.42, .42]) { SD.copy(sp.position).addScaledVector(SR, k * sp.scale.x).sub(cam.position); const l = SD.length(); SD.divideScalar(l);
+    const h = g.ray(cam.position, SD, Math.min(l, d + 2), -1, g.me); if (h && h.prop?.cover && h.dist < l - .3) { U.cut = true; break; } }
+  return !!U.cut;
+}
 function showTick(g: Game, st: RangeState) {
   if (!st.show) { // made the first time the range is drawn
     const root = new THREE.Group(); g.scene.add(root); st.show = { root, marks: new Map(), signs: [] };
@@ -361,6 +374,11 @@ function showTick(g: Game, st: RangeState) {
     const labels: [string, number, number][] = [['COVER COURSE', 24, 3], ['JUMP OVER', -26, 2.4], ['DASH ALONG THE WALL: ' + keyText(fk('AltLeft')).toUpperCase(), -30, 11], ['ARMOURED', RANGE.armour[0], RANGE.armour[1] + 2.5], ['FRIEND: HEAL OR SHIELD', RANGE.friend[0], RANGE.friend[1] + .5], ['WEAK POINTS MARKED', -13.5, RANGE.lineZ + 2.5]];
     for (const [t, x, z] of labels) { const far = Math.hypot(x - RANGE.start[0], z - RANGE.start[1]); put(sign(t, Math.min(1.5, .3 + far * .026), '#f4ead2'), x, (t.startsWith('FRIEND') ? 2.4 : 4.2) + far * .03, z); }   // above the dummies' health bars
     st.show.signs = signs;
+    // each sign keeps the size it was made at (the floor below only ever enlarges it), and is lifted clear of a cover piece standing under
+    // it (its box above the piece's top, where its width meets the piece), so a container does not cut through the words (stage 15)
+    for (const sp of signs) { sp.userData.base = sp.scale.clone();
+      for (const q of g.props) { if (!q.alive || !q.cover) continue; const hw = sp.scale.x / 2, lo = sp.position.y - sp.scale.y / 2;
+        if (Math.hypot(q.x - sp.position.x, q.z - sp.position.z) < hw + q.r && lo < q.h + SIGN.clear) sp.position.y = q.h + SIGN.clear + sp.scale.y / 2; } }
     // a painted firing line across the lane
     const line = new THREE.Mesh(new THREE.PlaneGeometry(26, .25), new THREE.MeshBasicMaterial({ color: 0xffd24a })); line.rotation.x = -Math.PI / 2; line.position.set(0, .03, .6); root.add(line);
   }
@@ -368,13 +386,18 @@ function showTick(g: Game, st: RangeState) {
   // sun left every dummy near-black and the weak-point marks hard to read
   // (looked at every frame: a body's drawn model and its finer and coarser levels come after it is made, as the art files land)
   for (const d of st.dummies) if (d.u.alive && d.u.obj) d.u.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && !PAINTED.has(m.material)) m.material = dummyPaint(m.material); });
-  // a sign that would be drawn behind the read-out panel or the objective box goes, so the panel's words are the only ones there
+  // a sign that would be drawn behind the read-out panel or the objective box goes, so the panel's words are the only ones there; so does a
+  // sign whose box on the screen meets a nearer sign's (stage 15: they were drawn over each other), and a far sign is drawn big enough
+  // that its letters are at least SIGN.px tall
   const boxes = ['rangeRead', 'objs'].flatMap(id => { const e = document.getElementById(id); return e && !e.hidden && e.offsetWidth ? [e.getBoundingClientRect()] : []; }), cv = ((g.pipe as { renderer?: THREE.WebGLRenderer })?.renderer?.domElement || document.querySelector('canvas')) as HTMLCanvasElement | null;
-  if (cv) { const cr = cv.getBoundingClientRect(), cam = g.cam, f = cr.height / 2 / Math.tan(cam.fov * Math.PI / 360);
-    for (const sp of st.show.signs) { let op = 1;
-      if (boxes.length) { SV.copy(sp.position).project(cam); const d = cam.position.distanceTo(sp.position), hw = sp.scale.x / 2 * f / d, hh = sp.scale.y / 2 * f / d, cx = cr.left + (SV.x + 1) / 2 * cr.width, cy = cr.top + (1 - SV.y) / 2 * cr.height;
-        if (SV.z < 1 && boxes.some(pr => cx + hw > pr.left && cx - hw < pr.right && cy + hh > pr.top && cy - hh < pr.bottom)) op = 0; }
-      const m = sp.material as THREE.SpriteMaterial; m.opacity = op ? m.opacity + (op - m.opacity) * .35 : 0; } }   // gone at once, back gently
+  if (cv) { const cr = cv.getBoundingClientRect(), cam = g.cam, f = cr.height / 2 / Math.tan(cam.fov * Math.PI / 360), m = SIGN.gap;
+    const order = st.show.signs.map(sp => ({ sp, d: cam.position.distanceTo(sp.position) })).sort((a, b) => a.d - b.d), kept: { left: number; right: number; top: number; bottom: number }[] = [];
+    for (const { sp, d } of order) { let op = 1; const base = sp.userData.base as THREE.Vector3 | undefined;
+      if (base) { const px = base.y * SIGN.letter * f / Math.max(.1, d); sp.scale.copy(base).multiplyScalar(px > 0 && px < SIGN.px ? Math.min(SIGN.most, SIGN.px / px) : 1); }
+      SV.copy(sp.position).project(cam); const hw = sp.scale.x / 2 * f / d, hh = sp.scale.y / 2 * f / d, cx = cr.left + (SV.x + 1) / 2 * cr.width, cy = cr.top + (1 - SV.y) / 2 * cr.height;
+      const r = { left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh }, meets = (pr: { left: number; right: number; top: number; bottom: number }) => r.right + m > pr.left && r.left - m < pr.right && r.bottom + m > pr.top && r.top - m < pr.bottom;
+      if (SV.z < 1 && SV.z > -1) { if (boxes.some(meets) || kept.some(meets) || coverCuts(g, sp, d)) op = 0; else kept.push(r); }
+      const mt = sp.material as THREE.SpriteMaterial; mt.opacity = op ? mt.opacity + (op - mt.opacity) * .35 : 0; } }   // gone at once, back gently
   // the weak point marks follow the line bodies
   const S = st.show; for (const d of st.dummies) { if (d.move !== 'line') continue; let m = S.marks.get(d.u);
     if (!m && d.u.alive) { m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: .55, depthWrite: false })); S.root.add(m); S.marks.set(d.u, m); }

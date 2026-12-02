@@ -817,6 +817,9 @@ export class Pipeline {
   sat = 1; static = 0; time = 0; flash = 0; private aaNow = -1;
   /** Redraw the shadow map every Nth frame. Low picture quality uses 3. */
   shadowEvery = 1; private frameN = 0;
+  /** True while picture-taking work draws (src/main.ts studio: portraits and map pictures). Each such draw is read back at once, so a test
+   *  that holds frames back to one per turn (test/page.mjs oneDrawPerTurn) lets these through; holding them back made every map picture black. */
+  studio = false;
   /** Samples per pixel when drawing the colour picture, so slanted edges come out clean rather than stepped. 0 turns it off. */
   aa = 4;
   /** How much heavier the outside line of a thing is than the lines inside it, close up. 0 is one pen for everything. */

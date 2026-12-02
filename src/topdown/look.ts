@@ -22,6 +22,7 @@ import { see, unsee } from './see';
 // Stage M bench keys (see the uTopM uniform in gfx.ts)
 (() => { for (const [k, v] of Object.entries({ floor: 1, base: 1, baseQ: 1 })) if (SW[k] === undefined) SW[k] = v; })();
 if (SW.lightU === undefined) SW.lightU = 1;   // stage U bench key: lights that dim at night (uTopU in gfx.ts)
+if (SW.warm === undefined) SW.warm = 1;   // stage W bench key: a warm pool on the picked crew at night (uTopW in gfx.ts)
 
 /** The stage light from above: high, from the camera's side and a little to the left. */
 const STAGE = new THREE.Vector3(-.40, .80, .45).normalize();
@@ -29,11 +30,13 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Whether look() ran since the last draw, and whether anything it set is still standing. */
 let stamped = false, active = false, pipeSet: Pipeline | null = null, lastT = -1;
+/** Stage W: how far into the night it is for the warm pool, 0 by day, 1 by night (0 with the `warm` key off). Set by look(). */
+let nightW = 0;
 const DEF = { midPx: LOD.midPx, shadowLv: LOD.shadowLv };
 // Any draw that look() did not prepare (first person, the menu, a cut scene) gets the plain picture back, on that same frame.
 PRE_DRAW.unshift(() => { if (!stamped && active) reset(); stamped = false; });
 function reset() {
-  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) p.w = 0; unsee();
+  active = false; SHARED.uTop.value = 0; SHARED.uTopFogX.value.z = 0; for (const p of SHARED.uTopP.value) p.w = 0; for (const p of POOL) { p.w = 0; p.h = 0; } SHARED.uTopW.value.set(0, 0, 0, 0); unsee();
   if (pipeSet) { pipeSet.farInk = -1; pipeSet.topVig = 0; }
   LOD.far = -1; LOD.midPx = DEF.midPx; LOD.shadowLv = DEF.shadowLv; gov = -1;
 }
@@ -61,8 +64,9 @@ function tagAll(g: Game, dt: number) {
 }
 
 // ---------------------------------------------------------------- light pools
-type Pool = { x: number; z: number; r: number; w: number };
-const POOL: Pool[] = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, r: 1, w: 0 }));
+// h: how much of the pool is the picked crew's warm pool by night (stage W); eased with the rest, so a pool that is handed on cools
+type Pool = { x: number; z: number; r: number; w: number; h: number };
+const POOL: Pool[] = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, r: 1, w: 0, h: 0 }));
 const WANT: Pool[] = [], CL: { x: number; z: number; n: number; sx: number; sz: number; far: number; m: { x: number; z: number }[] }[] = [];
 function pools(g: Game, C: Command) {
   WANT.length = 0; CL.length = 0;
@@ -78,12 +82,16 @@ function pools(g: Game, C: Command) {
     c.n++; c.sx += u.pos.x; c.sz += u.pos.z; c.x = c.sx / c.n; c.z = c.sz / c.n; c.m.push(u.pos);
   }
   CL.sort((a, b) => b.n - a.n);
-  for (const c of CL.slice(0, 3)) { let s = 0; for (const p of c.m) s = Math.max(s, Math.hypot(p.x - c.x, p.z - c.z)); WANT.push({ x: c.x, z: c.z, r: 10 + Math.min(14, s), w: 1 }); }
+  for (const c of CL.slice(0, 3)) { let s = 0; for (const p of c.m) s = Math.max(s, Math.hypot(p.x - c.x, p.z - c.z)); WANT.push({ x: c.x, z: c.z, r: 10 + Math.min(14, s), w: 1, h: 0 }); }
   // the picked crew
-  if (C.sel.size) { let x = 0, z = 0; for (const u of C.sel) { x += u.pos.x; z += u.pos.z; } const n = C.sel.size; WANT.push({ x: x / n, z: z / n, r: 8 + 1.5 * Math.sqrt(n), w: .45 }); }
-  else if (C.selB) WANT.push({ x: C.selB.pos.x, z: C.selB.pos.z, r: Math.max(C.selB.hx, C.selB.hz) + 8, w: .45 });
+  // stage W1: by night the picked crew's pool (or a picked building's) is let up to .85, so it shows on the dark ground (.45 by day)
+  const wP = .45 + .4 * nightW;
+  // W4: a crew that stands in one of the fights' pools keeps only some of the warmth, so a fight at night reads as it did
+  const warmAt = (x: number, z: number) => WANT.some(f => Math.hypot(f.x - x, f.z - z) < f.r) ? .4 : 1;
+  if (C.sel.size) { let x = 0, z = 0; for (const u of C.sel) { x += u.pos.x; z += u.pos.z; } const n = C.sel.size; WANT.push({ x: x / n, z: z / n, r: 8 + 1.5 * Math.sqrt(n), w: wP, h: warmAt(x / n, z / n) }); }
+  else if (C.selB) WANT.push({ x: C.selB.pos.x, z: C.selB.pos.z, r: Math.max(C.selB.hx, C.selB.hz) + 8, w: wP, h: warmAt(C.selB.pos.x, C.selB.pos.z) });
   // nothing going on: a soft pool where the view looks, so the screen is never evenly dim
-  if (!WANT.length) WANT.push({ x: fx, z: fz, r: C.h * .9, w: .35 });
+  if (!WANT.length) WANT.push({ x: fx, z: fz, r: C.h * .9, w: .35, h: 0 });
 }
 function easePools(dt: number) {
   // stage Y (Small 11, bench key `small`): every pool at nothing is the first frame after the view opened (reset() zeroes them, and from
@@ -94,10 +102,12 @@ function easePools(dt: number) {
     let best: Pool | null = null, bd = 1e9;
     for (const p of POOL) { if (used.has(p) || p.w < .02) continue; const d = Math.hypot(p.x - w.x, p.z - w.z); if (d < Math.max(p.r, w.r) && d < bd) { bd = d; best = p; } }
     if (!best) { best = POOL.find(p => !used.has(p) && p.w < .02) || POOL.find(p => !used.has(p))!; if (best.w < .02) { best.x = w.x; best.z = w.z; best.r = w.r; } }
-    used.add(best); best.x += (w.x - best.x) * k; best.z += (w.z - best.z) * k; best.r += (w.r - best.r) * k; best.w += (w.w - best.w) * k;
+    used.add(best); best.x += (w.x - best.x) * k; best.z += (w.z - best.z) * k; best.r += (w.r - best.r) * k; best.w += (w.w - best.w) * k; best.h += (w.h - best.h) * k;
   }
-  for (const p of POOL) if (!used.has(p)) p.w += (0 - p.w) * k;
+  for (const p of POOL) if (!used.has(p)) { p.w += (0 - p.w) * k; p.h += (0 - p.h) * k; }
   SHARED.uTopP.value.forEach((v, i) => { const p = POOL[i]; v.set(p.x, p.z, p.r, p.w); });
+  // stage W2, W3: how warm each pool is (the shader's warm tone on the ground, warm key on the bodies): the crew's pool, by night only
+  const W = SHARED.uTopW.value; W.set(POOL[0].h, POOL[1].h, POOL[2].h, POOL[3].h).multiplyScalar(nightW);
 }
 
 // ---------------------------------------------------------------- the level of detail from above (stage B)
@@ -126,6 +136,7 @@ export function look(g: Game, C: Command, s: number) {
   if (k <= 0) { P.farInk = -1; P.topVig = 0; return; }
   KEYDIR.lerp(STAGE, Math.min(1, .65 * k)).normalize();   // setSky rebuilds KEYDIR every frame, so nothing needs putting back
   SHARED.uCloudK.value *= Math.max(0, 1 - k);
+  nightW = clamp((ENV.stars - .2) / .6, 0, 1) * (SW.warm ?? 1);   // stage W: full from the last of dusk (stars .8) on
   SHARED.uTopG.value = 1 + .8 * ENV.stars;   // the squeezed ground is let up a little by night, so it stays a tone and not a hole
   P.farInk = far; P.topVig = .22 * Math.min(1, k);
   tagAll(g, dt); pools(g, C); easePools(dt); see(g, C, dt);   // stage R: buildings that let the crew show through (see.ts)

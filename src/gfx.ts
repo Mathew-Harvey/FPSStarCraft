@@ -128,6 +128,7 @@ uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; unif
 uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
 uniform vec4 uTopS[8];   // [topdown] (stage R, src/topdown/see.ts) bodies a building hides from above: x, z, radius, strength
 uniform vec2 uTopSY[8];   // [topdown] (stage T) for a body under a flier (uTopS w < 0): the ground under it and its middle height
+uniform vec4 uTopW;   // [topdown] (stage W, src/topdown/look.ts) how warm each of the four pools is: the picked crew's pool, by night
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -393,7 +394,7 @@ void main(){
   // [topdown] from above the ground is squeezed into a narrow, quiet band of tone so the bodies stand off it; inside a light pool it is let go
   // and warmed. Rock and creep get the same at full strength, other set dressing steps back. Buildings and bodies are left as they are.
   if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
-    float tp=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06; tp=max(tp,P.w*(1.-smoothstep(.55,1.,dd))); }
+    float tp=0., tw=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06, pf=P.w*(1.-smoothstep(.55,1.,dd)); tp=max(tp,pf); tw=max(tw,uTopW[i]*P.w*(1.-smoothstep(.3,.85,dd))); }   // [topdown] (stage W) tw: the warm pool
     // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
     // (by night, read from uTopG, nearly all of it comes out: the post pass's curve multiplies whatever hue is left in a dark, so a
     // ground with any blue in it turns electric blue)
@@ -404,6 +405,7 @@ void main(){
 #if defined(GROUND)
     // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
     col=mix(col,mix(tg,col,.05*tp)*tk*gG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
+    col=mix(col,col*vec3(1.38,1.2,1.)+vec3(.04,.037,.033),tw*uTop);   // [topdown] (stage W2) by night the picked crew's pool is warm lamplight on the ground
 #elif defined(CLIFF)||defined(BLOOM)
     // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
     vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
@@ -417,7 +419,8 @@ void main(){
 #endif
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
-    else if(uFig>.75) col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+    else if(uFig>.75){ col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+      col=mix(col,col/max(mix(uAmbT,vec3(1.),.45),vec3(.2))*vec3(1.36,1.245,1.125),.5*tw*uTop); }   // [topdown] (stage W3) and by night the crew's warm pool is its key light: the night's blue is taken back off it, so it keeps its own colours
     else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y*(1.-uTopQ)); col*=mix(1.,(.38+(bl2-.38)*.25)/max(bl2,.01),step(.38,bl2)*uTop*uTopM.y*uTopQ); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-mix(.18,mix(.18,.42,smoothstep(.2,.5,bl2)),uTopQ)*nt*uTop*uTopM.y; }   // [topdown] (stage M3, Q1, Q2) a building: paint over .38 bends to a quarter of its rise (a soft knee; darker walls are not touched), and by night some colour out and a bright cap loses 42% of its value, a dark wall 18%
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
@@ -468,6 +471,8 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uTopU: { value: 1 },
   /** [topdown] stage Y bench key (src/topdown/small.ts `small`). */
   uTopY: { value: 0 },
+  /** [topdown] (stage W) how warm each light pool is by night (src/topdown/look.ts `warm`). */
+  uTopW: { value: new THREE.Vector4() },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
   uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   /** [topdown] (stage R) up to eight bodies a building hides from above (x, z, radius, strength), src/topdown/see.ts. */

@@ -905,7 +905,7 @@ body.cs1 .hud .abil.kit div.kq,body.cs2 .hud .abil.kit div.kq,body.cs3 .hud .abi
 .edge,.hud.slim .edge{font-size:15px}
 /* ---- the practice range (stage 11, src/rangeui.ts) */
 .plate.new small{color:var(--acc)}.plate.new:hover small{color:var(--ink)}
-.rangeRead{position:absolute;left:14px;top:210px;width:236px;z-index:6;padding:7px 10px 8px;background:rgba(14,13,20,.72);border:2px solid var(--ink);font-family:var(--cond);color:var(--paper);pointer-events:none}
+.rangeRead{position:absolute;left:14px;top:210px;width:236px;z-index:6;padding:7px 10px 8px;background:rgba(14,13,20,.94);border:2px solid var(--ink);font-family:var(--cond);color:var(--paper);pointer-events:none}
 .rangeRead h6{margin:0 0 4px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
 .rangeRead dl{display:grid;grid-template-columns:1fr auto;gap:1px 10px;margin:0;font-size:13px;font-weight:700}
 .rangeRead dt{color:var(--muted)}.rangeRead dt small{font-weight:400;font-size:12px}.rangeRead dd{margin:0;text-align:right}.rangeRead dd small{color:var(--muted);font-weight:400;font-size:12px}

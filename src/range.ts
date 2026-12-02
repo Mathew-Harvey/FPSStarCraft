@@ -23,6 +23,7 @@ import { shape } from './weak';
 import { lootOf, carryOf, OFFLINE_PID, memoryRack, addDrop, heldItem, localDraw, itemOf } from './loot/play';
 import { itemCode, holdable, GRADES, DROP_WORD, FAMILY_NAME, GRADE_WORD, type Family, type GradeId } from './loot/items';
 import { sfx } from './audio';
+import { keyText, fk } from './keys';
 import { isDug } from './factions/gloam/roster';
 import { addHitFilter } from './core/registry';
 
@@ -60,7 +61,7 @@ export interface RangeStart { side: 0 | 1 | 2; kind?: string; code?: number; les
 type Move = 'still' | 'strafe' | 'pop' | 'fly' | 'friend' | 'line' | 'armour';
 interface Dummy { u: Unit; kind: string; team: number; x: number; z: number; move: Move; label: string; ph: number; dead: number; shotT: number }
 export interface Read { perHit: number; dps: number; hits: number; shots: number; hitShare: number; weakShare: number; ttk: number; ttkWho: string; dist: number; distWho: string }
-interface Show { root: THREE.Group; marks: Map<Unit, THREE.Mesh> }
+interface Show { root: THREE.Group; marks: Map<Unit, THREE.Mesh>; signs: THREE.Sprite[] }
 interface RangeState {
   o: RangeStart; want: string; body: Unit | null; dummies: Dummy[]; mode: DummyMode; homes: WeakMap<Unit, [number, number]>;
   shots: { t: number; hit: boolean }[]; prev: { ammo: number; fireCd: number; used: number; spat: number; kind: string };
@@ -326,22 +327,54 @@ function lessonTick(g: Game, st: RangeState, dt: number) {
 }
 
 // ---------------------------------------------------------------- what the range looks like (pages that draw only)
-function sign(text: string, w: number, col = '#f4ead2'): THREE.Sprite {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d')!;
-  x.fillStyle = 'rgba(14,13,20,.86)'; x.fillRect(0, 0, 512, 128); x.strokeStyle = '#0e0d14'; x.lineWidth = 10; x.strokeRect(5, 5, 502, 118);
-  x.fillStyle = col; x.font = 'bold 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; let fs = 54; while (x.measureText(text).width > 480 && fs > 20) { fs -= 2; x.font = `bold ${fs}px sans-serif`; } x.fillText(text, 256, 66);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(w, w / 4, 1); return s;
+/** A sign: the words in big letters on a dark board fitted to them, `h` metres tall (the letters are about two thirds of it). */
+function sign(text: string, h: number, col = '#f4ead2'): THREE.Sprite {
+  const x0 = document.createElement('canvas').getContext('2d')!; x0.font = 'bold 84px sans-serif';
+  const c = document.createElement('canvas'); c.width = Math.min(2048, Math.ceil(x0.measureText(text).width) + 64); c.height = 128; const x = c.getContext('2d')!;
+  x.fillStyle = 'rgba(14,13,20,.9)'; x.fillRect(0, 0, c.width, 128); x.strokeStyle = col; x.globalAlpha = .7; x.lineWidth = 6; x.strokeRect(3, 3, c.width - 6, 122); x.globalAlpha = 1;
+  x.fillStyle = col; x.font = 'bold 84px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, c.width / 2, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(h * c.width / 128, h, 1); return s;
 }
+/** The dummy paint: a copy of each body material whose side band aims at a mid lightness, with a floor (DUMMY_BAND: lightness aimed at, how
+ *  far toward it, colour kept, floor). Show only; the copies are kept, one per material. */
+export const DUMMY_BAND = new THREE.Vector4(.52, .8, .75, .36), DUMMY_LIFT = 2.2;
+const DUMMY_U = { value: DUMMY_BAND }, DUMMY_MAT = new Map<THREE.Material, THREE.Material>(), PAINTED = new WeakSet<THREE.Material>();
+function dummyPaint(m: THREE.Material): THREE.Material {
+  const s = m as THREE.ShaderMaterial; if (!s.isShaderMaterial || !s.uniforms?.uColor) return m;
+  let c = DUMMY_MAT.get(m); if (!c) { const k = s.clone(); k.defines = { ...s.defines }; k.userData = { ...s.userData };
+    // a figure material takes the dummy band; a plain toon one is lifted by a brighter colour
+    // the range is lit from in front of the firing line, so a dummy is mostly seen on its shaded side: both kinds also get light in the shade
+    const lit = { uFill: { value: Math.max(.85, s.uniforms.uFill?.value ?? 0) }, uEmis: { value: Math.max(.16, s.uniforms.uEmis?.value ?? 0) } };
+    if (s.uniforms.uFigBand) k.uniforms = { ...s.uniforms, ...lit, uFigBand: DUMMY_U };
+    else k.uniforms = { ...s.uniforms, ...lit, uColor: { value: (s.uniforms.uColor.value as THREE.Color).clone().multiplyScalar(DUMMY_LIFT) } };
+    DUMMY_MAT.set(m, c = k); PAINTED.add(k); }
+  return c;
+}
+const SV = new THREE.Vector3();
 function showTick(g: Game, st: RangeState) {
   if (!st.show) { // made the first time the range is drawn
-    const root = new THREE.Group(); g.scene.add(root); st.show = { root, marks: new Map() };
-    for (const z of RANGE.rows) { const s = sign(`${z} m`, 2.4, '#ffd24a'); s.position.set(12.5, 2.2, z); root.add(s); }
-    const b = sign('PRESS F: PICK A BODY', 3.2, '#ffd24a'); b.position.set(RANGE.board[0], 3.5, RANGE.board[1]); root.add(b);
-    const labels: [string, number, number][] = [['COVER COURSE', 24, 3], ['JUMP OVER', -26, 2.4], ['DASH ALONG THE WALL: LEFT ALT', -30, 11], ['ARMOURED', RANGE.armour[0], RANGE.armour[1] + 2.5], ['FRIEND: HEAL OR SHIELD', RANGE.friend[0], RANGE.friend[1] + .5], ['WEAK POINTS MARKED', -13.5, RANGE.lineZ + 2.5]];
-    for (const [t, x, z] of labels) { const s = sign(t, 3, '#f4ead2'); s.position.set(x, 3.4, z); root.add(s); }
+    const root = new THREE.Group(); g.scene.add(root); st.show = { root, marks: new Map(), signs: [] };
+    const signs: THREE.Sprite[] = [], put = (s: THREE.Sprite, x: number, y: number, z: number) => { s.position.set(x, y, z); root.add(s); signs.push(s); };
+    // sizes (stage 14): every sign reads from the firing line at 1280x720, its letters about 16 px tall or more where it stands
+    for (const z of RANGE.rows) put(sign(`${z} m`, .8 + z * .028, '#ffd24a'), 12.5, 2.2 + z * .012, z);
+    put(sign('PRESS F: PICK A BODY', .42, '#ffd24a'), RANGE.board[0], 2.6, RANGE.board[1]);
+    const labels: [string, number, number][] = [['COVER COURSE', 24, 3], ['JUMP OVER', -26, 2.4], ['DASH ALONG THE WALL: ' + keyText(fk('AltLeft')).toUpperCase(), -30, 11], ['ARMOURED', RANGE.armour[0], RANGE.armour[1] + 2.5], ['FRIEND: HEAL OR SHIELD', RANGE.friend[0], RANGE.friend[1] + .5], ['WEAK POINTS MARKED', -13.5, RANGE.lineZ + 2.5]];
+    for (const [t, x, z] of labels) { const far = Math.hypot(x - RANGE.start[0], z - RANGE.start[1]); put(sign(t, Math.min(1.5, .3 + far * .026), '#f4ead2'), x, (t.startsWith('FRIEND') ? 2.4 : 4.2) + far * .03, z); }   // above the dummies' health bars
+    st.show.signs = signs;
     // a painted firing line across the lane
     const line = new THREE.Mesh(new THREE.PlaneGeometry(26, .25), new THREE.MeshBasicMaterial({ color: 0xffd24a })); line.rotation.x = -Math.PI / 2; line.position.set(0, .03, .6); root.add(line);
   }
+  // the dummies wear a lit, mid-tone paint (stage 14): a body's own side band takes it dark (gfx.ts READ.band), which against the range's
+  // sun left every dummy near-black and the weak-point marks hard to read
+  // (looked at every frame: a body's drawn model and its finer and coarser levels come after it is made, as the art files land)
+  for (const d of st.dummies) if (d.u.alive && d.u.obj) d.u.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && !PAINTED.has(m.material)) m.material = dummyPaint(m.material); });
+  // a sign that would be drawn behind the read-out panel fades out, so the panel's words are the only ones there
+  const el = document.getElementById('rangeRead'), pr = el && !el.hidden && el.offsetWidth ? el.getBoundingClientRect() : null, cv = ((g.pipe as { renderer?: THREE.WebGLRenderer })?.renderer?.domElement || document.querySelector('canvas')) as HTMLCanvasElement | null;
+  if (cv) { const cr = cv.getBoundingClientRect(), cam = g.cam, f = cr.height / 2 / Math.tan(cam.fov * Math.PI / 360);
+    for (const sp of st.show.signs) { let op = 1;
+      if (pr) { SV.copy(sp.position).project(cam); const d = cam.position.distanceTo(sp.position), hw = sp.scale.x / 2 * f / d, hh = sp.scale.y / 2 * f / d, cx = cr.left + (SV.x + 1) / 2 * cr.width, cy = cr.top + (1 - SV.y) / 2 * cr.height;
+        if (SV.z < 1 && cx + hw > pr.left && cx - hw < pr.right && cy + hh > pr.top && cy - hh < pr.bottom) op = 0; }
+      const m = sp.material as THREE.SpriteMaterial; m.opacity += (op - m.opacity) * .35; } }
   // the weak point marks follow the line bodies
   const S = st.show; for (const d of st.dummies) { if (d.move !== 'line') continue; let m = S.marks.get(d.u);
     if (!m && d.u.alive) { m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: .55, depthWrite: false })); S.root.add(m); S.marks.set(d.u, m); }

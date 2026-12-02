@@ -193,14 +193,21 @@ export function guideThrows(g: Game): { list: Throw[]; held: boolean; braced: bo
 export function guideLand(t: Throw, dt: number, land: THREE.Vector3, out?: Float32Array) {
   return arcLand(t.from, t.v, t.grav, dt, t.floor === 'nade' ? p => p.y <= NADE_FLOOR : p => p.y <= groundH(p.x, p.z) + .02, land, out);
 }
+/** A round white dot on a clear ground, the picture each guide dot is drawn with (made once; show only, browser only). */
+let DOT: THREE.Texture | null = null;
+function dotTex(): THREE.Texture {
+  if (DOT) return DOT; const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(16, 16, 15, 0, Math.PI * 2); x.fill(); DOT = new THREE.CanvasTexture(c); return DOT;
+}
 function guideOf(g: Game): Guide {
   let G = GUIDE.get(g); if (G) return G; G = { pts: [], rings: [], pos: [], on: 0, shown: false }; GUIDE.set(g, G);
   const ringGeo = new THREE.RingGeometry(ARC_GUIDE.ring * .75, ARC_GUIDE.ring, 24); ringGeo.rotateX(-Math.PI / 2);
   for (let i = 0; i < 2; i++) {
     const pos = new Float32Array(ARC_GUIDE.dots * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: ARC_GUIDE.px, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    // each dot is drawn round (dotTex): a point with no picture is a plain square, and a row of them read as large white hit marks (stage 14)
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: ARC_GUIDE.px, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, map: dotTex(), alphaTest: .3 }));
     // dots of a fixed size on screen (far ones were under a pixel), each over a larger dark dot so the arc reads on pale sand and on dark rock alike
-    const under = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x140d12, size: ARC_GUIDE.px + 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    const under = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x140d12, size: ARC_GUIDE.px + 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, map: dotTex(), alphaTest: .3 }));
     under.frustumCulled = false; under.renderOrder = 4; pts.renderOrder = 5; pts.add(under);
     pts.frustumCulled = false; pts.visible = false; g.scene.add(pts);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));

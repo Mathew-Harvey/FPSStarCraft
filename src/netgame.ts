@@ -396,7 +396,6 @@ export function netTick(g: Game, dt: number) {
     const dx = bx - b.pos.x, dz = bz - b.pos.z, k = dx * dx + dz * dz > 400 ? 1 : Math.min(1, dt * 8); b.pos.x = Math.abs(dx) < .01 ? bx : b.pos.x + dx * k; b.pos.z = Math.abs(dz) < .01 ? bz : b.pos.z + dz * k; b.obj.position.x = b.pos.x; b.obj.position.z = b.pos.z; }
   // damaged friendly buildings smoke, as they do offline
   for (const b of g.buildings) if (b.alive && b.built && b.team === 0 && b.hp < b.maxHp * .5) { b.smokeT -= dt; if (b.smokeT <= 0) { const bad = b.hp < b.maxHp * .25; b.smokeT = bad ? .18 : .4; g.puff(V3(b.pos.x + R(-b.hx, b.hx) * .6, b.h * R(.6, 1), b.pos.z + R(-b.hz, b.hz) * .6), 1, 1.5, bad && Math.random() < .5 ? M.fire : M.smoke, 2.4, .5); } }
-  for (let i = g.pings.length - 1; i >= 0; i--) if ((g.pings[i].t -= dt) <= 0) g.pings.splice(i, 1);
   const D = g.dir; D.raidIn -= dt; for (const S of [D, D.vs] as Side[]) { if (S.callout) S.callout.t -= dt; if (S.plan) S.plan.t -= dt; }
   // A watcher sends nothing: the view follows a player, and the server would drop anything they sent.
   if (W) { net.out = []; if (me && me.alive) { const k = Math.min(1, dt * 12); let dy = me.yaw - g.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.yaw += dy * k; g.pitch += (me.pitch - g.pitch) * k; } return; }

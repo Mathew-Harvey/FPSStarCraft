@@ -28,7 +28,7 @@ import { defineAbilities, abilitiesOf, useAbility } from './core/ability';
 import { artGate, artSoon } from './artgate';
 import { artHas } from './artfiles';
 import { TouchPad, TouchPref, touchDevice, touchWords } from './touch';
-import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, type Layout } from './keys';
+import { KB, FP_BINDS, CMD_BINDS, fk, ck, logical, keyText, rebind, loadKeys, cmdBound, DEF_LAYOUT, type Layout } from './keys';
 import { PORTRAIT as VEYL_PORTRAIT } from './factions/veyl/look/figures';
 
 THREE.ColorManagement.enabled = false;
@@ -632,7 +632,7 @@ const TOUCHKEYS: Record<string, string> = { RMB: 'Aim', MMB: 'Send', TAB: 'Jump'
 function syncOpts() { sens2.value = sensEl.value = String(sens); vol2.value = volEl.value = String(vol); mus2.checked = musEl.checked = mus; cbEl.checked = cbOn; gfxB.forEach((b, i) => b.classList.toggle('on', i === gfxI)); }
 /** Which set of keys Options is showing: first person, or the command view. */
 let keySet: 'fp' | 'cmd' = 'cmd';
-const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid'];
+const keySetB = Array.from($('keySet').querySelectorAll('button')) as HTMLButtonElement[], layoutB = Array.from($('keyLayout').querySelectorAll('button')) as HTMLButtonElement[], LAYOUTS: Layout[] = ['name', 'grid', 'belt'];
 function showKeys() {
   const list = keySet === 'fp' ? FP_BINDS : CMD_BINDS, key = (id: string) => keySet === 'fp' ? fk(id) : ck(id); let grp = '', html = '';
   for (const b of list) { if (keySet === 'cmd' && b.grp !== grp) { grp = b.grp; html += `<h4>${grp}</h4>`; } const on = rebinding === keySet + ':' + b.id; html += `<button type="button" data-a="${b.id}" class="${on ? 'on' : ''}">${b.label}<b>${on ? 'Press a key' : keyText(key(b.id))}</b></button>`; }
@@ -649,7 +649,7 @@ cbEl.addEventListener('change', () => { cbOn = cbEl.checked; save(); applyOpts()
 const fpsEl = $('fpsOn') as HTMLInputElement; fpsEl.checked = fpsOn; $('fps').hidden = !fpsOn; fpsEl.addEventListener('change', () => { fpsOn = fpsEl.checked; $('fps').hidden = !fpsOn; save(); });
 gfxB.forEach((b, i) => b.addEventListener('click', () => { gfxI = i; quality = 1; save(); syncOpts(); applyOpts(); }));
 $('keys').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b) return; const a = keySet + ':' + (b.dataset.a || ''); rebinding = rebinding === a ? '' : a; showKeys(); });
-$('keysReset').addEventListener('click', () => { const m = KB[keySet]; for (const k of Object.keys(m)) delete m[k]; if (keySet === 'cmd') KB.layout = 'name'; rebinding = ''; save(); showKeys(); applyOpts(); });
+$('keysReset').addEventListener('click', () => { const m = KB[keySet]; for (const k of Object.keys(m)) delete m[k]; if (keySet === 'cmd') KB.layout = DEF_LAYOUT; rebinding = ''; save(); showKeys(); applyOpts(); });
 addEventListener('keydown', e => {
   if (!rebinding) return; e.preventDefault(); e.stopImmediatePropagation();
   if (e.code !== 'Escape') { const i = rebinding.indexOf(':'), set = rebinding.slice(0, i) as 'fp' | 'cmd'; rebind(set, rebinding.slice(i + 1), e.code); save(); }

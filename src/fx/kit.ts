@@ -194,17 +194,19 @@ export function veilPart(m: THREE.Mesh, seen = true) {
 }
 /** The glass a hidden body is drawn in: bright at its edges, faint inside, with a slow ripple. */
 export function shimmerMaterial() {
-  return new THREE.ShaderMaterial({ ...ADD, uniforms: { uT: SHIMMER_T },
+  return new THREE.ShaderMaterial({ ...ADD, uniforms: { uT: SHIMMER_T, uK: SHIMMER_K },
     vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vW; void main(){ mat4 mm=modelMatrix;
       #ifdef USE_INSTANCING
         mm=modelMatrix*instanceMatrix;
       #endif
       vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vV=-mv.xyz; vN=normalize(mat3(viewMatrix)*mat3(mm)*normal); gl_Position=projectionMatrix*mv; }`,
-    fragmentShader: `uniform float uT; varying vec3 vN; varying vec3 vV; varying vec3 vW; ${NOISE}
+    fragmentShader: `uniform float uT,uK; varying vec3 vN; varying vec3 vV; varying vec3 vW; ${NOISE}
       void main(){ float f=1.-abs(dot(normalize(vN),normalize(vV))); float n=vnoise(vW.xy*3.+vec2(0.,uT*1.5))*vnoise(vW.zy*3.-uT); float a=pow(f,2.)*.8+n*.12+.06;
-        gl_FragColor=vec4(vec3(.75,.9,1.)*a,1.); }` });
+        gl_FragColor=vec4(vec3(.75,.9,1.)*a*uK,1.); }` });
 }
 const SHIMMER_T = { value: 0 };
+/** [topdown] stage Y (Small 5): the shimmer's strength, 1 except from above by night (src/topdown/small.ts sets it before each draw). */
+export const SHIMMER_K = { value: 1 };
 /** Moves the shimmer along; call once a frame with the game clock. */
 export const veilTime = (t: number) => { SHIMMER_T.value = t; };
 
@@ -228,6 +230,8 @@ export function borrow(body: THREE.Object3D, color: THREE.ColorRepresentation, a
  *  sits on a cliff top when the flier is over one), and a thin line from the shadow up to the body. Both keep a few pixels from
  *  high up. Fliers draw after the ground things (renderOrder), so they are never hidden by a body walking under them.
  *  `ground(x, z)` gives the height of the ground; `r` is the flier's size. Lives until `off()`. */
+/** [topdown] Set each frame by src/topdown/air.ts: from above a flier's shadow is lighter (k) and smaller (r); 1 and 1 otherwise. */
+export const AIR_SHADE = { k: 1, r: 1 };
 export function lift(body: THREE.Object3D, o: { r: number; ground: (x: number, z: number) => number; color?: THREE.ColorRepresentation }): Fx & { off(): void } {
   const g = onFx(new THREE.Group());
   const shM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uK: { value: .5 } },
@@ -244,7 +248,7 @@ export function lift(body: THREE.Object3D, o: { r: number; ground: (x: number, z
       body.getWorldPosition(P); const y0 = o.ground(P.x, P.z), hgt = Math.max(0, P.y - y0);
       g.position.set(P.x, y0 + .08, P.z);
       const k = Math.max(0, 1 - hgt / 60);                                        // the shadow spreads and softens the higher it is
-      shadow.scale.setScalar(Math.max(o.r * (1 + hgt * .02), 3 * perPx)); shM.uniforms.uK.value = .16 + .22 * k + .08 * far;   // soft: from high up a dark disc reads as a hole in the ground
+      shadow.scale.setScalar(Math.max(o.r * (1 + hgt * .02) * AIR_SHADE.r, 3 * perPx)); shM.uniforms.uK.value = (.16 + .22 * k + .08 * far) * AIR_SHADE.k;   // soft: from high up a dark disc reads as a hole in the ground
       line.scale.set(Math.max(.03, 1.2 * perPx), Math.max(.01, hgt - o.r * .3), Math.max(.03, 1.2 * perPx)); line.visible = hgt > o.r * .5; lineM.opacity = .1 + .5 * far;   // faint from the ground, where the flier itself shows its height; plain from above, where it does not
     },
     off() { alive = false; },

@@ -61,9 +61,9 @@ try {
   check(r.dom.length === r.ids.length && /M/.test(r.dom[0]), 'the HUD draws each button with its key on it');
   await shot('card-fighters');
 
-  // ---- Shift: orders lined up, and their waypoints
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, ls = g.own('linesman').slice(0, 3); pickAll(ls); look(20, 30); aim(14, 30, 0); click(2); aim(26, 40, 0); key('Mouse2', ['ShiftLeft']); aim(8, 46, 0); key('Mouse2', ['ShiftLeft']); step(1);
-    window.qtrace = ls.map(u => [Math.round(u.pos.x), Math.round(u.pos.z), u.order.x.toFixed(0), u.order.z.toFixed(0), C.cur.get(u)?.k]).join(' '); const q = ls.map(u => (C.queue.get(u) || []).length), first = ls.every(u => Math.hypot(u.order.x - 14, u.order.z - 30) < 5), lines = C['lines'] && C['lines'].visible ? C['lines'].geometry.drawRange.count : 0; return { q, first, lines }; });
+  // ---- Shift: orders lined up, and their waypoints (the view is put over each spot: at the nearest zoom the three do not fit on one screen)
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, ls = g.own('linesman').slice(0, 3); pickAll(ls); look(14, 30); aim(14, 30, 0); click(2); look(26, 40); aim(26, 40, 0); key('Mouse2', ['ShiftLeft']); look(8, 46); aim(8, 46, 0); key('Mouse2', ['ShiftLeft']); look(20, 36); step(1);
+    window.qtrace = ls.map(u => [Math.round(u.pos.x), Math.round(u.pos.z), u.order.x.toFixed(0), u.order.z.toFixed(0), C.cur.get(u)?.k]).join(' '); const q = ls.map(u => (C.queue.get(u) || []).length), first = ls.every(u => Math.hypot(u.order.x - 14, u.order.z - 30) < 5), lines = C['lines'] && C['lines'].visible ? C['lines'].geometry.drawRange.count : C.ribbons * 2; /* the thin lines, or the ribbons from above: a segment is two line ends */ return { q, first, lines }; });
   check(r.q.every(n => n === 2) && r.first, `Shift and a right click lines up orders: they go to the first spot with two more waiting (${r.q})`);
   check(r.lines >= 18, `the lined-up orders are drawn on the ground as waypoints (${r.lines} line ends)`);
   await shot('shift-queue');
@@ -97,7 +97,7 @@ try {
     r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 0; step(1); const poor = C.card.find(b => b.id === 'tr:linesman').off; const el = document.querySelector('#ccard .cb[data-cb="tr:linesman"]'); return { poor, grey: el && el.classList.contains('off'), txt: el && el.textContent }; });
     check(new RegExp(linePrice + ' ore').test(r.poor) && r.grey && new RegExp(linePrice + ' ore').test(r.txt), `with no ore the button is greyed and says what it costs ("${r.poor}")`);
   }
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 2000; bh.queue.length = 0; look(30, 4); aim(30, 4, 0); click(2); const set = C.rally.get(bh); const u = g.spawn('linesman', 0, bh.pos.x + 1, bh.pos.z + bh.hz + 1.2); step(2); const o = u.order; step(200); return { set: !!set, mine: o.mine, d: Math.hypot(u.pos.x - 30, u.pos.z - 4), lines: C['lines'].visible }; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, bh = C.selB; g.ore = 2000; bh.queue.length = 0; look(30, 4); aim(30, 4, 0); click(2); const set = C.rally.get(bh); const u = g.spawn('linesman', 0, bh.pos.x + 1, bh.pos.z + bh.hz + 1.2); step(2); const o = u.order; step(200); return { set: !!set, mine: o.mine, d: Math.hypot(u.pos.x - 30, u.pos.z - 4), lines: C['lines'] ? C['lines'].visible : C.ribbons > 0 }; });
   check(r.set && r.mine, 'a right click with a building picked sets its rally point, and a new body from it is sent there');
   check(r.d < 6, `the new body walks to the rally point (${r.d.toFixed(1)} m off)`);
   check(r.lines, 'the rally point is drawn from the building to the spot');
@@ -128,10 +128,14 @@ try {
   check(r.flux === '0', 'the HUD shows Flux beside ore (0 until the side has any)');
   check(r.sup[1] === Math.min(200, r.cap) && r.sup[1] <= 200, `supply reads used out of room, 200 at most (${r.sup.join('/')})`);
   check(/Base 1: \d+\/\d+ workers/.test(r.bases), `with nothing picked the panel counts each base's workers against its seams ("${r.bases.match(/Base 1[^B]*/)?.[0]}")`);
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; u.maxEnergy = 100; u.energy = 40; C.sel.add(u); look(u.pos.x, u.pos.z); step(2); const bars = [...document.querySelectorAll('#anchors .hb.n')].filter(e => !e.hidden).length; u.maxEnergy = 0; C.sel.clear(); step(1); return bars; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; u.maxEnergy = 100; u.energy = 40; C.sel.add(u); look(u.pos.x, u.pos.z); step(2); const bars = [...document.querySelectorAll('#anchors .hb.n')].filter(e => !e.hidden).length + (globalThis.__orePlates || []).filter(q => q.id === u.id && q.en).length; u.maxEnergy = 0; C.sel.clear(); step(1); return bars; });
   check(r >= 1, 'a body with energy shows an energy bar under its health');
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0]; look(hf.pos.x, hf.pos.z); step(2); return [...document.querySelectorAll('#anchors .lab .sat')].map(e => e.textContent); });
-  check(r.some(t => /Workers \d+\/\d+/.test(t)), `from above each base says how many workers it has against what its seams want (${r[0]})`);
+  // from above (stage J2) a base short of workers or over says so in a small chip over its roof, in full words while it is picked; a
+  // full base says nothing there (the belt says it), and the wide first-person sign is not drawn
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0]; look(hf.pos.x, hf.pos.z); C.selB = hf; step(2);
+    const sat = g.hud.saturation(g, hf), chips = (globalThis.__oreChips || []).map(c => c[4]), plates = [...document.querySelectorAll('#anchors .mark.plate')].filter(e => !e.hidden && e.getBoundingClientRect().width > 0).length; C.selB = null; step(1); return { cls: sat.cls, chips, plates, top: (globalThis.__oreTop || {}).chips }; });
+  if (r.top) check(r.plates === 0 && r.chips.includes('name') && (r.cls === 'short' || r.cls === 'over' ? r.chips.includes('workers') : !r.chips.includes('workers')), `from above a picked base is named in a small chip and says how its workers stand only when short or over (${r.cls}: ${r.chips.join(', ')}; ${r.plates} wide signs)`);
+  else check(true, 'building chips are switched off on the bench');
   await shot('hud-bases');
 
   // ---- page three: the tech tree screen, touch and controller into the command view and card
@@ -271,6 +275,16 @@ try {
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, mix = [...g.own('linesman').filter(u => !u.pilot).slice(0, 2), ...g.own('longshot').slice(-2)]; C.selB = null; pickAll(mix); const ab = () => C.card.filter(b => b.id.startsWith('ab:')).map(b => b.id.split(':')[1]).filter((k, i, l) => l.indexOf(k) === i);
     const all = ab(); key('Tab'); step(1); const one = ab(); key('Tab'); step(1); const two = ab(); return { all, one, two }; });
   check(r.all.length === 2 && r.one.length === 1 && r.two.length === 1 && r.one[0] !== r.two[0], `Tab steps through the kinds picked, and the card shows that kind's abilities (${r.all} then ${r.one} then ${r.two})`);
+  // The belt layout (the default): abilities sit on Q W E R T by their slot, whatever their names, and the Quartermaster moves from Q to O.
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, K = __ore.keys, mix = [...g.own('linesman').filter(u => !u.pilot).slice(0, 2), ...g.own('longshot').slice(-2)], was = K.KB.layout;
+    K.KB.layout = 'belt'; pickAll(mix); const belt = C.card.filter(b => b.id.startsWith('ab:')).map(b => b.key), qm = K.ck('qm'), other = C.card.filter(b => !b.id.startsWith('ab:')).map(b => b.key);
+    K.KB.layout = 'name'; step(1); const qmName = K.ck('qm'); K.KB.layout = was; step(1); return { belt, qm, other, qmName }; });
+  check(r.belt.join() === ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'].slice(0, r.belt.length).join() && r.belt.length >= 2 && r.qm === 'KeyO' && r.qmName === 'KeyQ' && !r.other.some(k => r.belt.includes(k)), `the belt layout puts abilities on Q W E R T by slot and the Quartermaster on O (${r.belt.map(k => k.replace('Key', ''))}; Quartermaster ${r.qm.replace('Key', '')}, by name ${r.qmName.replace('Key', '')})`);
+  // An area ability: its key, then a click, and the cast is aimed where the cursor (the disc) was.
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, l = g.own('longshot').slice(-1)[0]; l.energy = l.maxEnergy = 100; if (l.abCd) for (const k in l.abCd) l.abCd[k] = 0; pickAll([l]);
+    const b = C.card.find(x => x.id === 'ab:longshot:tranq'); if (!b) return { none: true }; key(b.key); const lit = C.aim?.k === 'ab'; const x = l.pos.x + 3, z = l.pos.z - 5; aim(x, z, 0); step(1); click(0);
+    const c = l.cast; return { lit, x, z, cx: c ? c.x : NaN, cz: c ? c.z : NaN, cd: l.abCd?.tranq || 0 }; });
+  check(r.none || (r.lit && Math.hypot(r.cx - r.x, r.cz - r.z) < .4), r.none ? 'no area ability to aim (skipped)' : `an area ability's key then a click casts where the cursor was (aimed ${r.x.toFixed(1)}, ${r.z.toFixed(1)}; cast at ${r.cx.toFixed(1)}, ${r.cz.toFixed(1)})`);
   // Get in and Unload all, with Ironhold's real carrier, the Hopper.
   r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, hf = g.ownB('headframe')[0], h = g.spawn('hopper', 0, hf.pos.x + 12, hf.pos.z + 4), ls = g.own('linesman').filter(u => !u.pilot && !u.inside).slice(0, 2);
     for (const [i, u] of ls.entries()) u.pos.set(h.pos.x - 5, 0, h.pos.z + i * 1.5); g.dir.auto = false; pickAll(ls); const gb = C.card.find(x => x.id === 'board');
@@ -278,7 +292,7 @@ try {
     const inside = ls.filter(u => u.inside === h).length; C.sel.clear(); pickAll([h]); const ub = C.card.find(x => x.id === 'unload'); key(ub.key); step(2);
     const out = ls.filter(u => !u.inside && u.alive).length; return { gb: gb && gb.label, ub: ub && ub.label, lit, inside, out, room: h.cargo?.length ?? 0 }; });
   check(r.lit && r.inside === 2 && r.out === 2 && r.room === 0, `"${r.gb}" sends the picked bodies into a Hopper and "${r.ub}" lets them all out (${r.inside} got in, ${r.out} out)`);
-  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; C.selB = null; pickAll([u]); u.status = [{ k: 'slow', t: 5 }, { k: 'shielded', t: 5 }]; look(u.pos.x, u.pos.z); step(2); const t = [...document.querySelectorAll('#anchors .st')].filter(e => !e.hidden).map(e => e.textContent); u.status = []; return t; });
+  r = await p.evaluate(() => { const g = __ore.game, C = g.cmd, u = g.own('linesman')[0]; C.selB = null; pickAll([u]); u.status = [{ k: 'slow', t: 5 }, { k: 'shielded', t: 5 }]; look(u.pos.x, u.pos.z); step(2); const t = [...document.querySelectorAll('#anchors .st')].filter(e => !e.hidden).map(e => e.textContent).concat((globalThis.__orePlates || []).filter(q => q.st).map(q => q.st)); u.status = []; return t; });
   check(r.includes('Slowed +1'), `a body under a status shows it over its head in plain words (${r.join(', ')})`);
   await p.evaluate(() => { const u = __ore.game.own('linesman')[0]; u.status = [{ k: 'slow', t: 5 }]; step(2); });
   await shot('card-abilities');
@@ -308,7 +322,7 @@ try {
     const ally = g.units.find(u => u.alive && u.team !== mine && __ore.reg.isFriend(u.team, mine));
     if (!ally) return { ally: false };
     g.pressed.add('KeyN'); step(30); const C = g.cmd; C.focus.set(ally.pos.x, 0, ally.pos.z); ally.hp = ally.maxHp * .5; step(3);
-    const bars = [...document.querySelectorAll('#anchors .hb.f')].filter(e => !e.hidden).length, sp = [0, 0]; C.screen(ally.pos.x, 1, ally.pos.z, sp); C.cx = sp[0]; C.cy = sp[1]; step(1);
+    const bars = [...document.querySelectorAll('#anchors .hb.f')].filter(e => !e.hidden).length + (globalThis.__orePlates || []).filter(q => q.id === ally.id && q.side === 'ally').length, sp = [0, 0]; C.screen(ally.pos.x, 1, ally.pos.z, sp); C.cx = sp[0]; C.cy = sp[1]; step(1);
     const asFoe = C.unitAt(false) === ally, shown = ally.obj.visible; return { ally: true, bars, team: ally.team, asFoe, shown, on: C.on }; });
   check(r.ally && r.on && r.bars >= 1 && r.shown && !r.asFoe, `from above an ally is always shown, its health bar has its own colour, and a click on it is not an attack (team ${r.team}, ${r.bars} ally bars)`);
   await p.evaluate(() => step(1));

@@ -16,8 +16,12 @@ import { isEnemy } from './core/sides';
 import { seenBy } from './core/sight';
 import { bldRule } from './core/registry';
 import { costOf, canPay } from './core/econ';
-import { V3, L_FX, fogSheetMaterial } from './gfx';
+import { V3, L_FX, fogSheetMaterial, SHARED } from './gfx';
 import { sfx, drillSound } from './audio';
+import { TOP, SW } from './topdown';
+import { FOGSHEET, SEEN_A } from './topdown/fogsheet';
+import { onBelt } from './topdown/belt';
+import { pickY } from './topdown/air';
 
 /** Leading in person. Fighters the game is driving, within `reach` metres of a body one of their own side's players is driving, deal `dmg`
  *  times their damage and take `guard` times what hits them. Set both to 1 to switch it off. */
@@ -30,7 +34,7 @@ export const LEAD = { reach: 30, dmg: 1.15, guard: .92 };
  *  aim died 6 to 9 times in a match, did 12 to 19% of its side's damage, and needed 40 rifle hits for one Cantor. */
 export const DRIVE = { dmg: 1.8, guard: .5, /** After a death the player goes to the nearest body, but one under this share of its health counts as this many metres further off, and the new body cannot be hurt for `safe` seconds. */ hurt: .5, far: 60, safe: 1.5 };
 /** The zoom: 0 is first person, `lift` and above is the command view, `map` and above is the whole map. */
-export const ZOOM = { lift: .12, map: .9, step: .1, near: .2, far: .8, /** how tall a slice of ground the view shows at its nearest and furthest, in metres */ h0: 13, h1: 105, fov: 22 };
+export const ZOOM = { lift: .12, map: .9, step: .1, near: .2, far: .8, /** how tall a slice of ground the view shows at its nearest and furthest, in metres */ h0: 5.8, h1: 105, fov: 22 };
 
 const A = V3(), B = V3(), P3 = V3(), AUX = new THREE.Object3D();
 /** One order for one body: go and fight on the way (m), go without fighting (v), attack (a), work a seam (o), build or mend (b), or walk back and forth fighting (p, between x,z and x2,z2).
@@ -38,7 +42,7 @@ const A = V3(), B = V3(), P3 = V3(), AUX = new THREE.Object3D();
 export interface Step { k: 'm' | 'v' | 'a' | 'o' | 'b' | 'p'; x: number; z: number; id: number; n: number; t: number; x2?: number; z2?: number; /** closest it has come, and when */ best?: number; bestT?: number }
 /** Where a building sends what it trains: a spot on the ground, a body (`id`, followed to wherever it is then), or a seam (`ore`, by index). */
 export interface Rally { x: number; z: number; id?: number; ore?: number }
-const STEP_COL: Record<string, number[]> = { m: [1, .6, .35], v: [.55, 1, .45], a: [1, .35, .3], o: [1, .85, .3], b: [.5, .95, 1], p: [.5, .95, 1], r: [1, .78, .1] };
+export const STEP_COL: Record<string, number[]> = { m: [1, .6, .35], v: [.55, 1, .45], a: [1, .35, .3], o: [1, .85, .3], b: [.5, .95, 1], p: [.5, .95, 1], r: [1, .78, .1] };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export class Command {
@@ -58,6 +62,8 @@ export class Command {
   known(b: Building) { const g = this.g, I = g.intel; return I.seen[I.ix(g.myTeam)].has(b.id) || g.fog.sees(b.pos.x, b.pos.z); }
   /** Set by the HUD: turns a cursor spot on the full map into a spot on the ground. */
   mapPt: ((x: number, y: number) => [number, number] | null) | null = null;
+  /** Set by the round map (src/topdown/minimap.ts) while it is up: a cursor spot on it as a spot on the ground, or null off it. */
+  miniPt: ((x: number, y: number) => [number, number] | null) | null = null; private miniDrag = false;
   /** No way up for this screen: the second half of a split screen has no mouse to point with. */
   locked = false;
   /** Someone watching from above (src/watch.ts moves the camera): nothing to pick or order, and nothing is hidden. */
@@ -78,6 +84,10 @@ export class Command {
   private lines: THREE.LineSegments | null = null; private ghosts: Record<string, THREE.Object3D[]> = {}; private pending: { k: BKind; x: number; z: number; t: number; ids: number[] }[] = []; private qT = 0;
   private drag: [number, number] | null = null; private wasL = false; private peekT = 0; private back = 0; private dive: Unit | null = null;
   private clickT = -9; private clickKind = ''; private ackT = 0; private hid = false;
+  /** The body of ours and the foe under the cursor this frame (src/topdown: rings, names), and the key that started an ability aim (hold to aim). */
+  hot: Unit | null = null; hotFoe: Unit | null = null; private aimKey = '';
+  /** Whether the cursor is on the HUD (the belt or the round map), so nothing on the ground is pointed at. */
+  overHud() { return !!this.miniPt?.(this.cx, this.cy) || onBelt(this.g.hud, this.cx, this.cy); }
   /** The kind whose abilities the card shows when more than one kind is picked (Tab steps through them); null shows them all. */
   sub: Kind | null = null;
   /** Saved camera spots (Ctrl and the camera key keeps one), and the next base the base key goes to. */
@@ -88,9 +98,13 @@ export class Command {
 
   constructor(private g: Game) { }
   /** The player is out of their body and giving orders. */
+  /** Ribbon segments drawn from above this frame (src/topdown/marks.ts), in place of the thin lines; the tests read it. */
+  ribbons = 0;
   get on() { return this.zt >= ZOOM.lift; }
   /** The whole map is up. */
   get map() { return this.zt >= ZOOM.map; }
+  /** How far a blast's light reaches, against first person: from above it is a pool round the blast, not a wash over the yard (Game.explode). */
+  get blastK() { return this.on && SW.juice ? .5 : 1; }
 
   // ------------------------------------------------------------ in and out
   private lift() {
@@ -98,6 +112,7 @@ export class Command {
     g.lmb = g.rmb = false; g.ads = 0; g.brace = false; drillSound(false, false); sfx.open();
     // The body left behind is ordinary crew until somebody comes back to it: a fighter holds where it stands, a worker goes back to work.
     if (!g.net && me.alive) { me.target = null; if (isWorker(me.kind)) { me.site = null; me.state = me.carrying > 0 ? 'toHQ' : 'idle'; } else me.order = { type: 'guard', x: me.pos.x, z: me.pos.z, mine: true }; }
+    TOP.lifted?.(g, this);   // offline: the body left behind is picked and followed (src/topdown/cam.ts)
   }
   /** Back down into a body: the one asked for, else the first one picked, else the nearest to the middle of the view, else the one left behind. */
   private land(want: Unit | null = null) {
@@ -136,7 +151,7 @@ export class Command {
       if (this.on) { g.wheel = 0; P.delete('Mouse0'); P.delete('Mouse2'); }
       this.show(false); return;
     }
-    this.input(dt, P, w); this.show(this.on);
+    this.input(dt, P, w); TOP.follow?.(g, this, dt, P, w); TOP.cursor?.(g, this); this.show(this.on);   // follow (V) and the cursor's shape: src/topdown
   }
 
   private input(dt: number, P: Set<string>, w: number) {
@@ -145,10 +160,14 @@ export class Command {
     // the cursor, or the ground sliding under it while the middle button is held
     if (g.mmb && !this.map) { this.focus.x -= g.mdx * k * mpp; this.focus.z -= g.mdy * k * mpp / Math.sin(this.pitch); }
     else { this.cx = clamp(this.cx + g.mdx * k, 0, W); this.cy = clamp(this.cy + g.mdy * k, 0, H); }
+    // what the cursor is on: with fighters picked a foe wins over one of ours, as a right click would
+    { const off = this.map || this.overHud(); this.hotFoe = off ? null : this.unitAt(false); const own = off ? null : this.unitAt(true); this.hot = own && !(this.hotFoe && [...this.sel].some(u => !isWorker(u.kind))) ? own : null; }
     if (!this.map) {
       // The command view pans with the arrow keys (by default) and the screen edge; W A S D are orders up here, the way the classic games have them.
+      // eased, with a ramped edge band and a speed setting, from src/topdown/cam.ts
+      if (SW.pan && TOP.pan) TOP.pan(g, this, dt); else {
       let px = 0, pz = 0; if (K.has(ck('panL')) || this.cx <= 1) px--; if (K.has(ck('panR')) || this.cx >= W - 1) px++; if (K.has(ck('panU')) || this.cy <= 1) pz--; if (K.has(ck('panD')) || this.cy >= H - 1) pz++;
-      if (px || pz) { const sp = this.h * 1.9 * dt; this.focus.x += px * sp; this.focus.z += pz * sp; }
+      if (px || pz) { const sp = this.h * 1.9 * dt; this.focus.x += px * sp; this.focus.z += pz * sp; } }
     }
     { const [ox, oz] = MAP.mid!, dx = this.focus.x - ox, dz = this.focus.z - oz, d = Math.hypot(dx, dz), lim = MAP.rad! * 1.025; if (d > lim) { this.focus.x = ox + dx / d * lim; this.focus.z = oz + dz / d * lim; } }
     // the wheel
@@ -160,8 +179,9 @@ export class Command {
     const shift = K.has('ShiftLeft') || K.has('ShiftRight'), ctrl = K.has('ControlLeft') || K.has('ControlRight');
     // the command card first: in the grid layout its keys can be any letter, and a button pressed is not also read as a view key
     if (this.aim?.k === 'stake' && P.has('KeyR')) { P.delete('KeyR'); this.rot = !this.rot; sfx.tick(); }
+    // The card is worked out once a frame, and again only when a press or a key of the view has changed what it is for.
     if (!ctrl) {
-      this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
+      this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); this.cardK = this.cardSig();
       for (const b of this.card) if (b.key && P.has(b.key)) { P.delete(b.key); this.press(b); if (!this.on) return; this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); break; }
     }
     // keys of the view
@@ -173,7 +193,7 @@ export class Command {
     if (P.has(ck('idle'))) { if (ctrl) this.allIdle(); else this.idleWorker(); }
     if (P.has(ck('army')) || (ctrl && P.has('KeyA'))) { P.delete('KeyA'); this.allArmy(); }
     if (P.has(ck('sub'))) this.nextSub();
-    this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
+    if (ctrl || this.cardSig() !== this.cardK) this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub);
     if (P.has('Mouse0')) { const id = g.hud.cardAt(this.cx, this.cy); if (id) { P.delete('Mouse0'); g.lmb = false; this.clickCard(id); if (!this.on) return; this.card = cardFor(g, this.sel, this.selB, this.menu, this.aim, this.sub); } }
     // the Quartermaster, scouting and the squad's question still answer from up here, on keys of their own (H, Z and G are orders up here)
     P.delete('Mouse1'); { const Q = new Set<string>(); if (P.has(ck('qm'))) Q.add('KeyG'); if (P.has(ck('scout'))) Q.add('KeyH'); if (P.has(ck('yes'))) Q.add('KeyZ'); if (Q.size) g.dir.playerOrders(Q, A, B, -1); }
@@ -185,9 +205,19 @@ export class Command {
       if (p && P.has('Mouse2')) { if (this.aim) { this.aim = null; sfx.cancel(); } else if (this.sel.size) this.order(p[0], p[1], null, shift); else if (this.selB) this.setRally(p[0], p[1], null); }
       this.wasL = false; this.drag = null; return;
     }
-    // an order from the card waiting for a spot: a left click gives it, a right click drops it
+    // the round map: a click looks there (held, the view follows the cursor across it), a right click sends the picked crew or sets the
+    // rally point, and an order waiting for a spot can be given on it
+    { const p = this.miniPt?.(this.cx, this.cy);
+      if (this.miniDrag && g.lmb && p) { this.focus.set(p[0], 0, p[1]); return; } this.miniDrag = false;
+      if (p && (P.has('Mouse0') || P.has('Mouse2'))) {
+        if (P.has('Mouse0')) { P.delete('Mouse0'); if (this.aim && this.aim.k !== 'stake') this.useAim(p[0], p[1], null, shift); else { this.focus.set(p[0], 0, p[1]); this.miniDrag = true; } }
+        if (P.has('Mouse2')) { P.delete('Mouse2'); if (this.aim) { this.aim = null; sfx.cancel(); } else if (this.sel.size) this.order(p[0], p[1], null, shift); else if (this.selB) this.setRally(p[0], p[1], null); }
+        this.drag = null; this.box = null; this.wasL = false; return;
+      } }
+    // an order from the card waiting for a spot: a left click gives it, a right click drops it (or, holding to aim, letting go of its key)
     if (this.aim) {
       const on = this.ground(this.cx, this.cy, P3);
+      if (this.aim.k === 'ab' && this.aimKey && TOP.holdAim?.() && !K.has(this.aimKey) && on) { this.aimKey = ''; this.useAim(P3.x, P3.z, this.under(true), shift); this.drag = null; this.box = null; this.wasL = false; return; }
       if (this.aim.k === 'stake' && on) this.stakeHover(this.aim.b, P3);
       if (P.has('Mouse0') && on) { P.delete('Mouse0'); this.useAim(P3.x, P3.z, this.under(true), shift); }
       if (P.has('Mouse2')) { P.delete('Mouse2'); this.aim = null; sfx.cancel(); }
@@ -199,7 +229,14 @@ export class Command {
     if (this.wasL && !g.lmb && this.drag) { if (this.box) this.pickBox(this.box, shift); else this.pickAt(shift, ctrl); this.drag = null; this.box = null; this.wasL = false; }
     if (P.has('Mouse2')) { const id = g.hud.cardAt(this.cx, this.cy); if (id) { P.delete('Mouse2'); g.rmb = false; if (id.startsWith('ab:')) this.autocast(id); return; } }
     if (P.has('Mouse2') && this.sel.size && hasBoard(g) && this.ground(this.cx, this.cy, P3) && !this.unitAt(false) && this.carrierAt(P3.x, P3.z) && [...this.sel].some(u => !roomOf(u))) { P.delete('Mouse2'); this.board(P3.x, P3.z); }
+    TOP.steer?.(g, this, dt, P);   // holding the right button keeps steering the picked crew (src/topdown/cam.ts)
     if (P.has('Mouse2') && this.ground(this.cx, this.cy, P3)) { if (this.sel.size) this.order(P3.x, P3.z, this.under(), shift); else if (this.selB) this.setRally(P3.x, P3.z, this.under(true)); }
+  }
+  /** What is under the cursor, for the cursor's shape (src/topdown/cursor.ts): one of ours, a foe or foe building (a), ore (o), a building of ours to build or mend (b), a carrier while getting in, the ground, or nothing. */
+  hover(): { k: string; id: number } {
+    if (this.unitAt(true)) return { k: 'own', id: 0 }; if (!this.ground(this.cx, this.cy, P3)) return { k: '', id: 0 };
+    if (this.aim?.k === 'board' && this.carrierAt(P3.x, P3.z)) return { k: 'carrier', id: 0 };
+    return this.under() || { k: 'ground', id: 0 };
   }
 
   // ------------------------------------------------------------ picking
@@ -216,7 +253,7 @@ export class Command {
     const g = this.g, s = [0, 0], pxm = g.hud.H / (2 * this.h); let best: Unit | null = null, bd = 1e9;
     for (const u of g.units) {
       if (own ? !this.mine(u) : (!u.alive || u.inside || !isEnemy(u.team, g.myTeam) || !g.fog.sees(u.pos.x, u.pos.z) || !seenBy(g, g.myTeam, u))) continue; const st = UNIT[u.kind];
-      if (!this.screen(u.pos.x, st.bodyY, u.pos.z, s)) continue; const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
+      if (!this.screen(u.pos.x, pickY(u, g) /* a flier: where its body is drawn (src/topdown/air.ts) */, u.pos.z, s)) continue; const d = Math.hypot(s[0] - this.cx, s[1] - this.cy), r = Math.max(20, st.rad * pxm * 1.5 + 6); if (d < r && d < bd) { bd = d; best = u; }
     }
     return best;
   }
@@ -235,7 +272,7 @@ export class Command {
   }
   private pickBox(q: [number, number, number, number], add: boolean) {
     const g = this.g, s = [0, 0], got: Unit[] = [];
-    for (const u of g.units) if (this.mine(u) && this.screen(u.pos.x, UNIT[u.kind].bodyY, u.pos.z, s) && s[0] >= q[0] && s[0] <= q[2] && s[1] >= q[1] && s[1] <= q[3]) got.push(u);
+    for (const u of g.units) if (this.mine(u) && this.screen(u.pos.x, pickY(u, g), u.pos.z, s) && s[0] >= q[0] && s[0] <= q[2] && s[1] >= q[1] && s[1] <= q[3]) got.push(u);
     // A box with fighters in it takes the fighters and leaves the workers at their seams.
     const fight = got.filter(u => !isWorker(u.kind)), take = fight.length ? fight : got; this.aim = null; this.menu = ''; this.sub = null;
     if (!add) this.sel.clear(); if (take.length) { this.selB = null; for (const u of take) this.sel.add(u); sfx.select(); }
@@ -253,7 +290,7 @@ export class Command {
   }
   private order(x: number, z: number, on: { k: string; id: number } | null, shift = false) {
     const g = this.g, k = (on && on.k !== 'u' ? on.k : 'm') as Step['k']; this.issue({ k, x, z, id: on && on.k !== 'u' ? on.id : 0, n: this.sel.size, t: 0 }, shift);
-    g.hud.ping(V3(x, 0, z), (shift ? 'Then ' : '') + (k === 'a' ? 'Attacking' : k === 'o' ? 'Working this seam' : k === 'b' ? 'Building here' : [...this.sel].some(u => !isWorker(u.kind)) ? 'Moving here, fighting on the way' : 'Moving here')); if (k === 'a') sfx.attack(); else sfx.order();
+    if (!TOP.mark?.(g, this, k, x, z, on ? on.id : 0) || shift) g.hud.ping(V3(x, 0, z), (shift ? 'Then ' : '') + (k === 'a' ? 'Attacking' : k === 'o' ? 'Working this seam' : k === 'b' ? 'Building here' : [...this.sel].some(u => !isWorker(u.kind)) ? 'Moving here, fighting on the way' : 'Moving here')); if (k === 'a') sfx.attack(); else sfx.order();
     if (this.ackT <= 0) { this.ackT = 4; const u = [...this.sel][0], ack = u && UNIT[u.kind].ack; if (u && ack && ack.length) g.hud.feed(UNIT[u.kind].name, ack[Math.floor(Math.random() * ack.length)], 'in'); }
   }
   private send(k: string, x: number, z: number, id: number) { this.sendIds([...this.sel].map(u => u.id), k, x, z, id); }
@@ -320,7 +357,7 @@ export class Command {
       // Smart cast: a self cast goes off on every picked body of that kind that can; an aimed one waits for a click, and then only
       // one caster goes (the nearest that can reach).
       if (ab.target === 'self') { for (const u of ready) g.useAbility(u, a.key); sfx.cast(); }
-      else { const same = this.aim && this.aim.k === 'ab' && this.aim.key === a.key && this.aim.kind === a.kind; this.aim = same ? null : { k: 'ab', kind: a.kind, key: a.key, name: ab.name }; sfx.tick(); }
+      else { const same = this.aim && this.aim.k === 'ab' && this.aim.key === a.key && this.aim.kind === a.kind; this.aim = same ? null : { k: 'ab', kind: a.kind, key: a.key, name: ab.name }; this.aimKey = same ? '' : b.key; sfx.tick(); }
     }
   }
   /** The card button a controller's D-pad has moved to (-1 for none); A presses it. */
@@ -329,9 +366,16 @@ export class Command {
   padStep(d: number) { const n = this.card.length; if (!n) { this.padFocus = -1; return; } this.padFocus = this.padFocus < 0 ? (d > 0 ? 0 : n - 1) : (this.padFocus + d + n) % n; sfx.tick(); }
   /** A controller presses the focused card button. */
   padPress() { const b = this.card[this.padFocus]; if (b) this.press(b); else sfx.deny(); }
-  /** A click on the card: a button, or one of the slots of the picked building's queue. */
+  /** What the card is for (the pick, its page, the order waiting), to tell when it needs working out again within a frame. */
+  private cardK = '';
+  private cardSig() { let k = this.selB ? 'b' + this.selB.id : ''; for (const u of this.sel) k += ',' + u.id; const a = this.aim as any; return k + '|' + this.menu + '|' + (a ? a.k + (a.key || a.b || '') : '') + '|' + (this.sub || ''); }
+  /** A click on the card: a button, or one of the slots of the picked building's queue. The slim bar's own parts start with "td:". */
   private clickCard(id: string) {
     if (id.startsWith('q:')) { if (this.selB) this.cancel(this.selB, +id.slice(2)); return; }
+    if (id === 'td:fp') { this.land(this.g.me); return; }
+    if (id.startsWith('td:p:')) { this.pickOne(+id.slice(5)); return; }
+    if (id.startsWith('td:g:')) { this.recall(+id.slice(5)); return; }
+    if (id.startsWith('td:')) return;
     const b = this.card.find(x => x.id === id); if (b) this.press(b);
   }
   /** Takes one body off a building's queue and pays it back in full (online the server does it). */
@@ -339,14 +383,14 @@ export class Command {
   /** The order a card button was waiting on, given at a spot (and maybe on something). */
   private useAim(x: number, z: number, on: { k: string; id: number } | null, shift: boolean) {
     const g = this.g, aim = this.aim!; let keep = shift;
-    if (aim.k === 'move') { this.issue({ k: 'v', x, z, id: 0, n: this.sel.size, t: 0 }, shift); g.hud.ping(V3(x, 0, z), (shift ? 'Then ' : '') + 'Moving, not stopping to fight'); sfx.order(); }
+    if (aim.k === 'move') { this.issue({ k: 'v', x, z, id: 0, n: this.sel.size, t: 0 }, shift); if (!TOP.mark?.(g, this, 'v', x, z) || shift) g.hud.ping(V3(x, 0, z), (shift ? 'Then ' : '') + 'Moving, not stopping to fight'); sfx.order(); }
     else if (aim.k === 'attack') this.order(x, z, on && on.k === 'a' ? on : null, shift);
-    else if (aim.k === 'patrol') { this.issue({ k: 'p', x, z, id: 0, n: this.sel.size, t: 0 }, shift); g.hud.ping(V3(x, 0, z), 'Patrolling to here and back'); sfx.order(); }
+    else if (aim.k === 'patrol') { this.issue({ k: 'p', x, z, id: 0, n: this.sel.size, t: 0 }, shift); if (!TOP.mark?.(g, this, 'p', x, z)) g.hud.ping(V3(x, 0, z), 'Patrolling to here and back'); sfx.order(); }
     else if (aim.k === 'gather') { if (on && on.k === 'o') this.order(x, z, on, shift); else { sfx.deny(); g.hud.feed(FACTION[g.myTeam].voice, 'Gather needs a seam: click on ore.', 'al'); keep = true; } }
     else if (aim.k === 'rally') this.setRally(x, z, on);
     else if (aim.k === 'stake') { if (!this.stake(aim.b, x, z)) keep = true; }
     else if (aim.k === 'board') { if (!this.board(x, z)) keep = true; }
-    else if (aim.k === 'ab') { if (!this.cast(aim.kind, aim.key, x, z, on && on.k !== 'o' ? on.id : 0)) keep = true; }
+    else if (aim.k === 'ab') { if (!this.cast(aim.kind, aim.key, x, z, on && on.k !== 'o' ? on.id : 0)) keep = true; else TOP.castFlash?.(); }
     if (!keep) this.aim = null;
   }
 
@@ -386,7 +430,7 @@ export class Command {
   setRally(x: number, z: number, on: { k: string; id: number } | null) {
     const g = this.g, b = this.selB; if (!b || !g.sells(b)) return;
     const r: Rally = { x, z }; if (on && on.k === 'o') { r.ore = on.id; const n = g.ores[on.id]; r.x = n.pos.x; r.z = n.pos.z; } else if (on && (on.k === 'u' || on.k === 'a')) r.id = on.id;
-    this.rally.set(b, r); g.hud.ping(V3(r.x, 0, r.z), r.ore !== undefined ? 'New workers go to this seam' : r.id ? 'New bodies go to this one' : 'New bodies gather here'); sfx.order();
+    this.rally.set(b, r); if (!TOP.mark?.(g, this, 'r', r.x, r.z)) g.hud.ping(V3(r.x, 0, r.z), r.ore !== undefined ? 'New workers go to this seam' : r.id ? 'New bodies go to this one' : 'New bodies gather here'); sfx.order();
   }
   /** Where a rally point is now: a body it follows moves. */
   rallyAt(r: Rally): [number, number] { if (r.id) { const g = this.g, t = g.units.find(u => u.alive && u.id === r.id) || g.buildings.find(o => o.alive && o.id === r.id); if (t) return [t.pos.x, t.pos.z]; } return [r.x, r.z]; }
@@ -417,7 +461,7 @@ export class Command {
     if (!this.fits) { sfx.deny(); g.hud.feed(voice, !g.unlocked(k, team) ? `${BLD[k].name} is locked.` : !canPay(g, team, costOf(k)) ? `A ${BLD[k].name} costs ${BLD[k].cost} ore${costOf(k)[1] ? ' and ' + costOf(k)[1] + ' Flux' : ''}. We are short.` : 'Can\'t build there.', 'al'); return false; }
     const { x: sx, z: sz } = this.stakeAt, ws = [...this.sel].filter(u => isWorker(u.kind)).sort((a, b) => Math.hypot(a.pos.x - sx, a.pos.z - sz) - Math.hypot(b.pos.x - sx, b.pos.z - sz)), w = ws[0] || null;
     if (!w) { sfx.deny(); return false; }
-    const site = g.place(k, sx, sz, this.rot, team, w); g.obj.built = true;
+    const site = g.place(k, sx, sz, this.rot, team, w); g.obj.built = true; TOP.mark?.(g, this, 'stake', sx, sz, site ? site.id : 0, this.rot ? BLD[k].hz : BLD[k].hx, this.rot ? BLD[k].hx : BLD[k].hz);
     this.menu = '';
     if (fac(team) === 2) { if (!g.net && !site) { sfx.deny(); g.hud.feed(voice, 'No Grazer to spare for that.', 'al'); return false; } this.sel.delete(w); g.hud.feed(voice, `${BLD[k].name} rooted. A Grazer gave itself to it.`, ''); }
     else { if (site) { this.sendIds([w.id], 'b', sx, sz, site.id); this.cur.set(w, { k: 'b', x: sx, z: sz, id: site.id, n: 1, t: 0 }); } else if (g.net) this.pending.push({ k, x: sx, z: sz, t: 6, ids: [w.id] }); g.hud.feed(voice, `${BLD[k].name} staked out. The ${UNIT[w.kind].name} is walking over to build it.`, ''); }
@@ -435,14 +479,25 @@ export class Command {
       const code = ck('g' + ((i + 1) % 10)); if (!code || !P.has(code)) continue; P.delete(code); const G = this.groups[i], n = (i + 1) % 10;
       if (ctrl) { G.us = [...this.sel]; G.b = this.sel.size ? null : this.selB; g.hud.feed('Groups', G.us.length || G.b ? `Group ${n}: ${G.us.length ? G.us.length + ' picked' : BLD[G.b!.kind].name}.` : `Group ${n} emptied.`, ''); sfx.select(); continue; }
       if (shift) { for (const u of this.sel) if (!G.us.includes(u)) G.us.push(u); if (this.sel.size) G.b = null; g.hud.feed('Groups', `Group ${n}: ${G.us.length} picked.`, ''); sfx.select(); continue; }
-      G.us = G.us.filter(u => this.mine(u)); if (G.b && !G.b.alive) G.b = null;
-      if (!G.us.length && !G.b) { sfx.deny(); continue; }
-      const twice = g.pipe.time - this.groupT < .45 && this.groupLast === i; this.groupT = g.pipe.time; this.groupLast = i;
-      this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; if (G.us.length) for (const u of G.us) this.sel.add(u); else this.selB = G.b;
-      // Pressed twice quickly: the view goes to them.
-      if (twice) { let x = 0, z = 0; if (G.us.length) { for (const u of G.us) { x += u.pos.x; z += u.pos.z; } x /= G.us.length; z /= G.us.length; } else { x = G.b!.pos.x; z = G.b!.pos.z; } this.focus.set(x, 0, z); if (this.map) this.zt = this.back >= ZOOM.near && this.back <= ZOOM.far ? this.back : .5; }
-      sfx.select();
+      this.recall(i);
     }
+  }
+  /** Picks control group `i` (its number key, or its chip on the belt); a second time soon after, the view goes to them. */
+  recall(i: number) {
+    const g = this.g, G = this.groups[i]; if (!G) return;
+    G.us = G.us.filter(u => this.mine(u)); if (G.b && !G.b.alive) G.b = null;
+    if (!G.us.length && !G.b) { sfx.deny(); return; }
+    const twice = g.pipe.time - this.groupT < .45 && this.groupLast === i; this.groupT = g.pipe.time; this.groupLast = i;
+    this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; if (G.us.length) for (const u of G.us) this.sel.add(u); else this.selB = G.b;
+    // Pressed twice quickly: the view goes to them.
+    if (twice) { let x = 0, z = 0; if (G.us.length) { for (const u of G.us) { x += u.pos.x; z += u.pos.z; } x /= G.us.length; z /= G.us.length; } else { x = G.b!.pos.x; z = G.b!.pos.z; } this.focus.set(x, 0, z); if (this.map) this.zt = this.back >= ZOOM.near && this.back <= ZOOM.far ? this.back : .5; }
+    sfx.select();
+  }
+  /** A face in the picked block was clicked: just that body, or with Ctrl every picked body of its kind. */
+  private pickOne(id: number) {
+    const g = this.g, u = [...this.sel].find(x => x.id === id); if (!u) return; const K = g.keys, ctrl = K.has('ControlLeft') || K.has('ControlRight');
+    if (ctrl) { for (const o of [...this.sel]) if (o.kind !== u.kind) this.sel.delete(o); } else { this.sel.clear(); this.sel.add(u); }
+    this.aim = null; this.menu = ''; this.sub = null; sfx.blip();
   }
   /** Picks every fighter on the player's side. */
   allArmy() { const g = this.g; this.sel.clear(); this.selB = null; this.aim = null; this.menu = ''; this.sub = null; for (const u of g.units) if (this.mine(u) && !isWorker(u.kind)) this.sel.add(u); if (this.sel.size) sfx.select(); else { sfx.deny(); g.hud.feed(FACTION[g.myTeam].voice, 'No fighters to pick.', 'al'); } }
@@ -498,6 +553,8 @@ export class Command {
       const k = this.aim.b; let gh = this.ghosts[k]; if (!gh && g.ghost[k]) { gh = this.ghosts[k] = [g.ghost[k].clone(), g.ghostBad[k].clone()]; g.scene.add(gh[0], gh[1]); }
       if (gh) { const o = gh[this.fits ? 0 : 1]; o.visible = true; o.position.copy(this.stakeAt); o.rotation.y = this.rot ? Math.PI / 2 : 0; }
     }
+    // the dashed ribbons, stops and order marks from above (src/topdown/orders.ts) in place of the thin lines, then the rings and aim shapes
+    if (TOP.paths?.(g, this, on)) { if (this.lines) this.lines.visible = false; TOP.ground?.(g, on); return; }
     // Nothing is made until the view is first opened: a new three.js object draws a random id, and bot-only runs replay a seeded dice.
     if (!this.lines && !on) return;
     if (!this.lines) {
@@ -515,20 +572,25 @@ export class Command {
       const b = this.selB, r = b && this.rally.get(b); if (b && r) { const [x, z] = this.rallyAt(r); seg(b.pos.x, b.pos.z, x, z, STEP_COL.r); mark(x, z, STEP_COL.r); }
     }
     L.visible = n > 0; L.geometry.setDrawRange(0, n); pos.needsUpdate = col.needsUpdate = true;
+    TOP.ground?.(g, on);   // src/topdown: the rings under bodies and the aiming shapes
   }
   /** Where an attack order's target is now. */
-  private where(s: Step): [number, number] { const g = this.g, t = g.units.find(o => o.alive && o.id === s.id) || g.buildings.find(o => o.alive && o.id === s.id); return t ? [t.pos.x, t.pos.z] : [s.x, s.z]; }
+  where(s: Step): [number, number] { const g = this.g, t = g.units.find(o => o.alive && o.id === s.id) || g.buildings.find(o => o.alive && o.id === s.id); return t ? [t.pos.x, t.pos.z] : [s.x, s.z]; }
 
   // ------------------------------------------------------------ the camera
   /** Moves the camera from where first person put it toward the view from above, by as much as the zoom says. Returns how wide the shadows should reach. */
   view(cam: THREE.PerspectiveCamera) {
     const t = clamp((this.z - ZOOM.lift) / (ZOOM.map - ZOOM.lift), 0, 1), s0 = Math.min(1, this.z / ZOOM.lift), s = s0 * s0 * (3 - 2 * s0);
-    this.h = ZOOM.h0 * Math.pow(ZOOM.h1 / ZOOM.h0, t); this.pitch = (50 + 16 * t) * Math.PI / 180;
+    // h0 was 13 m until the command view drew bodies big enough to read (a Linesman 85 px tall at the nearest stop, 60 at N's) (src/topdown); the bench switch __oreTop.cam puts it back
+    const h0 = SW.cam ? ZOOM.h0 : 13; this.h = h0 * Math.pow(ZOOM.h1 / h0, t); this.pitch = (50 + 16 * t) * Math.PI / 180;
     const D = this.h / Math.tan(ZOOM.fov * Math.PI / 360);
     AUX.position.set(this.focus.x, D * Math.sin(this.pitch), this.focus.z + D * Math.cos(this.pitch)); AUX.lookAt(this.focus.x, 0, this.focus.z); AUX.rotateY(Math.PI);   // a camera looks down its own -z
+    TOP.kick?.(this.g, this, AUX.position);   // a blast in view gives the camera a small push (src/topdown/cam.ts)
     cam.position.lerp(AUX.position, s); cam.quaternion.slerp(AUX.quaternion, s); cam.fov += (ZOOM.fov - cam.fov) * s;
     // From this far up the near plane moves out, so the depth the ink lines are drawn from stays sharp, and the air is thinned so the yard is not lost in haze.
     const far = cam.position.distanceTo(this.focus); cam.near = s >= 1 ? Math.max(.06, far * .25) : .06 + (far * .1 - .06) * Math.max(0, s - .5) * 2; this.fogK = Math.min(1, 55 / Math.max(1, far));
+    TOP.look?.(this.g, this, s);   // the picture from above (src/topdown/look.ts)
+    TOP.juice?.(this.g, this, s);   // hits that read from above (src/topdown/juice.ts)
     return Math.max(110, this.h * 3.2);
   }
 
@@ -549,10 +611,13 @@ export class Command {
       // One flat sheet over the whole world, three times the size of the survey so the dark runs past its edge.
       const sz = n * 4, x0 = fog.x0 - sz, z0 = fog.z0 - sz, x1 = fog.x0 + sz * 2, z1 = fog.z0 + sz * 2, geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute([x0, .3, z0, x1, .3, z0, x0, .3, z1, x1, .3, z1], 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute([-1, -1, 2, -1, -1, 2, 2, 2], 2)); geo.setIndex([0, 2, 1, 1, 2, 3]);
-      const m = this.fogMesh = new THREE.Mesh(geo, fogSheetMaterial(tex, n)); m.frustumCulled = false; m.renderOrder = 40; m.layers.set(L_FX); g.scene.add(m); this.fogT = 0;
+      const m = this.fogMesh = new THREE.Mesh(geo, fogSheetMaterial(tex, n)); m.userData.old = m.material; m.frustumCulled = false; m.renderOrder = 40; m.layers.set(L_FX); g.scene.add(m); this.fogT = 0;
     }
     // The dark eases in and out as the crew's sight moves, and is right at once when the view first opens.
+    // the near-black sheet from above (src/topdown/fogsheet.ts), or the old survey paper with the bench switch off
+    const top = SW.fog && TOP.fog; this.fogMesh.material = top ? TOP.fog!(this.fogTex, n) : this.fogMesh.userData.old; FOGSHEET.rule.value = 1 - Math.min(1, Math.max(0, (this.h - 30) / 10));
     this.fogMesh.visible = true; this.fogT += dt;
-    if (this.fogT >= .05 || fresh) { const k = fresh ? 1 : 1 - Math.exp(-this.fogT * 7); this.fogT = 0; const c = fog.cells, a = this.fogA!, d = this.fogD!; for (let i = 0; i < c.length; i++) { const want = c[i] === 2 ? 0 : c[i] === 1 ? 105 : 240; a[i] += (want - a[i]) * k; d[i * 4 + 3] = a[i]; } this.fogTex.needsUpdate = true; }
+    SHARED.uTopFog.value = this.fogTex; const fx = SHARED.uTopFogX.value; fx.x = fog.x0; fx.y = fog.z0; fx.z = top ? 1 / (n * 4) : 0;   // [topdown] ground seen before goes grey in the toon shader
+    if (this.fogT >= .05 || fresh) { const k = fresh ? 1 : 1 - Math.exp(-this.fogT * 7); this.fogT = 0; const c = fog.cells, a = this.fogA!, d = this.fogD!; for (let i = 0; i < c.length; i++) { const want = c[i] === 2 ? 0 : c[i] === 1 ? (top ? SEEN_A : 105) : 240; a[i] += (want - a[i]) * k; d[i * 4 + 3] = a[i]; } this.fogTex.needsUpdate = true; }
   }
 }

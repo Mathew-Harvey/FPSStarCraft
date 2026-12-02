@@ -29,6 +29,7 @@ const CMD_LIST: [string, string, string, string][] = [
   ['panU', 'Pan up', 'ArrowUp', 'Picking and camera'], ['panD', 'Pan down', 'ArrowDown', 'Picking and camera'], ['panL', 'Pan left', 'ArrowLeft', 'Picking and camera'], ['panR', 'Pan right', 'ArrowRight', 'Picking and camera'],
   ['map', 'Whole map', 'Backquote', 'Picking and camera'], ['fp', 'Back to first person', 'KeyN', 'Picking and camera'], ['qm', 'Quartermaster on or off', 'KeyQ', 'Picking and camera'],
   ['scout', 'Send a scout', 'F3', 'Picking and camera'], ['yes', 'Yes to the squad\'s plan', 'F4', 'Picking and camera'],
+  ['follow', 'Follow the picked crew', 'KeyV', 'Picking and camera'],
   // control groups: Ctrl keeps, Shift adds, pressed twice the camera goes there
   ...Array.from({ length: 10 }, (_, i) => [`g${(i + 1) % 10}`, `Group ${(i + 1) % 10} (Ctrl: keep, Shift: add)`, `Digit${(i + 1) % 10}`, 'Control groups'] as [string, string, string, string]),
 ];
@@ -37,13 +38,18 @@ export const CMD_BINDS: Bind[] = CMD_LIST.map(([id, label, def, grp]) => ({ id, 
 const CMD_DEF: Record<string, string> = Object.fromEntries(CMD_BINDS.map(b => [b.id, b.def]));
 
 /** How the train, research, ability and build buttons get their keys: from the first free letter of their names (the classic standard),
- *  or by where they sit on the card, five across and three down (Q W E R T, A S D F G, Z X C V B). */
-export type Layout = 'name' | 'grid';
+ *  by where they sit on the card, five across and three down (Q W E R T, A S D F G, Z X C V B), or the belt's: abilities always on
+ *  Q W E R T by their slot, the rest by name (the Quartermaster key then moves from Q to O). */
+export type Layout = 'name' | 'grid' | 'belt';
+/** The layout a new player starts with (and Reset goes back to). */
+export const DEF_LAYOUT: Layout = 'belt';
 /** The keys in use: only the ones changed from where they start are kept. */
-export const KB = { fp: {} as Record<string, string>, cmd: {} as Record<string, string>, layout: 'name' as Layout };
+export const KB = { fp: {} as Record<string, string>, cmd: {} as Record<string, string>, layout: DEF_LAYOUT as Layout };
+/** The belt layout's ability keys, by slot. */
+export const BELT_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'];
 
-/** The key an action of the command view is on now. */
-export const ck = (id: string) => KB.cmd[id] || CMD_DEF[id] || '';
+/** The key an action of the command view is on now. In the belt layout Q is the first ability's, so the Quartermaster starts on O. */
+export const ck = (id: string) => KB.cmd[id] || (id === 'qm' && KB.layout === 'belt' ? 'KeyO' : CMD_DEF[id]) || '';
 /** The key a first-person action is on now. */
 export const fk = (id: string) => KB.fp[id] || id;
 /** Every key the command view gives to something other than the card, so a button's letter never lands on one of them. */
@@ -58,9 +64,10 @@ const SPARE = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', '
 
 /** Gives a key to every button on a card that has none. Buttons that already have one (the fixed orders) keep it. `name` is the words the
  *  letter is taken from. In the grid layout every button, fixed or not, takes the key of its place. */
-export function fillKeys<T extends { key: string }>(btns: T[], name: (b: T) => string) {
+export function fillKeys<T extends { key: string; id?: string }>(btns: T[], name: (b: T) => string) {
   if (KB.layout === 'grid') { btns.forEach((b, i) => { b.key = GRID[i] || ''; }); return; }
   const used = cmdTaken(); for (const b of btns) if (b.key) used.add(b.key);
+  if (KB.layout === 'belt') { let i = 0; for (const b of btns) if (!b.key && b.id?.startsWith('ab:') && i < BELT_KEYS.length) { const k = BELT_KEYS[i++]; if (!used.has(k)) { b.key = k; used.add(k); } } }
   for (const b of btns) {
     if (b.key) continue;
     let got = '';
@@ -81,7 +88,7 @@ export function rebind(set: 'fp' | 'cmd', id: string, code: string) {
 export function loadKeys(fp: any, cmd: any, layout: any) {
   if (fp && typeof fp === 'object') for (const b of FP_BINDS) if (typeof fp[b.id] === 'string' && fp[b.id] !== b.def) KB.fp[b.id] = fp[b.id];
   if (cmd && typeof cmd === 'object') for (const b of CMD_BINDS) if (typeof cmd[b.id] === 'string' && cmd[b.id] !== b.def) KB.cmd[b.id] = cmd[b.id];
-  if (layout === 'grid' || layout === 'name') KB.layout = layout;
+  if (layout === 'grid' || layout === 'name' || layout === 'belt') KB.layout = layout;
 }
 /** A first-person key as the game reads it: the action it is bound to, 'Unbound' for a key moved elsewhere, or the key itself. */
 export function logical(code: string) { for (const a in KB.fp) if (KB.fp[a] === code) return a; return KB.fp[code] ? 'Unbound' : code; }

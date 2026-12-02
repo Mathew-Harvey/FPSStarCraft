@@ -23,6 +23,8 @@ import { ENV, hourOf, matchHour, matchWeather, lampsBegin, lamp, flashLamp, lamp
 import type { Mission } from './campaign';
 import type { Net } from './net';
 import { HitFx, Surface } from './hitfx';
+import { HITV, lift as topLift, onBubble } from './topdown/hits';   // [topdown] stage S: the shield bubble from above
+import { TOP } from './topdown';   // [topdown] stage X1: the draw hook
 import { unitRule, bldRule, factionRule, DEFAULTS, HIT_FILTERS, type Hit } from './core/registry';
 import './factions';
 import { plainBody } from './core/plain';
@@ -420,7 +422,7 @@ export class Game {
   scorchAt(p: THREE.Vector3, size: number) { if (this.evq) return; let s = this.scorch.find(x => x.t <= 0); if (!s) s = this.scorch.reduce((a, b) => a.t < b.t ? a : b); s.m.position.set(p.x, .04 + Math.random() * .01, p.z); s.s = size; s.m.scale.set(size, size, 1); s.m.rotation.z = R(0, 6); s.m.visible = true; s.t = 40; }
   /** The flash of a blast. `mode` 0 is fire, 1 Veyl light, 2 Gloam acid. */
   pow(p: THREE.Vector3, size: number, mode = 0) { if (this.evq) return; const b = this.bursts.find(x => x.t <= 0) || this.bursts.reduce((a, c) => a.t < c.t ? a : c); b.g.position.set(p.x, Math.max(p.y, .9), p.z); b.s = size; b.t = .2; b.rot = R(0, 6); b.mats[1].color.setHex([0xffb23a, 0x35e0c8, 0xb8f04a][mode]); b.mats[2].color.setHex([0xfff6c0, 0xeafffb, 0xf4ffd2][mode]); b.g.scale.setScalar(.01); b.g.visible = true; }
-  bubble(u: Unit) { if (this.evq) return; const b = this.bubbles.find(x => x.t <= 0); if (!b) return; b.u = u; b.t = .18; b.m.visible = true; const s = UNIT[u.kind].rad * 3.4; b.m.scale.set(s, UNIT[u.kind].headY * 1.15, s); }
+  bubble(u: Unit) { if (this.evq) return; onBubble(u); const b = (HITV.one && this.bubbles.find(x => x.t > 0 && x.u === u)) || this.bubbles.find(x => x.t <= 0); if (!b) return; b.u = u; b.t = .18; b.m.visible = true; const s = UNIT[u.kind].rad * 3.4 * HITV.bubS; b.m.scale.set(s, UNIT[u.kind].headY * 1.15 * HITV.bubS, s); }   // [topdown] stage S1, S3: from above smaller, one per body, and the bar's shield strip blinks
   warn(x: number, z: number, r: number, life: number) { if (this.evq) { this.evq.push(['wn', r1(x), r1(z), r, life]); return; } const w = this.warns.find(x => x.t <= 0); if (!w) return; w.m.position.set(x, .12, z); w.r = r; w.t = w.life = life; w.m.visible = true; }
   explode(p: THREE.Vector3, team: number, dmg: number, radius: number, from: Unit | null, mode: boolean | number = false) {
     const veyl = !!mode, acid = mode === 2; this.fx.blastAt(p, radius);
@@ -428,9 +430,9 @@ export class Game {
     for (const u of this.units) { if (!u.alive || !isEnemy(u.team, team)) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad) continue; const k = 1 - .6 * Math.min(1, d / radius); this.damage(u, dmg * k, from); if (d > .1) { u.kx += (u.pos.x - p.x) / d * 9 * k; u.kz += (u.pos.z - p.z) / d * 9 * k; } }
     for (const b of this.buildings) { if (!b.alive || !isEnemy(b.team, team)) continue; if (this.distToBox(b, p.x, p.z) < radius * .7) this.damage(b, dmg * 1.4, from); }
     this.blastProps(p, radius, dmg, from); this.shove(p, radius * 1.6, 9);
-    const g = V3(p.x, .6, p.z); this.puff(g, 5, radius * .62, acid ? M.gS : veyl ? M.teal : M.fire, 2.2, 1.5); this.puff(g, 3, radius * .5, acid ? M.gGlow : veyl ? M.cyan : M.fireD, 1.6, 2); this.puff(TMP2.set(p.x, 1.1, p.z), 5, radius * .7, acid ? M.gGlow : veyl ? M.indigoL : M.soot, 1.5, 1.7, 2.3); this.debris(g, 8, .3, acid ? M.gH : veyl ? M.crys : M.rock, 7); this.pow(g, radius * 1.5, acid ? 2 : veyl ? 1 : 0); this.scorchAt(p, radius * 1.5); if (radius >= 3.5) this.crater(p, radius * .55);
+    const g = V3(p.x, .6, p.z), aG = (acid && TOP.puffMat?.()) || M.gGlow; this.puff(g, 5, radius * .62, acid ? M.gS : veyl ? M.teal : M.fire, 2.2, 1.5); this.puff(g, 3, radius * .5, acid ? aG : veyl ? M.cyan : M.fireD, 1.6, 2); this.puff(TMP2.set(p.x, 1.1, p.z), 5, radius * .7, acid ? aG : veyl ? M.indigoL : M.soot, 1.5, 1.7, 2.3); this.debris(g, 8, .3, acid ? M.gH : veyl ? M.crys : M.rock, 7); this.pow(g, radius * 1.5, acid ? 2 : veyl ? 1 : 0); this.scorchAt(p, radius * 1.5); if (radius >= 3.5) this.crater(p, radius * .55);   // [topdown] stage Z5: aG, an acid blast's glowing puffs from above at night (src/topdown/hits.ts)
     const v = this.vol(p); this.shake = Math.max(this.shake, v * 1.1); if (!veyl) this.pipe.flash = Math.max(this.pipe.flash, v * .5); sfx.boom(v);
-    flashLamp(p.x, 1.4, p.z, radius * 4 + 10, acid ? SICK : veyl ? TEAL : FIRE, .6);
+    flashLamp(p.x, 1.4, p.z, (radius * 4 + 10) * this.cmd.blastK, acid ? SICK : veyl ? TEAL : FIRE, .6);
     if (!this.cmd.on && (v > .3 || from === this.me)) this.hud.damage(V3(p.x, 2.2, p.z), acid ? 'SPLORCH!' : veyl ? 'WHUMM!' : 'BOOM!', team === this.myTeam || (team < 0 && !veyl) ? 'ko' : 'kobad');
   }
 
@@ -707,7 +709,7 @@ export class Game {
     for (const f of this.bits) if (f.t > 0) { f.t -= dt; f.v.y -= 22 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin * dt; f.m.rotation.z += f.spin * .7 * dt; if (f.m.position.y < .08) { f.m.position.y = .08; f.v.y *= -.35; f.v.x *= .5; f.v.z *= .5; f.spin *= .4; } if (f.t < .3) f.m.scale.multiplyScalar(Math.max(0, 1 - dt * 6)); if (f.t <= 0) f.m.visible = false; }
     for (const s of this.scorch) if (s.t > 0) { s.t -= dt; if (s.t < 4) { const k = Math.max(.001, s.t / 4) * s.s; s.m.scale.set(k, k, 1); } if (s.t <= 0) s.m.visible = false; }
     for (const b of this.bursts) if (b.t > 0) { b.t -= dt; const k = 1 - Math.max(0, b.t) / .2; b.g.scale.setScalar(b.s * (.5 + .8 * Math.sqrt(k))); b.g.quaternion.copy(this.cam.quaternion); b.g.rotateZ(b.rot); if (b.t <= 0) b.g.visible = false; }
-    for (const b of this.bubbles) if (b.t > 0) { b.t -= dt; if (b.u) b.m.position.set(b.u.pos.x, UNIT[b.u.kind].bodyY, b.u.pos.z); if (b.t <= 0) b.m.visible = false; }
+    bubbleMat.opacity = .4 * HITV.bubA; for (const b of this.bubbles) if (b.t > 0) { b.t -= dt; if (b.u) b.m.position.set(b.u.pos.x, UNIT[b.u.kind].bodyY + topLift(b.u), b.u.pos.z); if (b.t <= 0) b.m.visible = false; }   // [topdown] stage S1, S2: from above a mint wash, on a flier's body
     for (const w of this.warns) if (w.t > 0) { w.t -= dt; const k = 1 - w.t / w.life, s = w.r * 2 * (.3 + .7 * k); w.m.scale.set(s, s, 1); if (w.t <= 0) w.m.visible = false; }
     this.fx.update(dt);
   }
@@ -1239,7 +1241,9 @@ export class Game {
     if (up) { span = C.view(cam); SHARED.uFogD.value *= C.fogK; if (C.z > .015 && me && me.alive) this.bodyLayer(me, false); } else cam.near = .06;
     C.veil(above, dt);
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(above ? C.focus : cam.position);
+    TOP.draw?.(this, true);   // [topdown] stage X1: from above fliers are drawn at their ground size, for this draw only (src/topdown/air.ts)
     LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span);
+    TOP.draw?.(this, false);   // [topdown] and their scale is put back before anything else reads it
     this.hud.update(this, cam);
     // music follows how hot things are around the player
     if (me) { let hot = this.time - me.lastHit < 6 ? 1 : 0; if (!hot) for (const u of this.units) if (u.team !== this.myTeam && u.alive && Math.abs(u.pos.x - me.pos.x) < 45 && Math.abs(u.pos.z - me.pos.z) < 45) { hot = 1; break; } this.mood += (hot - this.mood) * Math.min(1, dt * (hot ? 2 : .4)); setTheme(fac(this.myTeam)); setMood(this.phase === 'play' ? .25 + this.mood * .75 : .15); }

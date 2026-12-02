@@ -11,6 +11,7 @@ import { UNIT, Unit, Building, fac } from './data';
 import { unitRule } from './core/registry';
 import { sfx } from './audio';
 import type { Game } from './game';
+import { flashFor } from './topdown/hits';   // [topdown] stage S4
 
 const rnd = Math.random, rr = (a: number, b: number) => a + rnd() * (b - a), sgn = () => rnd() < .5 ? -1 : 1;
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v, PI = Math.PI;
@@ -61,11 +62,13 @@ const INKM = basic(0x0e0d14);
 const STAR = (() => { const s = new THREE.Shape(), n = 14, long = [1, .62, .9, .7, 1.05, .58, .84]; for (let i = 0; i < n; i++) { const a = i / n * PI * 2, r = i % 2 ? .3 + (i % 3) * .035 : long[(i / 2) | 0]; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ShapeGeometry(s); })();
 const RING = new THREE.RingGeometry(.8, 1, 36);
 let WHITE_OF: Map<THREE.Material, THREE.Material> | null = null, DECAL: THREE.Material[] | null = null;
+/** [topdown] stage V: each white copy back to the material it was made from (src/topdown/hits.ts takes a stray white frame off by night). */
+export const WHITE_BACK = new Map<THREE.Material, THREE.Material>();
 /** The same material, burnt out to white: one frame of this on a body is what makes a hit read. */
 function whiteOf(mat: THREE.Material) {
   const sm = mat as THREE.ShaderMaterial; if (!sm.uniforms || !sm.uniforms.uColor) return null;
   WHITE_OF = WHITE_OF || new Map(); let c = WHITE_OF.get(mat);
-  if (!c) { const t = sm.clone(); t.uniforms = { ...sm.uniforms, uColor: { value: new THREE.Color(2.3, 2.25, 2.05) }, uEmis: { value: 1 } }; WHITE_OF.set(mat, c = t); }
+  if (!c) { const t = sm.clone(); t.uniforms = { ...sm.uniforms, uColor: { value: new THREE.Color(2.3, 2.25, 2.05) }, uEmis: { value: 1 } }; WHITE_OF.set(mat, c = t); WHITE_BACK.set(t, mat); }   // [topdown] stage V: WHITE_BACK
   return c;
 }
 /** Ground marks: 0 a bullet hole, 1 Gloam ichor, 2 dark ichor rim, 3 crystal dust. */
@@ -192,6 +195,7 @@ export class HitFx {
 
   /** A burnt-out white frame over a whole body. */
   flash(obj: THREE.Object3D, dur: number) {
+    dur = flashFor(obj, dur); if (dur <= 0) return;   // [topdown] stage S4: from above a short white frame, locked out a moment after, and none on a flier or a big body
     const f = this.flashes.find(x => x.obj === obj); if (f) { f.t = Math.max(f.t, dur); return; }
     const mats: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
     obj.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const w = whiteOf(m.material); if (w) { mats.push([m, m.material]); m.material = w; } });

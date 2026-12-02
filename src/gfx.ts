@@ -2,7 +2,7 @@
 // and the ink-outline post pass.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N } from './light';
+import { ENV, NOW, KEYDIR, SUNDIR, setLight, hourOf, LAMPS, LAMP_P, LAMP_C, LAMP_N, TOPK } from './light';
 
 THREE.ColorManagement.enabled = false;
 
@@ -121,8 +121,14 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
+#define TOP_POOL 1.15
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+// [topdown] the command look (src/topdown/look.ts): how far it is on, its light pools, and what this material is (1 a body, .5 a building)
+uniform float uTop,uFig,uTopG; uniform vec4 uTopP[4]; uniform sampler2D uTopFog; uniform vec4 uTopFogX; uniform vec2 uTopM;   // uTopM: stage M bench keys (x dark-paint floor, y quiet bases)
+uniform vec4 uTopS[8];   // [topdown] (stage R, src/topdown/see.ts) bodies a building hides from above: x, z, radius, strength
+uniform vec2 uTopSY[8];   // [topdown] (stage T) for a body under a flier (uTopS w < 0): the ground under it and its middle height
+uniform vec4 uTopW;   // [topdown] (stage W, src/topdown/look.ts) how warm each of the four pools is: the picked crew's pool, by night
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -266,6 +272,10 @@ vec4 bloomAt(vec2 p, float e){
   return vec4(col,sp);
 }
 #endif
+uniform float uTopQ;   // [topdown] stage Q bench key: bases under the crew (src/topdown/look.ts, baseQ)
+uniform float uTopU;   // [topdown] stage U bench key: lights that dim at night (src/topdown/look.ts, lightU)
+uniform float uTopY;   // [topdown] stage Y bench key: the small items (src/topdown/small.ts, small)
+uniform vec2 uTopAA;   // [topdown] stage AA: dark paint lifted in a warm pool at night, x strength (0 off), y the value floor (src/topdown/polish.ts, polish)
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
 #ifdef GROUND
@@ -286,6 +296,22 @@ void main(){
   // A building's own picture of wear lies over its tiled skin: mid grey leaves the skin alone. Whatever glows shows through it.
   { vec3 wr=texture2D(uWear,vUv2).rgb*2.-1.; base*=max(vec3(.3),1.+wr*2.6*(1.-min(1.,uEmis+vEm))); }   // the wear is painted gently and laid on firmly
 #endif
+#if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
+  // [topdown] (stage R) from above, the patch of a building in front of a listed body (src/topdown/see.ts) is a comic halftone: the line from
+  // the camera through this point, taken on down to the body's middle height, lands near the body, so a screen of dots is left out here and
+  // the dots that stay go darker. The body shows through. Only buildings (uFig .5), above the footing; the shadow pass is not touched.
+  if(uTop>0.&&uFig>.25&&uFig<.75&&vW.y>1.2){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
+    for(int i=0;i<8;i++){ vec4 S=uTopS[i]; if(S.w<=0.) continue; vec2 gp=vW.xz+sd.xz*((vW.y-S.z*.55)/max(-sd.y,.05)); cut=max(cut,S.w*(1.-smoothstep(.5,1.,length(gp-S.xy)/S.z))); }
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(9.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.2,cut)) discard; base*=mix(1.,mix(.8,.9,uTopY),min(1.,cut*1.6)); } }   // [topdown] stage Y (Small 7): the kept dots a shade lighter
+  // [topdown] (stage T) the same dots on a flier over one of the listed bodies (w < 0): only well above that body's ground, and the dots
+  // that stay keep their tone (a flier is a body and stays bright). A walker never reaches that height, so nothing dots itself. Any paint
+  // counts: a Hopper's or a Gadfly's hull is kit paint the Ironhold yard shares (uFig 0 or .5), not a body's own skin.
+  if(uTop>0.){ vec3 sd=normalize(vW-cameraPosition); float cut=0.;
+    for(int i=0;i<8;i++){ vec4 S=uTopS[i]; vec2 Y=uTopSY[i]; if(S.w>=0.||vW.y<Y.x+3.4) continue; vec2 gp=vW.xz+sd.xz*((vW.y-Y.y)/max(-sd.y,.05)); cut=max(cut,-S.w*(1.-smoothstep(.55,1.,length(gp-S.xy)/S.z))); }
+    // (stage X3) a coarser, lighter screen: a 12 px grid keeping about a fifth. Each kept dot carries its own ink ring (a step in depth), so
+    // a fine grid turns the patch into a dark net; on a coarse one the crew under it shows as bodies.
+    if(cut>0.){ vec2 hq=gl_FragCoord.xy/(12.*uPx); hq.x+=mod(floor(hq.y),2.)*.5; if(length(fract(hq)-.5)>mix(.75,.25,cut)) discard; } }
+#endif
 #ifdef CLIFF
   // A mesa is one huge slow curve, so a fine wobble on its shadow edge turns into a field of speckle. Break it in big brush shapes instead.
   float nz=(vnoise(vW.xz*.16+vW.y*.21)-.5)*.8+(vnoise(vW.xz*.55+vW.y*.7+3.)-.5)*.3;
@@ -301,10 +327,19 @@ void main(){
   float sh=shadowAt(vW+wn*.07);
   // Clouds go over: their shadows slide across the land, soft-edged, and whatever stands under one is in shade until it has passed.
   if(uCloudK>0.&&!isOrthographic){ float cs=vnoise(vW.xz*.016+uCloudO)*.62+vnoise(vW.xz*.041+uCloudO*1.6+5.)*.38; sh*=1.-uCloudK*smoothstep(uCloudTh,uCloudTh+.1,cs); }
+  // [topdown] from above a cast shadow is a shade, not a hole: ground in it keeps about half its light, a body takes only a fifth of it
+#ifdef GROUND
+  sh=mix(sh,1.,.45*uTop);
+#elif defined(BLOOM)
+  sh=mix(sh,1.,.45*uTop*uTopM.y);   // [topdown] (stage M2) and so does the creep, which is ground too
+#else
+  sh=mix(sh,1.,.8*uTop*step(.75,uFig));
+#endif
 #endif
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
   vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  float tF=uTop*step(.75,uFig); shc=mix(shc,base*vec3(.56,.5,.66),.8*tF);   // [topdown] from above a body's dark side is a tone, not a hole
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
@@ -338,26 +373,85 @@ void main(){
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
-  { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
+  { float wl=lit/(lit+.3*(1.-lit)); vec3 hT=mix(uAmbT,uSunT,wl);
+    // [topdown] from above the hour is told in value more than hue: whatever is not a body takes half the tint's colour, and a building's
+    // paint keeps its own colour at night (its tint pulled 80% toward white; 60% before stage M)
+    hT=mix(hT,vec3(dot(hT,vec3(.3,.59,.11))),.5*uTop*(1.-tF)); hT=mix(hT,vec3(1.),mix(.6,.8,uTopM.y)*uTop*step(.25,uFig)*(1.-step(.75,uFig)));
+    col*=mix(hT,vec3(1.),.45*tF); }
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
+  // [topdown] seen from above a body takes light on its top and a hard bright edge along its top left, fixed to the camera, at any hour
+  // [topdown] (stage M1) dark paint (dk 1) gets a cool grey floor on that top light, and a wider rim, since a multiplied lift gives indigo nothing
+  if(tF>0.){ float dk=(1.-smoothstep(.14,.42,dot(base,vec3(.3,.59,.11))))*uTopM.x;
+    col+=tF*(base*.38*smoothstep(.3,.85,wn.y)+vec3(.15,.14,.17)*dk*smoothstep(-.1,.8,wn.y)); vec3 Lb=normalize(vec3(-.35,.8,-.48));
+    col+=tF*smoothstep(.56-.14*dk,.64-.12*dk,fres)*smoothstep(-.1,.45,dot(n,Lb))*(base*.55+vec3(.34,.32,.28))*.9; }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
       if(dd<r*r){ float q=1.-sqrt(dd)/r+nz*.05, nl=dot(wn,dl)*inversesqrt(dd+1e-4); pl+=uPLc[i]*(smoothstep(0.,.55,q)*.4+smoothstep(.42,.47,q)*.28+smoothstep(.72,.77,q)*.32)*(smoothstep(-.3,.2,nl)*.82+.18); } }
     // inside a pool the lamp is the light you see by, so the colour of the hour steps back and the lamp's own comes forward
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
+  // [topdown] from above the ground is squeezed into a narrow, quiet band of tone so the bodies stand off it; inside a light pool it is let go
+  // and warmed. Rock and creep get the same at full strength, other set dressing steps back. Buildings and bodies are left as they are.
+  if(uTop>0.){ float tL=max(dot(col,vec3(.3,.59,.11)),.02), tk=min(1.6,.36*pow(tL,-.38)), tmx=max(col.r,max(col.g,col.b)), ts=(tmx-min(col.r,min(col.g,col.b)))/max(tmx,1e-3);
+    float tp=0., tw=0.; for(int i=0;i<4;i++){ vec4 P=uTopP[i]; float dd=length(vW.xz-P.xy)/max(P.z,.1)+nz*.06, pf=P.w*(1.-smoothstep(.55,1.,dd)); tp=max(tp,pf); tw=max(tw,uTopW[i]*P.w*(1.-smoothstep(.3,.85,dd))); }   // [topdown] (stage W) tw: the warm pool
+    // colour comes out by a third, and more where it is loud (a dusk sky turns sand red)
+    // (by night, read from uTopG, nearly all of it comes out: the post pass's curve multiplies whatever hue is left in a dark, so a
+    // ground with any blue in it turns electric blue)
+    float nt=clamp((uTopG-1.)*2.5,0.,1.);
+    // the night lift (uTopG) is for the dark ground only; lamp-lit ground is light enough already
+    float gG=mix(uTopG,1.,smoothstep(.12,.4,tL));
+    vec3 tg=mix(col,vec3(tL),min(1.,.5+.45*nt+.45*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
+#if defined(GROUND)
+    // a pool lights the squeezed ground and warms it a little, and gives back a little of its colour: it stays duller than the crew
+    col=mix(col,mix(tg,col,.05*tp)*tk*gG,uTop); col*=mix(vec3(1.),vec3(1.,.99,.96)*TOP_POOL,tp*uTop);
+    col=mix(col,col*vec3(1.38,1.2,1.)+vec3(.04,.037,.033),tw*uTop);   // [topdown] (stage W2) by night the picked crew's pool is warm lamplight on the ground
+#elif defined(CLIFF)||defined(BLOOM)
+    // rock and creep: squeezed at full strength, and more of their colour out than the ground, so a butte never outshouts the crew
+    vec3 tc=mix(col,vec3(tL),min(1.,.55+.4*nt+.35*smoothstep(.4,.8,ts)))*mix(vec3(.97,.97,1.04),vec3(1.02,1.,.97),nt);
 #ifdef BLOOM
-  float em=min(1.,uEmis+vEm+bl.a*.8);
+    // [topdown] (stage M2) creep's paint is so dark that tk tops out: it takes a steeper squeeze of its own, and less extra grey
+    float tkB=mix(tk,min(4.,.24*pow(tL,-.9)),uTopM.y*(1.-.75*nt));   // by night the lift (uTopG) already does most of it
+    col=mix(col,tc*tkB*gG,uTop);
+    col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),mix(.25,.1,uTopM.y)*uTop);
+#else
+    col=mix(col,tc*tk*gG,uTop);
+#endif
+#else
+    if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
+    else if(uFig>.75){ col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
+      col=mix(col,col/max(mix(uAmbT,vec3(1.),.45),vec3(.2))*vec3(1.36,1.245,1.125),.5*tw*uTop);   // [topdown] (stage W3) and by night the crew's warm pool is its key light: the night's blue is taken back off it, so it keeps its own colours
+      { float bA=dot(base,vec3(.3,.59,.11)); col+=max(vec3(0.),max(base*min(4.,uTopAA.y/max(bA,.01)),vec3(uTopAA.y*.4))-base)*vec3(1.36,1.245,1.125)*(1.-smoothstep(uTopAA.y*.6,uTopAA.y*1.1,bA))*tw*uTop*uTopAA.x; } }   // [topdown] (stage AA3) dark paint takes the warm key as if it were at least uTopAA.y in value: a value lift, no outline
+    else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y*(1.-uTopQ)); col*=mix(1.,(.38+(bl2-.38)*.25)/max(bl2,.01),step(.38,bl2)*uTop*uTopM.y*uTopQ); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-mix(.18,mix(.18,.42,smoothstep(.2,.5,bl2)),uTopQ)*nt*uTop*uTopM.y; }   // [topdown] (stage M3, Q1, Q2) a building: paint over .38 bends to a quarter of its rise (a soft knee; darker walls are not touched), and by night some colour out and a bright cap loses 42% of its value, a dark wall 18%
+#endif
+    // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
+    if(uFig<.75&&uTopFogX.z>0.){ float sb=smoothstep(.08,.24,texture2D(uTopFog,(vW.xz-uTopFogX.xy)*uTopFogX.z).a)*uTop*uTopFogX.w;
+      col=mix(col,vec3(dot(col,vec3(.3,.59,.11)))*.6,.6*sb); }
+  }
+#ifdef BLOOM
+  float em=min(1.,uEmis+vEm+bl.a*.8*(1.-.55*uTop));   // [topdown] from above the creep's freckles glow at half, under the crew on them
 #else
   float em=min(1.,uEmis+vEm);
+  // [topdown] and so do glowing things that face up and are not bodies or buildings (the Veyl veins, the outposts' pads and rings)
+  em*=1.-mix(.55,.7,uTopM.y)*uTop*step(uFig,.25)*smoothstep(.55,.8,wn.y);
+  // [topdown] (stage U) how far into the night, for the lights below (0 with the key off); a yellow lamp (an Ironhold street lamp, a lit window) is left as it was
+  float nU=clamp((uTopG-1.)*2.5,0.,1.)*uTopU, wU=1.-smoothstep(.12,.3,(min(base.r,base.g)-base.b)/max(max(base.r,max(base.g,base.b)),.01));
+  em*=1.-mix(.55,mix(.65,.78,nU*wU),uTopQ)*uTop*uTopM.y*step(.25,uFig)*(1.-step(.75,uFig));   // [topdown] (stage M3, Q4, U3) a building's sacs, lamps and signs keep 35% of their glow (22% by night), under the crew
+  // [topdown] stage Y (Small 4): a body's pale glowing paint (the Prism's core, a crystal) glows at .7 by day, .5 by night, and tops out (below)
+  float nY=clamp((uTopG-1.)*2.5,0.,1.), yW=uTopY*uTop*step(.75,uFig)*smoothstep(.25,.4,em)*smoothstep(.5,.7,dot(base,vec3(.3,.59,.11))); em*=mix(1.,mix(.7,.5,nY),yW);
 #endif
   col=mix(col,base*1.08,em);
+#ifndef BLOOM
+  col*=mix(1.,min(1.,mix(.8,.6,nY)/max(dot(col,vec3(.3,.59,.11)),.01)),yW);   // [topdown] stage Y (Small 4)
+  { float pQ=uTop*uTopM.y*uTopQ*step(uFig,.25)*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.4,mix(.34,.15,nU),uTopU*wU)/max(dot(col,vec3(.3,.59,.11)),.01)),pQ); em*=1.-.85*pQ;   // [topdown] (stage Q3) a glowing pad that faces up tops out under the crew, and spills a sixth of the glow (its own blur lit it most)
+    float pU=uTop*uTopM.y*uTopQ*uTopU*wU*step(.25,uFig)*(1.-step(.75,uFig))*smoothstep(.55,.8,wn.y)*step(.2,uEmis+vEm); col*=mix(1.,min(1.,mix(.31,.3,nU)/max(dot(col,vec3(.3,.59,.11)),.01)),pU); }   // [topdown] (stage U1, U2) the pad tops out lower by night; a building's glowing panel that faces up (a roof or dome light) tops out like it
+#endif
 #ifndef VM
   // The air: far things fade into its colour, which is warmer looking toward the light. Mist lies on the ground and thins with height.
   // The map view looks straight down through all of it from high up, so weather is kept from blotting it out.
   float d=length(vP); vec3 fc=mix(uFog,uFogS,pow(max(dot(vP/d,normalize(vL)),0.),3.));
+  fc=mix(fc,vec3(dot(fc,vec3(.3,.59,.11))),.85*uTop*(1.-step(.75,uFig)));   // [topdown] from above the air over the land is grey, not the hour's blue or red
   float e0=exp(-.16*max(cameraPosition.y,0.)), e1=exp(-.16*max(vW.y,0.)), dy=vW.y-cameraPosition.y, hk=abs(dy)<.05?e0:(e0-e1)/(.16*dy);
   float od=isOrthographic?d*uFogK*min(uFogD,1.3):d*(uFogK*uFogD+uMist*hk*step(1e-6,uFogK));
   col=mix(col,fc,(1.-exp(-od))*.92*(1.-em*.6));
@@ -372,12 +466,31 @@ void main(){
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  /** [topdown] stage Q bench key (src/topdown/look.ts `baseQ`). */
+  uTopQ: { value: 1 },
+  /** [topdown] stage U bench key (src/topdown/look.ts `lightU`). */
+  uTopU: { value: 1 },
+  /** [topdown] stage Y bench key (src/topdown/small.ts `small`). */
+  uTopY: { value: 0 },
+  /** [topdown] stage AA bench key (src/topdown/polish.ts `polish`): dark paint lifted in a warm pool by night. */
+  uTopAA: { value: new THREE.Vector2(0, .16) },
+  /** [topdown] (stage W) how warm each light pool is by night (src/topdown/look.ts `warm`). */
+  uTopW: { value: new THREE.Vector4() },
+  /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */
+  uTop: { value: 0 }, uTopG: { value: 1 }, uTopM: { value: new THREE.Vector2(1, 1) }, uTopP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  /** [topdown] (stage R) up to eight bodies a building hides from above (x, z, radius, strength), src/topdown/see.ts. */
+  uTopS: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector4()) },
+  /** [topdown] (stage T) for a listed body under a flier: its ground height and middle height, src/topdown/see.ts. */
+  uTopSY: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector2()) },
+  /** [topdown] the command view's fog texture and where it lies (origin x, origin z, 1 / width in metres, 0 is off; Command.veil), and how
+   *  strongly ground seen before is greyed (w, src/topdown/look.ts). */
+  uTopFog: { value: WHITE as THREE.Texture }, uTopFogX: { value: new THREE.Vector4(0, 0, 0, 1) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, uFig: { value: 0 }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
   });
 }
@@ -670,6 +783,8 @@ export class Pipeline {
   bold = .5;
   /** How much the ink keeps its width on screen for a view from high up (0 first person, 1 the map). -1 works it out from the camera's height. */
   farInk = -1;
+  /** [topdown] extra corner fall-off from above (src/topdown/look.ts). */
+  topVig = 0;
   /** The moody grade: soft shading and shine, deeper darks, held-back colour, worn edges. 0 is the bright flat comic look. */
   grit = 1;
   /** How far lights spill into the air round them. 0 turns the glow off (Low picture quality does). */
@@ -744,9 +859,9 @@ export class Pipeline {
     const e = ENV, S = SHARED, u = this.postMat.uniforms;
     S.uSunT.value.fromArray(e.sun); S.uAmbT.value.fromArray(e.amb); S.uKey.value = e.key; S.uFogD.value = e.fogK; S.uMist.value = e.mist; FOG.fromArray(e.fog); FOGS.fromArray(e.fogS);
     SKYU.uTop.value.fromArray(e.top); SKYU.uMid.value.fromArray(e.mid); SKYU.uCloud.value.fromArray(e.cloud); SKYU.uDisc.value.fromArray(e.disc); SKYU.uStars.value = e.stars; SKYU.uCover.value = e.cover;
-    u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16; u.uNight.value = e.stars;
+    u.uTint.value.fromArray(e.tint); u.uLift.value.fromArray(e.lift); u.uShaftC.value.fromArray(e.disc); u.uVig.value = .2 + e.stars * .16 + this.topVig; u.uNight.value = e.stars;
     S.uRimK.value = e.rim * e.key; S.uRimC.value.fromArray(e.disc); S.uCloudK.value = Math.min(.85, e.key * 1.2) * (e.cover > .82 ? Math.max(0, (.95 - e.cover) / .13) : 1) * .62; S.uCloudTh.value = 1.1 - e.cover * 1.04;
-    this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30));   // thick air is bright all over, and must not all glow
+    this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30)) * (1 - .5 * SHARED.uTop.value * ((globalThis as any).__oreTop?.hits ?? 1)) * TOPK.hot();   // thick air is bright all over, and must not all glow; [topdown] stage S5: from above white-hot glows at half; stage V0 bench switch (TOPK.hot, 1 unless switched off)
     // by night the ringed planet is what lights the land, so it shines
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
   }

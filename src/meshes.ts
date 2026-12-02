@@ -135,7 +135,9 @@ export const LOD = { nearPx: 260, midPx: 70, on: true, force: -1, counts: [0, 0,
   /** The coarsest level a body's shadow is drawn from (0 keeps the level it is drawn with). */
   shadowLv: 1,
   /** Far bodies of a kind are drawn together in one call (instanced), in their standing pose. */
-  crowd: true };
+  crowd: true,
+  /** How high the view counts as for the side marks, 0 to 1; -1 works it out from the camera's height. The command view sets it (src/topdown/look.ts). */
+  far: -1 };
 (globalThis as any).__oreLOD = LOD; (globalThis as any).__oreFigure = (k: string) => figure(k);   // for the zoom benches
 const WP = new THREE.Vector3(), CP = new THREE.Vector3();
 /** Picks a level for every body with levels in the scene's top layer, from how tall it stands on screen. `h` is the picture height in pixels. */
@@ -211,7 +213,8 @@ for (const k of ['mineB', 'foeB', 'foeBCb', 'palB'] as const) MARKS[k].uniforms.
 const MARKED = new WeakMap<THREE.Object3D, THREE.Mesh>();
 const MP = new THREE.Vector3();
 function markPass(scene: THREE.Scene, cam: THREE.Camera, h: number) {
-  const k = LOD.marks ? Math.min(1, Math.max(0, (farInkOf(cam) - .1) / .5)) : 0;
+  // the command view hands its own height rule (src/topdown/look.ts): no discs at its near stops, full ones from a 30 m half-height
+  const fk = LOD.far >= 0 ? LOD.far : farInkOf(cam), k = LOD.marks ? Math.min(1, Math.max(0, (fk - .1) / .5)) : 0;
   for (const m of Object.values(MARKS)) m.uniforms.uK.value = k * .85;
   const pe = cam.projectionMatrix.elements, ortho = (cam as any).isOrthographicCamera; cam.getWorldPosition(CP);
   for (const o of scene.children) {

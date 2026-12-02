@@ -9,6 +9,7 @@ import { keyName, abilityWords } from './card';
 import { emblem } from './emblems';
 import { abilitiesOf, whyNot } from './core/ability';
 import { isFriend, multi, enemiesOf } from './core/sides';
+import { TOP } from './topdown';
 const capW = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const V = new THREE.Vector3();
@@ -192,7 +193,9 @@ export class Hud {
     const lab = (p: THREE.Vector3, y: number, html: string) => { if (li >= this.labs.length) return; const q = new THREE.Vector3(p.x, y, p.z); if (!this.project(q, cam)) return; const l = this.labs[li]; l.hidden = false; const lx = Math.max(150, Math.min(this.W - 150, V.x)); l.style.transform = `translate(${lx.toFixed(1)}px,${Math.max(lx > this.W - 400 ? 400 : lx < 330 ? 240 : 130, V.y).toFixed(1)}px)`; const k = 'l' + li; if (this.cache.get(k) !== html) { this.cache.set(k, html); l.firstElementChild!.innerHTML = html; } li++; };
     if (g.seam) lab(V.set(g.seam.x, 0, g.seam.z).clone(), 3, `<div class="mark ping out">Rich seam · ${Math.round(Math.hypot(g.seam.x - me.pos.x, g.seam.z - me.pos.z))}m</div>`);
     for (const p of g.pings) lab(V.set(p.x, 0, p.z).clone(), 2.2, `<div class="mark ping out">${g.names[p.pid] || 'Ping'} · ${Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z))}m</div>`);
+    const plates = TOP.hud?.(g, cam, dt) === true;   // src/topdown/plates.ts: slim bars and names from above
     for (const u of g.units as Unit[]) {
+      if (plates) break;
       if (!u.alive || u === me && !tab && !cv || !u.obj.visible) continue; const d = u.pos.distanceTo(ref), sel = cv && C.sel.has(u);
       if (u.pilot && u !== me && g.names[u.pilot] && d < (u.team === g.myTeam ? 120 : 30)) lab(u.pos, UNIT[u.kind].headY + 1.25, `<div class="mark out" style="color:var(--yel)">${g.names[u.pilot]}</div>`);
       if (!tab && !sel && d > Math.max(70, cv ? C.h * 2.2 : 0)) continue;
@@ -209,7 +212,7 @@ export class Hud {
       if (!b.alive || !b.obj.visible) continue; const d = cv ? 1 : b.pos.distanceTo(me.pos);
       if (!b.built) { bar(b.pos, BLD[b.kind].h + 1.2, b.progress, 'hb big p'); if (d < 60) lab(b.pos, BLD[b.kind].h + 1.6, `<div class="mark" style="color:var(--cyan)">${BLD[b.kind].name} ${Math.floor(b.progress * 100)}%</div>`); }
       else if (b.hp < b.maxHp && (d < 90 || tab)) bar(b.pos, b.h + 1.2, b.hp / b.maxHp, b.team === g.myTeam ? 'hb big' : isFriend(b.team, g.myTeam) ? 'hb big f' : 'hb big e');
-      if (cv && b.team === side && b.built) {
+      if (cv && b.team === side && b.built && !plates) {   // with the plates up, src/topdown/labels.ts draws small chips instead
         // From above, each of the player's buildings says what it is making, and each base how its seams are worked.
         const q = b.queue, hq = b.kind === FACTION[side].hq, sat = hq ? this.saturation(g, b) : null;
         const parts = [C.selB === b ? BLD[b.kind].name : '', q.length && b.kind !== 'mothercap' ? `${UNIT[q[0].kind].name} ${Math.floor((1 - q[0].t / UNIT[q[0].kind].time) * 100)}%${q.length > 1 ? ' · +' + (q.length - 1) : ''}` : '', sat ? `<span class="sat ${sat.cls}">Workers ${sat.n}/${sat.want} · ${sat.word}</span>` : ''].filter(Boolean);
@@ -235,7 +238,7 @@ export class Hud {
       const pop = (k < .15 ? .6 + k / .15 * .6 : 1.2 - Math.min(1, (k - .15) * 2) * .2) * far * (1 + f.bump * .25 + Math.min(.4, (f.n - 1) * .06)); f.el.style.opacity = k > .7 ? ((1 - k) / .3).toFixed(2) : '1'; f.el.style.transform = `translate(${V.x.toFixed(1)}px,${V.y.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)}) rotate(-6deg)`;
     }
     // minimap
-    this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
+    this.miniT -= dt; if (this.miniT <= 0) { this.miniT = .12; if (!TOP.mini?.(this, g)) this.drawMap(g, this.mini, false); if (C.map) this.drawMap(g, this.big || (this.big = (this.$('bigmapC') as HTMLCanvasElement).getContext('2d')!), true); this.crew(g); }
   }
 
   private crew(g: Game) {
@@ -252,6 +255,7 @@ export class Hud {
     this.vis('bigmap', map); this.vis('cpan', !map); if (map !== this.wasMap) { this.wasMap = map; this.miniT = 0; }
     if (map) { const w = Math.min(this.W - 140, (this.H - 190) / .6923), h = w * .6923, l = (this.W - w) / 2, t = (this.H - h) / 2 - 6, k = `${w.toFixed(0)}|${l.toFixed(0)}|${t.toFixed(0)}`; this.bm.l = l; this.bm.t = t; this.bm.w = w; this.bm.h = h; if (this.cache.get('bmR') !== k) { this.cache.set('bmR', k); const s = this.$('bigmap').style; s.left = l + 'px'; s.top = t + 'px'; s.width = w + 'px'; s.height = h + 'px'; } }
     if (!C.mapPt) C.mapPt = (x, y) => { const m = this.bm, lx = (x - m.l) / m.w * 260, lz = (y - m.t) / m.h * 180; return lx < 0 || lz < 0 || lx > 260 || lz > 180 ? null : [m.x0 + lx / m.k, m.z0 + lz / m.k]; };
+    if (TOP.belt?.(this, g)) return;
     // what is picked
     let html = '';
     if (C.selB) {

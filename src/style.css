@@ -818,7 +818,7 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .hurt i.s1{--c:var(--cyan)} .hurt i.s2{--c:#b8f04a}
 .hud.slim .hurt{opacity:1!important;background:none}
 .hud.slim .hurt::before,/* stage 14: the red edge of low health (src/feel.ts LOW_RED): clear in the middle, deep red at the edge; opacity set each frame */
-.hurt .lowred{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 36%,rgba(190,10,8,.55) 62%,rgba(230,14,10,.95) 88%,#f0140e 100%)}
+.hurt .lowred{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 52%,rgba(190,10,8,.3) 72%,rgba(225,14,10,.8) 92%,rgba(240,20,14,.95) 100%)}
 .hud.slim .hurt::after{content:"";position:absolute;inset:0;pointer-events:none}
 .hud.slim .hurt::before{background:radial-gradient(ellipse at center,transparent 44%,rgba(8,5,12,.62) 72%,rgba(6,4,10,.94) 100%);opacity:var(--low,0);transition:opacity .35s}
 .hud.slim .hurt::after{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,30,.6) 100%);opacity:var(--hurt,0)}

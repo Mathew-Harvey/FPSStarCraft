@@ -89,7 +89,7 @@ try {
     const nz = await p.evaluate(() => { const c0 = __feel.deathAt(__ore.game), N = __feel.DEATH.noise, f = __fr.filter(r => r[2] > 0 && r[0] >= c0); const early = f.filter(r => r[0] - c0 < N * .5), late = f.filter(r => r[0] - c0 > N + .02);
       return { early: early.length ? +Math.max(...early.map(r => r[1])).toFixed(2) : -1, late: late.length ? +Math.max(...late.map(r => r[1])).toFixed(2) : -1, n: f.length, N }; });
     check((nz.early > .2 || nz.early === -1) && nz.late === 0 && nz.n > 3, `${NAMES[side]}: the screen noise is ${nz.early === -1 ? '(no frame drawn in its first half)' : nz.early} just after the death and ${nz.late} from ${nz.N} s on (${nz.n} frames drawn while lost)`);
-    check(v.k >= .99 && v.off < .08 && v.turned > 1.5, `${NAMES[side]}: the camera has turned ${v.turned} rad from where the body looked and faces the killer (${v.off} rad off)`);
+    check(v.k >= .99 && v.off < .08 && v.turned > 1 /* the killer is staged behind the body, and may have walked some way round by the time the turn ends (1.48 rad seen on a slow machine) */, `${NAMES[side]}: the camera has turned ${v.turned} rad from where the body looked and faces the killer (${v.off} rad off)`);
     check(Math.abs(cx - 640) < 30 && v.box[1] > 360 && v.box[3] < 700 && v.box[2] - v.box[0] > 500 && v.font >= 15, `${NAMES[side]}: the death card is centred low (${v.box.join(', ')}), ${v.box[2] - v.box[0]} px wide, smallest text ${v.font} px: "${v.text}"`);
     check(/Killed by/.test(v.text) && /m\./.test(v.text) && /dealt/.test(v.text) && /took/.test(v.text) && /Space/.test(v.text), `${NAMES[side]}: the card says who, with what, how far, the damage both ways and how to skip`);
     await p.keyboard.press('Space');

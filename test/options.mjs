@@ -33,7 +33,9 @@ try {
   check(pl.length >= 19 && want.every(w => pl.some(r => r.includes(w))) && pl.some(r => /Charged move.*LB \+ RB/.test(r)), `Options lists ${pl.length} controller buttons, the charged move on LB + RB (${want.filter(w => !pl.some(r => r.includes(w))).join(', ') || 'all there'})`);
   await p.evaluate(() => { window.PADO = { connected: true, id: 'test pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [PADO];
     document.querySelector('#padBinds .padb[data-pad="ping"]').click(); });
-  await p.waitForTimeout(200); await p.evaluate(() => { PADO.buttons[3] = { pressed: true, value: 1 }; }); await p.waitForTimeout(200); await p.evaluate(() => { PADO.buttons[3] = { pressed: false, value: 0 }; });
+  // Y is held for three seconds, then let go (the bind is taken when the button comes back up): the page reads the controller once a frame,
+  // and on a slow machine a frame can be longer than a short press, which was then never seen
+  await p.waitForTimeout(200); await p.evaluate(() => { PADO.buttons[3] = { pressed: true, value: 1 }; }); await p.waitForTimeout(3000); await p.evaluate(() => { PADO.buttons[3] = { pressed: false, value: 0 }; });
   const rb = await until(() => /Y/.test(document.querySelector('#padBinds .padb[data-pad="ping"]')?.textContent || ''), null, 20000);
   const rbs = await p.evaluate(() => ({ ping: document.querySelector('#padBinds .padb[data-pad="ping"]').textContent, e: document.querySelector('#padBinds .padb[data-pad="e"]').textContent, pb: JSON.parse(localStorage.getItem('ore-else') || '{}').pb || {} }));
   check(rb && rbs.e.includes('D-pad up') && rbs.pb.ping === '3' && rbs.pb.e === '12', `pressing Y moves the ping onto Y, ability two takes the ping's old D-pad up, and both are saved (${JSON.stringify(rbs)})`);

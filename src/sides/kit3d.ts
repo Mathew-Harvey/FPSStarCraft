@@ -168,7 +168,10 @@ function bowMark(g: Game, p: THREE.Vector3, body: boolean) {
 // ---------------------------------------------------------------- Chime (Warden, Reedwalker): a bell and its clapper
 function chimePiece(kind: string, it: TuneItem): Piece {
   const { mk, grade, gi } = makerOf(it), big = kind === 'warden' ? 1.3 : 1;
-  const bell = mesh(geo('chimeBell', () => new THREE.CylinderGeometry(.04, .11, .14, 12, 1, true)), solid('#c8b4ff', .4), 0, 0, -.34); S(bell, big);
+  // the bell (stage 15): a turned shape with a rounded crown, a waist and a flared lip, closed and with a wall, in a deep violet with a pale lip
+  // ring (it was an open pale cone, which read as a stand-in at the bottom of the screen)
+  const bell = mesh(geo('chimeBellT', () => new THREE.LatheGeometry([[0, .075], [.028, .072], [.044, .058], [.05, .03], [.054, 0], [.066, -.036], [.095, -.062], [.112, -.07], [.106, -.074], [.088, -.064], [.058, -.04], [.044, -.004], [.038, .03], [.024, .052], [0, .056]].map(([x, y]) => new THREE.Vector2(x, y)), 16)), solid('#7a5cc4', .3), 0, 0, -.34); S(bell, big);
+  bell.add(mesh(geo('chimeLip', () => { const g = new THREE.TorusGeometry(.109, .007, 5, 24); g.rotateX(Math.PI / 2); return g; }), solid('#ece0ff', .5), 0, -.071, 0));
   const clap = mesh(geo('chimeClap', () => new THREE.SphereGeometry(.025, 8, 6)), glowM(0xf4fffd, .9), 0, -.06, -.34);
   const hang = mesh(geo('chimeHang', () => new THREE.TorusGeometry(.03, .008, 5, 12)), solid('#4a3b7a', .2), 0, .08 * big, -.34);
   // maker: Low Choir a second, wider bell, Quick Choir three small bells, Still Choir a long stem

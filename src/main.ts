@@ -135,7 +135,9 @@ function mapIcons(keys: string[]) {
     const lum = (d: Uint8ClampedArray, i: number) => d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11, span = Math.max(8, lum(b, 0) - lum(a, 0));
     let solid = 0;
     for (let i = 0; i < a.length; i += 4) { const al = Math.max(0, Math.min(1, 1 - (lum(b, i) - lum(a, i)) / span)), k = al > .04 ? 1 / al : 0; a[i] = Math.min(255, a[i] * k); a[i + 1] = Math.min(255, a[i + 1] * k); a[i + 2] = Math.min(255, a[i + 2] * k); a[i + 3] = al < .12 ? 0 : al * 255; if (al > .5) solid++; }
-    if (solid < 30) return null;
+    // nothing seen through to the ground anywhere (the two pictures came out the same: a draw that did not happen) is no picture at all, and
+    // the map draws its plain square instead (a figure is framed with room round it, so a real one never fills the whole square)
+    if (solid < 30 || solid > ICON_PX * ICON_PX * .97) return null;
     tc.putImageData(A, 0, 0);
     // an ink line round the whole figure, the way the game draws one: the figure's own shape in ink, laid a little to every side under it
     const ink = document.createElement('canvas'); ink.width = ink.height = ICON_PX; const ic = ink.getContext('2d')!; ic.drawImage(tmp, 0, 0); ic.globalCompositeOperation = 'source-in'; ic.fillStyle = '#17100e'; ic.fillRect(0, 0, ICON_PX, ICON_PX);
@@ -180,8 +182,8 @@ function studio(size: number, fn: () => void) {
   // Always the near model: a 236 pixel picture is small enough that the detail switch would pick the far one (a pale shape).
   const lodWas = LOD.force; LOD.force = 0;
   // and no screen flash or static: the pipeline's flash is a whole-screen whiten, and a blast on the menu's backdrop can set it.
-  const pv = { flash: pipe.flash, static: pipe.static, sat: pipe.sat }; pipe.flash = 0; pipe.static = 0; pipe.sat = 1;
-  try { fn(); } finally { LOD.force = lodWas; Object.assign(pipe, pv); sharedSwap(back); setLight(was.hour, was.wx, was.w); LAMP_N.value = lamps; }
+  const pv = { flash: pipe.flash, static: pipe.static, sat: pipe.sat }; pipe.flash = 0; pipe.static = 0; pipe.sat = 1; pipe.studio = true;
+  try { fn(); } finally { pipe.studio = false; LOD.force = lodWas; Object.assign(pipe, pv); sharedSwap(back); setLight(was.hour, was.wx, was.w); LAMP_N.value = lamps; }
 }
 function portraits(redo = false, only?: Kind[]) {
   // Called as each match starts: no screen flash carries over from the menu or the match before.

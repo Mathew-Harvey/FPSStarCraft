@@ -26,6 +26,7 @@ export const testPage = async () => (await serveDist()) + 'play.html?art=all';
  *  and the browser keeps every one of them until it does: the controls test's page climbed from 1 GB to 4 to 8 GB and was killed
  *  ("Target crashed"). The game itself draws once per animation frame, so this is the tests' own load, not a leak in the game.
  *  A frame skipped this way is drawn with the latest view as soon as the call ends, before any screenshot is taken.
- *  A test that reads the picture inside the same call sets `__ore.pipe.must = true` before the frame it reads, and that one is drawn. */
+ *  A test that reads the picture inside the same call sets `__ore.pipe.must = true` before the frame it reads, and that one is drawn.
+ *  The game's own picture-taking (portraits and map pictures, `pipe.studio` set) always draws: it reads each picture back at once. */
 export const oneDrawPerTurn = p => p.evaluate(() => { const P = __ore.pipe; if (P.oneDraw) return; P.oneDraw = true; const real = P.draw.bind(P); let busy = false, late = null;
-  P.draw = (...a) => { if (busy && !P.must) { late = a; return; } P.must = false; late = null; busy = true; real(...a); setTimeout(() => { busy = false; if (late) { const l = late; late = null; P.draw(...l); } }, 0); }; });
+  P.draw = (...a) => { if (P.studio) return real(...a); if (busy && !P.must) { late = a; return; } P.must = false; late = null; busy = true; real(...a); setTimeout(() => { busy = false; if (late) { const l = late; late = null; P.draw(...l); } }, 0); }; });

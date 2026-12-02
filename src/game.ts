@@ -728,7 +728,10 @@ export class Game {
     if (this.phase === 'card') { this.cardT -= dtReal; if (this.cardT <= 0) { this.phase = 'play'; this.hud.titleCard('', '', ''); } }
     if (this.phase === 'play') {
       // the 3-2-1 at the start of a person's match (src/flow.ts holdMatch): nothing ticks, the screen is drawn
-      if (holding(this, dtReal)) { if (!this.noRender) this.render(dtReal); P.clear(); this.mdx = this.mdy = 0; this.wheel = 0; return; }
+      // The camera's flight in from the menu (introT) runs during the count (stage 15): it was held too, so the whole count was drawn from
+      // where the menu's camera had stopped (in a test, near the ground at the middle of the map: a flat pale band over half the screen).
+      // It stops just short of 0, since 0 means the intro was skipped, which ends the hold.
+      if (holding(this, dtReal)) { this.introT = Math.max(1e-3, this.introT - dtReal); if (!this.noRender) this.render(dtReal); P.clear(); this.mdx = this.mdy = 0; this.wheel = 0; return; }
       this.cmd.update(dtReal, P);
       let tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
       // Fixed keys: a tap of Tab is the last body; the wheel opens once Tab has been held for KIT_TAB seconds (src/keys.ts)
@@ -847,7 +850,7 @@ export class Game {
       this.prompt = this.shopAt(lb, P);
     }
     { const rh = rackHint(this); if (rh) this.prompt = this.prompt ? this.prompt + '<br>' + rh : rh; }
-    if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} · <b>${Math.ceil(q.hp / q.maxHp * 100)}%</b>`; }
+    if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} damaged <i>· ${Math.min(99, Math.ceil(q.hp / q.maxHp * 100))}% left</i>`; }   // a damaged prop under the crosshair: said in words and drawn plain, not in a key box (<b>), so it never reads as a key to press
     kitKeys(this, P, this.keys, eye, dir, look);   // the charged move's key; Fixed keys: the C and E slots, the radial, the movement hand-over (src/kitplay.ts)
     if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look);
     else if (found && found.kind === 'gun') driveFound(this, dt, P, eye, dir, look, found);
@@ -1313,7 +1316,7 @@ export class Game {
       const bobY = me.moving && !OPT.calm ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03 * shakeK();   /* Options: camera shake, and Reduce motion turns off head bob (src/options.ts) */
       if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
       cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - (OPT.calm ? 0 : eyeDip(this)) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving && !OPT.calm ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt); if (!me.alive) deathCam(this, cam);   /* after a death: the turn to face the killer (src/feel.ts) */   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
-      const intro = this.introT > 0 ? 1 - this.introT / 1.8 : 1;
+      const intro = this.introT > 0 && this.menuPos.y > 2 ? 1 - this.introT / 1.8 : 1;   // no flight in from a menu camera that never stood anywhere (still at the ground in the middle of the map)
       if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {
         const pose = vmPose(this);   // rest and aimed poses, bob, sway and the springs (src/gunplay.ts)

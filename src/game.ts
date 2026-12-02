@@ -553,7 +553,7 @@ export class Game {
   /** How far sustained fire has opened the crosshair, 0 to 1. The first shot after a pause is the accurate one. */
   bloom = 0;
   /** Damage a Breacher has soaked on the shield, 0 to 1. It comes back out with the next blast. */
-  payback = 0; salvoCd = 0;
+  payback = 0; salvoCd = 0; nadeHold = false; salvoHold = false;   /* the grenade key or salvo button is held with the weapon ready: the arc guide shows, and letting go throws (src/factions/ironhold/rules.ts) */
   /** Veyl player: cooldown on the body's second move and the Cantor's rising combo. */
   vCd = 0; combo = 0; comboT = 0;
   killUnit(u: Unit, from: Unit | Building | null) {

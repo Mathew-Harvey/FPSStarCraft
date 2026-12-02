@@ -45,7 +45,9 @@ export const SHOT: Record<string, Shot> = {
 export function gunKeys(g: Game, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3) {
   const me = g.me!;
   if (me.kind === 'patch' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).stitch ? 7 : 12; patchUp(g, me); g.net?.cmd('pt'); } else sfx.deny(); }
-  if (me.kind === 'linesman' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const [q] = nadeThrow(V3, eye, dir); g.shoot(q.from, q.v, me.team, 75, true, me); sfx.throw(); /* the throw the arc guide shows (src/arc.ts) */ } else sfx.deny(); }
+  // The grenade: hold C to see where it will land (the arc guide, src/sides/show.ts), let go to throw. A press that is not held (a script's, a quick tap) throws at once.
+  const cDown = g.keys.has('KeyC'), nadeGo = me.kind === 'linesman' && ((g.nadeHold && !cDown) || (P.has('KeyC') && !cDown)); if (me.kind === 'linesman' && P.has('KeyC') && g.nadeCd > 0) sfx.deny(); g.nadeHold = me.kind === 'linesman' && cDown && g.nadeCd <= 0;
+  if (nadeGo) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const [q] = nadeThrow(V3, eye, dir); g.shoot(q.from, q.v, me.team, 75, true, me); sfx.throw(); /* the throw the arc guide shows (src/arc.ts) */ } else sfx.deny(); }
 }
 export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
   const me = g.me!, heavy = me.kind === 'breacher', S = SHOT[me.kind] || SHOT.linesman, vm = heavy ? g.vm.scatter : g.vm[S.vm], flash = vm.userData.flash; flash.visible = false;
@@ -99,8 +101,9 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
 export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
   const me = g.me!, vm = g.vm.cannon; abilityKeys(g, P, eye, dir, null); vm.userData.flash.visible = vm.userData.flashL.visible = false;
   if (P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).servo ? 6 : 10; stomp(g, me); } else sfx.deny(); }
-  if (P.has('Mouse2')) {
-    // Right click: both barrels lob a shell that bursts where it lands.
+  // Right button: held, the arc guide shows where both shells will land; let go and both barrels lob a shell that bursts where it lands. A press that is not held fires at once.
+  const salvoGo = (g.salvoHold && !g.rmb) || (P.has('Mouse2') && !g.rmb); g.salvoHold = g.rmb && g.salvoCd <= 0;
+  if (salvoGo) {
     if (g.salvoCd <= 0) { g.salvoCd = 7; g.recoil = 1; g.kick += .03; g.shake = 1; g.bloom = 1; sfx.cannon(); sfx.boom(.35); for (const q of salvoThrow(V3, eye, dir, g.yaw)) g.shoot(q.from, q.v, me.team, 70, true, me); /* the shells the arc guide shows (src/arc.ts) */ vm.userData.flash.visible = vm.userData.flashL.visible = true; }
     else sfx.deny();
   }

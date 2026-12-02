@@ -28,7 +28,7 @@ export const CARD = { secs: 4, line: 4 };
  *  Space or the use key takes the next body at once. */
 /** The red screen edge of low health (stage 14): its strength at LOW.at (rising to 1 at none left), how much of it the pulse takes away at
  *  the bottom of each beat, and the beat's length (s). */
-export const LOW_RED = { base: .7, pulse: .3, period: 1.6 };
+export const LOW_RED = { base: .85, pulse: .3, period: 1.6 };
 export const DEATH = { noise: .4, turn: .8, sink: .5 };
 /** Footsteps: how far off (m) other bodies' steps are listened for, how loud a friend's are against an enemy's, how loud the driven
  *  body's own are, and the most steps started in one frame. */

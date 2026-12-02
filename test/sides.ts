@@ -104,7 +104,13 @@ function open(g: Game): [number, number] {
 const aimAt = (g: Game, eye: THREE.Vector3, p: THREE.Vector3) => { const d = p.clone().sub(eye); g.yaw = Math.atan2(d.x, d.z); g.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); };
 const eyeV = (g: Game) => new THREE.Vector3(g.me!.pos.x, eyeOf(g, g.me!) + (g.me!.alt || 0) + g.me!.pos.y, g.me!.pos.z);
 /** The pitch that lands a throw of speed v under gravity gr on a spot dx away and dy up (the low arc), or null when out of reach. */
-const lobPitch = (v: number, gr: number, dx: number, dy: number) => { const r = v ** 4 - gr * (gr * dx * dx + 2 * dy * v * v); return r < 0 ? null : Math.atan((v * v - Math.sqrt(r)) / (gr * dx)); };
+const lobPitch = (v: number, gr: number, dx: number, dy: number, up = 0) => {
+  if (!up) { const r = v ** 4 - gr * (gr * dx * dx + 2 * dy * v * v); return r < 0 ? null : Math.atan((v * v - Math.sqrt(r)) / (gr * dx)); }
+  // with the throw's own lift (stage 14, THROW.up, added straight up to the throw): the lowest pitch whose arc passes through the spot, found by stepping the pitch up
+  const miss = (p: number) => { const vx = v * Math.cos(p), t = dx / vx; return (v * Math.sin(p) + up) * t - .5 * gr * t * t - dy; };
+  let a = -1.2; for (let b = a + .01; b < 1.2; a = b, b += .01) if (miss(a) < 0 && miss(b) >= 0) { for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (miss(m) < 0) a = m; else b = m; } return b; }
+  return null;
+};
 
 /** How far from the target each style stands. */
 const standOff = (k: string) => { const r = KINDS[k]; if (!r) return 18; if (r.style === 'blade' || r.style === 'bite' || r.style === 'tusk') return Math.min(r.range, CHAIN[r.style].reach) * .6; if (r.style === 'slam') return k === 'warden' ? 3.4 : 12; if (r.style === 'spine') return 8; return Math.min(18, r.range * .6); };
@@ -152,7 +158,7 @@ function sim(kind: string, play: 'good' | 'bad', secs = 24, code = 0): Run {
       else { // thrown and spines: on the beat when played well (and braced), held down when played badly
         rmb = play === 'good'; const since = (g.time - s.spat) / it.every;
         lmb = play === 'bad' ? true : s.rest <= 0 && (s.spat < 0 || since >= GLAND.beat[0] + .08);
-        if (sty !== 'spine') { const Th = THROW[sty as 'quill' | 'spit' | 'lob'], from = eye.clone(); from.y -= .25; const dx = Math.hypot(aimP.x - from.x, aimP.z - from.z), p = lobPitch(Th.speed, Th.grav, dx, aimP.y - from.y); if (p !== null) g.pitch = p; }
+        if (sty !== 'spine') { const Th = THROW[sty as 'quill' | 'spit' | 'lob'], from = eye.clone(); from.y -= .25; const dx = Math.hypot(aimP.x - from.x, aimP.z - from.z), p = lobPitch(Th.speed, Th.grav, dx, aimP.y - from.y, Th.up); if (p !== null) g.pitch = p; }
       }
       if (P.includes('Mouse0')) lmb = true;
     }

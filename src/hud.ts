@@ -266,7 +266,7 @@ export class Hud {
     // jump cards
     if (tab) this.set('cards', g.tabList.length ? g.tabList.map((e, i) => `<div class="card${i === g.tabSel ? ' on' : ''}${e.alert ? ' alert' : ''}"><div class="frame"><img src="${this.portraits[e.unit.kind] || ''}" alt=""></div><div class="n d">${e.label}</div><div class="t">${e.task}</div><div class="bar"><i style="width:${(e.hp * 100).toFixed(0)}%;background:${e.hp < .35 ? 'var(--red)' : 'var(--grn)'}"></i></div><span class="k">${i + 1}</span></div>`).join('') : '<div class="none">Nobody else to jump into yet. Train someone first.</div>', true);
     // effects
-    this.dirA = Math.max(0, this.dirA - dt * 1.1); this.$('hurtDir').style.opacity = this.dirA.toFixed(2); this.hurtA = Math.max(0, this.hurtA - dt * 1.2); this.$('hurt').style.opacity = (this.hurtA + (me.hp / me.maxHp < .3 ? .25 + Math.sin(now * 6) * .1 : 0)).toFixed(2);
+    this.dirA = Math.max(0, this.dirA - dt * 1.1); this.$('hurtDir').style.opacity = Math.min(1, this.dirA * 2.2).toFixed(2);   /* held at full for about half a second, then fades */ this.hurtA = Math.max(0, this.hurtA - dt * 1.2); this.$('hurt').style.opacity = (this.hurtA + (me.hp / me.maxHp < .3 ? .25 + Math.sin(now * 6) * .1 : 0)).toFixed(2);
     this.feel(g, cv);   // stage 8b: low health edge, break flash and mark, death card
     if (this.hitT > 0) { this.hitT -= dt; this.$('hitm').style.opacity = this.hitT > 0 ? '1' : '0'; }
 
@@ -339,7 +339,7 @@ export class Hud {
     this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
     // the charged move on the driver's own screen (stage 14, src/kitshow.ts chargedHud): the screen edge in the family's colour, pulsing, and a
     // card low in the middle with the family and move names and a bar of the time left; the middle of the screen stays clear
-    { const q = cv ? null : chargedHud(g); let ce = this.root.querySelector('#chgEdge') as HTMLElement | null, cc = this.root.querySelector('#chgCard') as HTMLElement | null;
+    { const q = cv ? null : chargedHud(g); if (q) this.vis('prompt', false);   /* the charged card sits where the prompt does: the prompt waits */ let ce = this.root.querySelector('#chgEdge') as HTMLElement | null, cc = this.root.querySelector('#chgCard') as HTMLElement | null;
       if (q && !ce) { ce = document.createElement('div'); ce.id = 'chgEdge'; ce.className = 'chgedge'; this.root.appendChild(ce); cc = document.createElement('div'); cc.id = 'chgCard'; cc.className = 'chgcard'; this.root.appendChild(cc); }
       if (ce && cc) { ce.hidden = cc.hidden = !q; if (q) { ce.style.setProperty('--cc', q.css); cc.style.setProperty('--cc', q.css); ce.style.opacity = r(Math.min(1, q.edge * Math.max(.35, fk)));
         const key = `${q.fam}|${q.name}|${q.wind ? 1 : q.done ? 2 : 0}|${Math.ceil(q.secs)}`; if (this.cache.get('chg') !== key) { this.cache.set('chg', key); cc.innerHTML = `<b>${q.fam}</b><span>${q.name}</span><em>${q.wind ? 'Starting' : q.done ? 'Done' : `${Math.ceil(q.secs)} s left`}</em><i><u></u></i>`; }

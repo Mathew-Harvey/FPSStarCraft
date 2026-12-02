@@ -197,9 +197,9 @@ const GUIDE = new WeakMap<Game, Guide>();
 export function guideThrows(g: Game): { list: Throw[]; held: boolean; braced: boolean } | null {
   const me = g.me; if (!me || !me.alive) return null; const eye = new THREE.Vector3(me.pos.x, eyeOf(g, me) + (me.alt || 0) + me.pos.y, me.pos.z), dir = g.lookDir(new THREE.Vector3()), V = () => new THREE.Vector3();
   const braced = g.ads > .3 || g.brace;
-  if (me.kind === 'linesman' && g.nadeCd <= 0) return { list: nadeThrow(V, eye, dir), held: g.keys.has('KeyC') || g.lmb, braced };
-  if (me.kind === 'gantry' && g.salvoCd <= 0) return { list: salvoThrow(V, eye, dir, g.yaw), held: g.lmb || g.rmb, braced };
-  const l = sideThrows(g, eye, dir); return l ? { list: l, held: g.lmb, braced } : null;
+  if (me.kind === 'linesman' && g.nadeCd <= 0) return { list: nadeThrow(V, eye, dir), held: g.keys.has('KeyC'), braced: false };   // only while the grenade's own key is held: the rifle's trigger and sights are not the grenade (third review)
+  if (me.kind === 'gantry' && g.salvoCd <= 0) return { list: salvoThrow(V, eye, dir, g.yaw), held: g.rmb, braced: false };   // only while the salvo's own button is held, never while the autocannon fires
+  const l = sideThrows(g, eye, dir); return l ? { list: l, held: g.lmb && KINDS[me.kind]?.style !== 'quill', braced } : null;   // a quill flies nearly straight: its guide shows only when braced, not on every shot
 }
 /** Where a shot of the guide comes down (the same rule as the shot itself), stepped `dt` at a time; `out` gets the path. */
 export function guideLand(t: Throw, dt: number, land: THREE.Vector3, out?: Float32Array) {

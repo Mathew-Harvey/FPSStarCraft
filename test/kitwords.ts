@@ -29,6 +29,8 @@ function drive(kind: string) {
   g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; (g as any).introT = 0; for (const u of g.units) u.pilot = 0; g.human = g.human.map((_, t) => t === H);
   const hq = g.buildings.find(b => b.team === H)!, me = g.spawn(kind as Kind, H, hq.pos.x * .6, hq.pos.z * .6); if ((UNIT as any)[kind].air) me.alt = 4;
   g.possess(me, true); (g as any).safeT = 0; g.phase = 'play';
+  // every ability learned and paid for: the prompt names only what can be used now (third review), and this test reads every name
+  for (const k of Object.keys(g.upOf(H))) (g.upOf(H) as any)[k] = true; me.energy = 999;
   let prompt = '';
   for (let f = 0; f < 8; f++) { g.yaw = 0; g.pitch = 1.2; g.lmb = g.rmb = false; g.keys.clear(); g.update(1 / 30); if (g.prompt) prompt = g.prompt; }
   return { g, prompt };

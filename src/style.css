@@ -159,7 +159,7 @@ body{background:var(--bg);color:var(--paper);font-family:var(--cond);font-size:1
 .boss .bar{left:0;top:30px;width:520px;height:18px}.boss .bar i{background:var(--mag);transition:width .1s}
 .boss .bar.sh{top:48px;height:10px}.boss .bar.sh i{background:var(--teal)}
 .hurtdir{left:50%;top:50%;width:0;height:0;opacity:0}
-.hurtdir i{position:absolute;left:-90px;top:-250px;width:180px;height:44px;background:radial-gradient(ellipse at 50% 100%,transparent 55%,var(--red) 58%,transparent 72%)}
+.hurtdir i{position:absolute;left:-110px;top:-250px;width:220px;height:56px;background:radial-gradient(ellipse at 50% 100%,transparent 50%,var(--ink) 51%,var(--ink) 54%,#ff3a2c 55%,#ff3a2c 70%,var(--ink) 71%,var(--ink) 74%,transparent 75%)}
 .cross.ring::before{left:calc(-1 * max(10px, var(--g)) - 4px);top:calc(-1 * max(10px, var(--g)) - 4px);width:calc(2 * max(10px, var(--g)) + 8px);height:calc(2 * max(10px, var(--g)) + 8px);border-radius:50%;background:none;border:4px solid #fff;outline:2px solid var(--ink);clip-path:none}
 .cross.ring::after{left:-3px;top:-3px;width:6px;height:6px;clip-path:none}
 /* aimed through iron sights: the sight is the mark; the lines come back, thinner, only when the spread is wider than the sight */

@@ -388,13 +388,13 @@ export const GUNS: Partial<Record<Kind, { dmg: number; cd: number; range: number
 export function driveNew(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null): boolean {
   const me = g.me!, k = me.kind, abs = abilitiesOf(k), gun = GUNS[k];
   // the abilities, by key, aimed where the crosshair points
-  const aim = (): Target => { const d = look ? look.dist : 40, p = V3().copy(eye).addScaledVector(dir, Math.min(d, 60)); if (!look && dir.y < -.01) { const t = -eye.y / dir.y; p.copy(eye).addScaledVector(dir, Math.min(t, 60)); } const tgt = look?.unit || look?.b; return { x: p.x, z: p.z, id: tgt ? tgt.id : 0 }; };
+  const aim = (far = 60): Target => { const d = look ? look.dist : 40, p = V3().copy(eye).addScaledVector(dir, Math.min(d, far)); if (!look && dir.y < -.01) { const t = -eye.y / dir.y; p.copy(eye).addScaledVector(dir, Math.min(t, far)); } const tgt = look?.unit || look?.b; return { x: p.x, z: p.z, id: tgt ? tgt.id : 0 }; };
   const tips: string[] = [];
   for (const a of abs) {
-    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim()); tips.push(`<b>${abilityKeyText(k, a.key, a.hotkey)}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}${ready ? '' : ' <i>(not now)</i>'}`);
+    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(a.target === 'point' && a.range ? a.range * .98 : 60)); if (ready) tips.push(`<b>${abilityKeyText(k, a.key, a.hotkey)}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}`);   // only what can be used now is prompted (a pressed key that cannot be used still says why, below)
     if (a.hotkey === 'Mouse0' && gun) continue;
     const pressed = a.hotkey === 'Mouse0' ? g.lmb && g.fireCd <= 0 : P.has(KEY(a.hotkey)); if (!pressed) continue;
-    const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(), why = whyNot(g, me, a.key, t);
+    const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(a.target === 'point' && a.range ? a.range * .98 : 60), why = whyNot(g, me, a.key, t);
     if (why) { sfx.deny(); if (a.hotkey !== 'Mouse0') g.feed(UNIT[k].name, why === 'energy' ? `Not enough energy for ${a.name}: it takes ${a.energy}.` : why === 'cooldown' ? `${a.name} is not ready yet.` : why === 'range' ? `Too far for ${a.name}.` : why === 'refused' ? `${a.name} cannot be used here or on that.` : `${a.name}: ${why}.`, 'al', me.team); g.fireCd = .25; continue; }
     useAbility(g, me, a.key, t); g.fireCd = .3; g.recoil = .6; g.shake = Math.max(g.shake, .2);
   }

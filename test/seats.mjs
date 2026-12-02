@@ -147,7 +147,7 @@ try {
   if (framesOf('gloam')) { await seats(gp, ['gnatwing', 'bloater', 'sower', 'hooksail', 'drifter', 'lookoutsac']); for (const k of ['snapper', 'mulcher']) console.log(JSON.stringify(await strokes(gp, k)));
     await gp.evaluate(() => { drive('lobber'); const g = __ore.game; step(10); g.pitch = .12; g.lmb = true; step(1); }); const rings = await gp.evaluate(() => __sideShow.guideShown(__ore.game).length); await shot(gp, 'arc-gloam-lobber'); await gp.evaluate(() => { __ore.game.lmb = false; });
     check(rings === 1, `the arc guide shows one landing ring while a Lobber holds fire (${rings})`); }
-  if (want('lobber')) for (const [k, how] of [['lobber', 'lmb'], ['bloater', 'lmb'], ['keeper', 'lmb'], ['shellback', 'lmb'], ['quillback', 'lmb']]) guideCheck(await guideProbe(gp, k, how, k === 'quillback' ? -.07 : .1));
+  if (want('lobber')) for (const [k, how] of [['lobber', 'lmb'], ['bloater', 'lmb'], ['keeper', 'lmb'], ['shellback', 'lmb'], ['quillback', 'rmb']]   /* a quill's guide shows only when braced (the right button) */) guideCheck(await guideProbe(gp, k, how, k === 'quillback' ? -.07 : .1));
   await gp.close();
   if (want('breacher')) {
     const ip = ipP; await ip.evaluate(() => drive('breacher')); await settle(ip, 40);
@@ -155,10 +155,15 @@ try {
     const r = await measure(ip);
     check(r.vm < T.breacher && r.mid === 0, `breacher at rest: the shield covers ${r.vm}% of the screen (under ${T.breacher}%) and ${r.mid}% of the centre box (0) | fov ${r.fov}`);
     if (framesOf('ironhold')) { await seats(ip, ['dustbike', 'piledriver', 'gantry', 'gantryflak', 'flakwalker', 'hauldrone', 'hopper', 'flakkite', 'gadfly', 'surveyor', 'claimbarge']);
-      await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.lmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); }   /* the rifle held with a grenade ready: the grenade's arc shows (C would throw it, and the guide goes while it waits) */ });
+      await ip.evaluate(() => { drive('linesman'); const g = __ore.game; step(10); g.nadeCd = 0; g.pitch = .15; g.keys.add('KeyC'); for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); }   /* the grenade key held with a grenade ready: the grenade's arc shows (letting go throws it) */ });
       const rings = await ip.evaluate(() => { const g = __ore.game, n = __sideShow.guideShown(g).length; return n; }); await shot(ip, 'arc-ironhold-grenade'); await ip.evaluate(() => { const g = __ore.game; g.keys.delete('KeyC'); g.lmb = false; });
-      check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds fire with a grenade ready (${rings})`); }
-    for (const [k, how] of [['linesman', 'lmb'], ['gantry', 'rmb']]) guideCheck(await guideProbe(ip, k, how, .1));
+      check(rings === 1, `the arc guide shows the grenade's landing ring while the Linesman holds the grenade key with a grenade ready (${rings})`);
+      // the rifle's own trigger and sights never show the grenade's guide (third review)
+      const stray = await ip.evaluate(() => { const g = __ore.game; step(3); g.nadeCd = 0; g.lmb = true; g.rmb = true; for (let i = 0; i < 6; i++) { g.nadeCd = 0; step(1); } const n = __sideShow.guideShown(g).length; g.lmb = g.rmb = false; step(2); return n; });
+      check(stray === 0, `no arc guide while the Linesman fires or aims the rifle (${stray} rings)`);
+      const strayG = await ip.evaluate(() => { drive('gantry'); const g = __ore.game; step(10); g.salvoCd = 0; g.lmb = true; for (let i = 0; i < 6; i++) { g.salvoCd = 0; step(1); } const n = __sideShow.guideShown(g).length; g.lmb = false; step(2); return n; });
+      check(strayG === 0, `no arc guide while the Gantry fires its autocannon (${strayG} rings)`); }
+    for (const [k, how] of [['linesman', 'c'], ['gantry', 'rmb']]) guideCheck(await guideProbe(ip, k, how, .1));
     await ip.close();
   }
   // the Veyl: a staged blade hit and miss, a flier's view pitching with its climb and dive

@@ -1,7 +1,7 @@
 // Stage 14 in the browser (src/feel.ts DEATH and LOW_RED, src/hud.ts, src/style.css): for a skirmish on each side,
 //  - a death: the screen noise is gone within DEATH.noise seconds, the camera then turns to face the killer (standing off to one side behind
 //    the body) and holds on it, and the death card is large, centred low, with text of 15 px or more on the 1280 x 720 screen; Space skips it;
-//  - low health: the red at the screen edge (measured on the picture: how much redder the edge band is than the middle; with Screen flash at 0 only the greying of low health is left, under 8) at 100%, at 30%
+//  - low health: the red at the screen edge (measured on the picture: how much redder the edge band is than the middle: with Screen flash at 0 the red layer is off, and what is left is the greying of low health) at 100%, at 30%
 //    (27%, just under), at 15%, and at 15% with the Screen flash option at 0; on the Veyl at 15% hull with the shield full as well.
 // Waits are on the match clock or the page's state.
 // Run with: npm run build && node test/death.mjs   (SHOTS=dir saves death-<side>.jpg and low-<side>.jpg; SIDES=0,2 runs only those)
@@ -51,8 +51,8 @@ try {
     await hold(.27); const r30 = await redness(), l30 = await layer();
     await hold(.15); const r15 = await redness(); await shot(`low-${NAMES[side].toLowerCase()}`);
     const f15 = await layer();
-    await p.evaluate(() => { __ore.opts.OPT.flash = 0; }); await hold(.15); const r0 = await redness(); await p.evaluate(() => { __ore.opts.OPT.flash = 1; });
-    check(r30 > r100 + 8 && r15 > r30 && r0 < r100 + 8, `${NAMES[side]}: low health turns the screen edge red: edge redness ${r100} at full health (red layer ${l100}), ${r30} at 27%, just under the 30% line (layer ${l30}), ${r15} at 15% (the red layer at ${f15}), ${r0} at 15% with Screen flash at 0`);
+    await p.evaluate(() => { __ore.opts.OPT.flash = 0; }); await hold(.15); const r0 = await redness(), l0 = await layer(); await p.evaluate(() => { __ore.opts.OPT.flash = 1; });
+    check(r30 > r100 + 8 && r15 > r30 && l0 === 0 && r0 < r30 - 30, `${NAMES[side]}: low health turns the screen edge red: edge redness ${r100} at full health (red layer ${l100}), ${r30} at 27%, just under the 30% line (layer ${l30}), ${r15} at 15% (the red layer at ${f15}), ${r0} at 15% with Screen flash at 0 (layer ${l0}; what is left there is the greying of low health)`);
     await p.evaluate(v => { __feel.LOW_RED.pulse = v; }, pulse);
     if (side === 1) { await hold(.15, 1); const rs = await redness(); check(rs > r100 + 8, `Veyl: with the shield full and the hull at 15% the red edge still shows (${rs} against ${r100})`); }
     await hold(1);

@@ -268,7 +268,7 @@ function event(g: Game, e: any[]) {
   else if (k === 'tr') { if (e[9] !== net.id) g.tracer(V3(e[1], e[2], e[3]), V3(e[4], e[5], e[6]), e[7] ? beamMat : tracerMat, e[8]); }
   else if (k === 'ex') { if (e[6] !== net.id) g.explode(V3(e[1], e[2], e[3]), -2, 0, e[4], null, e[5] === 2 ? 2 : !!e[5]); }
   else if (k === 'pj') { if (e[10] !== net.id) g.shoot(V3(e[1], e[2], e[3]), V3(e[4], e[5], e[6]), e[7], 0, !!e[8], null, e[9]); }
-  else if (k === 'ku') { const u = g.uById.get(e[1]); if (u && u.alive) { applyUnitLook(g, u, e[3]); g.killUnit(u, g.uById.get(e[2]) || g.bById.get(e[2]) || null); } }
+  else if (k === 'ku') { const u = g.uById.get(e[1]); if (u && u.alive) { applyUnitLook(g, u, e[3]); bestMark(g, u, false); /* the blow that felled it lands too, as where the rules run */ g.killUnit(u, g.uById.get(e[2]) || g.bById.get(e[2]) || null); } }
   else if (k === 'kb') { const b = g.bById.get(e[1]); if (b && b.alive) { g.fallA = e[2]; g.killBuilding(b); } }
   else if (k === 'pr') { const p = g.props[e[1]]; if (p && p.alive && p.hp > e[2]) g.damageProp(p, p.hp - e[2], null); }
   else if (k === 'wn') g.warn(e[1], e[2], e[3], e[4]);

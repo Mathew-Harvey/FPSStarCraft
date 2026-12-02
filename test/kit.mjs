@@ -96,6 +96,11 @@ async function charged(drv, kind, side, role) {
     await until(t => __ore.split().host.time > t, tq + c.wind + (c.t ? 1.4 : .12), 20000); await p.screenshot({ path: `${SHOTS}/charged-${tag}-mid.jpg`, quality: 80 });
   }
   const both = await until(([drv, pre]) => { const D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen; return (S.get(D) || { n: 0 }).n > pre.d && (S.get(V) || { n: 0 }).n > pre.v; }, [drv, pre], 20000);
+  // stage 14: the driver's own half shows the charged move's card and screen edge, the card outside the middle third of that half
+  { const cc = await p.evaluate(([drv]) => { const hud = [...document.querySelectorAll('.hud')].find(h => h.classList.contains('p2') === !!drv), c = hud?.querySelector('#chgCard'), e = hud?.querySelector('#chgEdge'), cv = hud?.parentElement?.getBoundingClientRect?.() || null;
+      if (!c || c.hidden || !e || e.hidden) return null; const r = c.getBoundingClientRect(), hr = hud.getBoundingClientRect(), W = Math.min(hr.width, innerWidth / 2 + (drv ? 0 : 0)), x0 = drv ? innerWidth / 2 : 0, w = innerWidth / 2, h = innerHeight;
+      return { text: c.innerText.replace(/\n/g, ' '), edge: +e.style.opacity, inMid: r.bottom > h / 3 && r.top < h * 2 / 3 && r.right > x0 + w / 3 && r.left < x0 + w * 2 / 3, box: [r.left, r.top, r.right, r.bottom].map(Math.round) }; }, [drv]);
+    check(!!cc && (cc.edge > .1 || /Done/.test(cc.text)) && !cc.inMid, `${NAMES[side]} ${role} (${kind}): the driver's half shows the charged move's card ("${cc?.text}" at ${cc?.box?.join(', ')}, clear of the middle) and its screen edge (${cc?.edge}; it fades once the card says Done)`); }
   const rec = await p.evaluate(([drv]) => { const D = drv ? __ore.game2() : __ore.game, V = drv ? __ore.game : __ore.game2(), S = __ore.kit.KITSHOW.seen, H = __ore.split().host, me = H.units.find(u => u.id === D.me.id), K = __ore.kit;
     const a = S.get(D) || {}, c = S.get(V) || {}, run = K.kitState(H).runs.find(r => r.u === me); return { dn: a.name, vn: c.name, vv: c.v, dv: a.v, vby: c.by, id: D.me.id, meter: K.meterOf(H, K.pidOf(H, me)), wind: run ? +(run.go - H.time).toFixed(2) : -1, dist: Math.hypot(D.me.pos.x - V.me.pos.x, D.me.pos.z - V.me.pos.z) }; }, [drv]);
   const name = await p.evaluate(([s, r]) => __ore.kit.CHARGED[s][r].name, [side, role]);

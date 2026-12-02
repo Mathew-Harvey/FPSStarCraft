@@ -14,7 +14,7 @@ import { cone, conePx } from './gunplay';
 import { KINDS, shownKey } from './sides/table';
 import { KIT } from './kit';
 import { fixedKeys } from './keys';
-import { kitRow, rowHtml, radialHtml } from './kitshow';
+import { kitRow, rowHtml, radialHtml, chargedHud } from './kitshow';
 import { meterOf, pidOf, radialNow, radialOf, kitState } from './kitplay';
 import { sideLine } from './sides/drive';
 import { sideCross } from './sides/show';
@@ -330,6 +330,13 @@ export class Hud {
     const fl = this.$('brkFlash'); if (fl) { const k = F.flash >= 0 ? F.flashK * fk : 0; this.cls('brkFlash', 'brk s' + Math.max(0, F.flash)); fl.style.opacity = r(k); }
     // the shooter's mark round the crosshair for CUE.mark seconds when its hit broke a guard (src/feel.ts)
     this.vis('brkm', F.mark >= 0 && !cv); if (F.mark >= 0) { this.cls('brkm', 'brkm s' + F.mark); this.$('brkm').style.opacity = r(Math.min(1, F.markK * 1.6)); }
+    // the charged move on the driver's own screen (stage 14, src/kitshow.ts chargedHud): the screen edge in the family's colour, pulsing, and a
+    // card low in the middle with the family and move names and a bar of the time left; the middle of the screen stays clear
+    { const q = cv ? null : chargedHud(g); let ce = this.root.querySelector('#chgEdge') as HTMLElement | null, cc = this.root.querySelector('#chgCard') as HTMLElement | null;
+      if (q && !ce) { ce = document.createElement('div'); ce.id = 'chgEdge'; ce.className = 'chgedge'; this.root.appendChild(ce); cc = document.createElement('div'); cc.id = 'chgCard'; cc.className = 'chgcard'; this.root.appendChild(cc); }
+      if (ce && cc) { ce.hidden = cc.hidden = !q; if (q) { ce.style.setProperty('--cc', q.css); cc.style.setProperty('--cc', q.css); ce.style.opacity = r(Math.min(1, q.edge * Math.max(.35, fk)));
+        const key = `${q.fam}|${q.name}|${q.wind ? 1 : q.done ? 2 : 0}|${Math.ceil(q.secs)}`; if (this.cache.get('chg') !== key) { this.cache.set('chg', key); cc.innerHTML = `<b>${q.fam}</b><span>${q.name}</span><em>${q.wind ? 'Starting' : q.done ? 'Done' : `${Math.ceil(q.secs)} s left`}</em><i><u></u></i>`; }
+        (cc.querySelector('u') as HTMLElement).style.width = (q.left * 100).toFixed(1) + '%'; } } }
     // the death card, large and centred low (stage 14): who, with what, how far, a weak point or not, the damage both ways and the three biggest sources
     const c = cv ? null : deathCard(g); let e = this.dcEl;
     if (c && !e) { e = this.dcEl = document.createElement('div'); e.id = 'deathcard'; this.root.appendChild(e); }

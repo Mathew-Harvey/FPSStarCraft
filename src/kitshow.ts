@@ -62,6 +62,21 @@ export function showCharged(g: Game, u: Unit, c: Charged) {
   mark(g, RING, F.col, p.x, (p.y || 0) + .1, p.z, 6, -5, c.wind, u);
   g.hud.damage(new THREE.Vector3(p.x, (p.y || 0) + UNIT[u.kind].headY + 1.2, p.z), `${F.name.toUpperCase()}: ${c.name.toUpperCase()}`, 'ko');
   let S = SS.get(g); if (!S) SS.set(g, S = { marks: [], views: [] }); const go = g.time + c.wind; S.views.push({ u, c, go, end: go + c.t, next: go, done: false });
+  // stage 14: from 25 m off, a ring on the ground round the body and a slim column of the family's colour over it stay up through the whole
+  // run, so the hold reads as well as the start (the driver's own view gets the screen edge and the name card instead: chargedHud)
+  const all = c.wind + Math.max(.6, c.t);
+  if (u !== g.me) { mark(g, COL, F.col, p.x, (p.y || 0) + CHARGED_SHOW.column / 2, p.z, 1, 0, all, u, false)?.m.scale.set(CHARGED_SHOW.colW, CHARGED_SHOW.column, CHARGED_SHOW.colW); mark(g, RING, F.col, p.x, (p.y || 0) + .12, p.z, CHARGED_SHOW.ring, 0, all, u); }
+  else mark(g, RING, F.col, p.x, (p.y || 0) + .12, p.z, CHARGED_SHOW.ring, 0, all, u);
+}
+/** The charged move's hold (stage 14): the column over a body in its run (m tall and wide), the ring round its feet (m), and for the driver
+ *  the screen edge's strength in the wind-up and in the run, and how fast it pulses (beats a second). */
+export const CHARGED_SHOW = { column: 9, colW: 1, ring: 2.4, windEdge: 1, runEdge: .7, beat: 1.6, /** once the move is over its card stays this long, saying Done (s; a ring is over at once) */ after: 1.5 };
+/** What the driver's own screen shows of its charged move (src/hud.ts): the family and move names, the family's colour, whether it is still
+ *  winding up, how much of the wind-up or run is left (1 to 0) and the seconds left, the screen edge's strength now; null when none runs. */
+export function chargedHud(g: Game): { fam: string; name: string; css: string; wind: boolean; done: boolean; left: number; secs: number; edge: number } | null {
+  if (off(g) || !g.me) return null; const S = SS.get(g); if (!S) return null; const w = S.views.find(v => v.u === g.me && v.u.alive && g.time <= v.end + CHARGED_SHOW.after); if (!w) return null;
+  const F = fam(w.u), wind = g.time < w.go, c = w.c, left = wind ? (w.go - g.time) / Math.max(.01, c.wind) : c.t && g.time < w.end ? (w.end - g.time) / c.t : 0, beat = .75 + .25 * Math.cos(g.pipe.time * Math.PI * 2 * CHARGED_SHOW.beat);
+  return { fam: F.name, name: c.name, css: F.css, wind, done: !wind && g.time >= w.end, left: Math.max(0, Math.min(1, left)), secs: Math.max(0, wind ? w.go - g.time : w.end - g.time), edge: (wind ? CHARGED_SHOW.windEdge : g.time < w.end ? CHARGED_SHOW.runEdge * Math.max(.4, left) : CHARGED_SHOW.runEdge * Math.max(0, 1 - (g.time - w.end) / CHARGED_SHOW.after)) * beat };
 }
 /** Every frame on a screen that draws: the marks fade and grow, the charged moves' runs play. */
 export function kitView(g: Game, dt: number) {
@@ -69,7 +84,7 @@ export function kitView(g: Game, dt: number) {
   if (L) for (let i = L.length - 1; i >= 0; i--) if (g.time >= L[i].at) { const f = L[i].f; L.splice(i, 1); f(); }
   if (!S) return;
   for (const k of S.marks) if (k.t > 0) { k.t -= dt; const f = 1 - k.t / k.life; if (k.follow) k.m.position.set(k.follow.pos.x, k.m.position.y, k.follow.pos.z); const s = Math.max(.05, k.s0 + k.grow * f); if (k.spin) k.m.scale.set(s, k.m.scale.y, s); else k.m.scale.setScalar(s); (k.m.material as THREE.MeshBasicMaterial).opacity = .75 * Math.min(1, k.t * 3); if (k.t <= 0) k.m.visible = false; }
-  for (let i = S.views.length - 1; i >= 0; i--) { const w = S.views[i], c = w.c, u = w.u, col = fam(u).col; if (g.time < w.go) continue; if (!u.alive || g.time > w.end + .3) { S.views.splice(i, 1); continue; }
+  for (let i = S.views.length - 1; i >= 0; i--) { const w = S.views[i], c = w.c, u = w.u, col = fam(u).col; if (g.time < w.go) continue; if (!u.alive || g.time > w.end + CHARGED_SHOW.after + .1) { S.views.splice(i, 1); continue; }
     if (!w.done) { w.done = true; const v = g.vol(u.pos, KITSHOW.hear);
       if (c.kind === 'ring') { mark(g, RING, col, u.pos.x, .15, u.pos.z, 1, c.r, .6); sfx.boom(v); }
       else if (c.kind === 'guard' || c.kind === 'shield') { mark(g, DOME, col, u.pos.x, UNIT[u.kind].bodyY, u.pos.z, c.kind === 'guard' ? UNIT[u.kind].rad * 2.6 : c.r, 0, c.t, u, false); sfx.clang(v); }

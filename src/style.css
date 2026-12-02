@@ -836,6 +836,13 @@ body.touch .hud.slim .lootslots{bottom:96px}
 .deathcard b{display:block;font-size:28px;letter-spacing:.02em;margin-bottom:4px}
 .deathcard div{color:#d9cfb8}
 .hud.cmdv .deathcard,.hud.cmdv .brkm{display:none!important}
+/* stage 14: the driver's own charged move (src/kitshow.ts chargedHud): the screen edge in the family colour, and a card low in the middle */
+.chgedge{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 44%,color-mix(in srgb,var(--cc) 45%,transparent) 70%,color-mix(in srgb,var(--cc) 95%,transparent) 100%);box-shadow:inset 0 0 0 10px var(--cc),inset 0 0 0 13px var(--ink)}
+.chgcard{left:50%;top:73%;transform:translateX(-50%);min-width:360px;padding:8px 18px 10px;background:rgba(14,13,20,.86);border:3px solid var(--ink);border-top:6px solid var(--cc);box-shadow:3px 3px 0 var(--ink);text-align:center;color:var(--paper)}
+.chgcard b{display:block;font-family:var(--display);font-weight:400;font-size:20px;letter-spacing:.06em;text-transform:uppercase;color:var(--cc)}
+.chgcard span{display:block;font-size:30px;line-height:1.1;text-transform:uppercase;letter-spacing:.03em} .chgcard em{display:block;font-style:normal;font-size:19px;color:#d9cfb8}
+.chgcard i{display:block;height:7px;margin-top:6px;background:rgba(255,255,255,.15)} .chgcard i u{display:block;height:100%;background:var(--cc)}
+.hud.cmdv .chgedge,.hud.cmdv .chgcard{display:none!important}
 /* ---- end stage 8b */
 /* Stage 9a: the kit row. One icon per slot (C, E, Alt), the charged move last and larger with a ring that fills; the wait is a clockwise wipe. */
 /* the kit row's tiles: written to win over the slim HUD's older ability tiles (.hud.slim .abil div) */

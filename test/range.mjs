@@ -89,7 +89,7 @@ try {
     const step = () => p.evaluate(() => __ore.range.of().lesson.i);
     await snap(`lesson-${NAMES[side].toLowerCase()}-1`);
     await p.keyboard.down('KeyW'); const s1 = await until(() => __ore.range.of().lesson.i >= 1, null, 60); await p.keyboard.up('KeyW');
-    check(s1, `${NAMES[side]} lesson step 1 (walk) is ticked by walking with W (step now ${await step()})`);
+    check(s1, `${NAMES[side]} lesson step 1 (walk) is ticked by walking with W (step now ${await step()})` + (s1 ? '' : ' ' + JSON.stringify(await p.evaluate(() => { const g = __ore.game, R = __ore.range.of(); return { w: g.keys.has('KeyW'), keys: [...g.keys], phase: g.phase, t: +g.time.toFixed(1), pos: [+g.me.pos.x.toFixed(1), +g.me.pos.z.toFixed(1)], alive: g.me.alive, kind: g.me.kind, lesson: R && R.lesson ? { i: R.lesson.i, n: R.lesson.steps?.length } : null, picking: __ore.range.picking(), focus: document.hasFocus(), cmd: g.cmd.on, lock: !!document.pointerLockElement }; }))));
     await snap(`lesson-${NAMES[side].toLowerCase()}-2`);
     await p.evaluate(() => { const g = __ore.game; g.me.pos.x = 0; g.me.pos.z = -8; g.yaw = Math.PI * .5; });   // room to run along the line
     await p.keyboard.press('Space'); await until(t => __ore.game.time > t, (await p.evaluate(() => __ore.game.time)) + .8, 3);

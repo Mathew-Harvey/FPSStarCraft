@@ -16,6 +16,7 @@ try {
   // Fast-forwards a single player shift, or a split screen match and both halves.
   await p.evaluate(() => {
     __ore.setFree(true);
+    __ore.opts.OPT.count = false;   // no 3-2-1 here: this test acts from a match's first frame, and the count holds a person's match for three seconds
     window.ff = (secs, each) => { const sp = __ore.split(), a = __ore.game, c = __ore.game2(); for (let i = 0; i < secs * 30; i++) { for (const g of [a, c]) if (g) { g.noRender = true; if (g.phase === 'card') g.phase = 'play'; } if (each) each(); if (sp) { sp.host.noRender = true; sp.frame(1 / 30); a.update(1 / 30); c.update(1 / 30); } else a.update(1 / 30); if (a.phase === 'over') break; } };
   });
 
@@ -163,7 +164,7 @@ try {
   check(fl.gadfly12[0] === 0, 'a driven Gadfly still cannot hit a body past its reach');
 
   // 7. Starting shift after shift does not pile up old worlds on the graphics card.
-  const geo = await p.evaluate(async () => { const n = []; for (let i = 0; i < 4; i++) { __ore.pickMap(i % 3); __ore.setRaid(true); __ore.start(); __ore.game.update(1 / 30); n.push(__ore.pipe.renderer.info.memory.geometries); __ore.quit(); } return n; });
+  const geo = await p.evaluate(async () => { const n = []; for (let i = -1; i < 4; i++) { __ore.pickMap((i + 3) % 3); __ore.setRaid(true); __ore.start(); __ore.game.update(1 / 30); if (i >= 0) n.push(__ore.pipe.renderer.info.memory.geometries); /* the first start is not counted: about 120 shapes are made once on the first shift's end and kept for every later one (measured: nine starts on one map read 1354, then 1474 eight times) */ __ore.quit(); } return n; });
   check(geo[3] < geo[0] + 40, `restarting shifts frees the old world (${geo.join(', ')} meshes on the card)`);
 
 } catch (e) { console.log('ERROR', e); fail.push('exception'); }

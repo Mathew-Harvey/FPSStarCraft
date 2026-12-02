@@ -49,23 +49,30 @@ export const PING_KINDS: PingKind[] = ['foe', 'bld', 'drop', 'ground', 'ore'];
 export interface Ping { pid: number; name: string; kind: PingKind; x: number; z: number; tid: number; danger: boolean; at: number; seen: number; text: string }
 /** What the crosshair is on, worked out for a ping. */
 export interface PingAim { kind: PingKind; x: number; z: number; tid: number; text: string }
-/** A body's pose in one recorded frame: id, kind, team, place, facing, and 1 while it lives. */
-type Pose = [number, string, number, number, number, number, number, number];
-/** One recorded frame: match time, camera place, turn (quaternion), field of view, and the bodies near. */
-export interface Frame { t: number; p: [number, number, number]; q: [number, number, number, number]; fov: number; b: Pose[] }
+/** A body's pose in one recorded frame: id, kind, team, place (x, height with its flying height, z), facing, 1 while it lives, 1 while it
+ *  walks, 1 while its gun flashes, its aim up or down, its swing (a blade or bite going) and what it is doing (its state). */
+export type Pose = [number, string, number, number, number, number, number, number, number, number, number, number, string];
+/** The view model in one recorded frame: each one showing (by its name in Game.vm), with every part of it in the order three.js walks it:
+ *  shown or not, its place, turn and size under its parent (11 numbers a part), so its pose, recoil and flash come back as they were. */
+export interface VmRec { k: string; n: Float32Array; ids: number[] }
+/** One recorded frame: match time, camera place, turn (quaternion), field of view, the bodies near, and the view model. */
+export interface Frame { t: number; p: [number, number, number]; q: [number, number, number, number]; fov: number; b: Pose[]; vm: VmRec[]; box: [number, number, number] }
+/** Something drawn in the record (stage 14): a shot ('s', from `a` to `b`, with the streak's material and width), a hit landing ('h' at `a`)
+ *  and a death ('d', body `id` at `a`). */
+export interface Shown { t: number; k: 's' | 'h' | 'd'; a: [number, number, number]; b?: [number, number, number]; mat?: THREE.Material; w?: number; id?: number }
 /** A hit or kill by the person's own body, for the best moment. */
 export interface Ev { t: number; dmg: number; kill: number; what: string }
-export interface Best { score: number; t0: number; t1: number; kills: number; kind: string; what: string; side: number; frames: Frame[] }
+export interface Best { score: number; t0: number; t1: number; kills: number; kind: string; what: string; side: number; frames: Frame[]; shown: Shown[] }
 interface State {
   p: Map<number, Stat>; t: Map<number, Stat>; meter: Map<number, number>; hp: WeakMap<Unit, number>; max: WeakMap<Unit, number>;
   pings: Ping[]; sent: number[]; last: Ping | null; srv: Map<number, number[]>;
-  ev: Ev[]; frames: Frame[]; best: Best | null; due: { at: number; score: number; t0: number; t1: number; kills: number; what: string } | null; recT: number; lastKind: string;
+  ev: Ev[]; frames: Frame[]; shown: Shown[]; best: Best | null; due: { at: number; score: number; t0: number; t1: number; kills: number; what: string } | null; recT: number; lastKind: string;
   wheel: { held: number; open: boolean; sel: number; mx: number; my: number }; swap: { list: Unit[]; sel: number; for: number };
 }
 const ST = new WeakMap<Game, State>();
 function st(g: Game): State {
   let s = ST.get(g);
-  if (!s) ST.set(g, s = { p: new Map(), t: new Map(), meter: new Map(), hp: new WeakMap(), max: new WeakMap(), pings: [], sent: [], last: null, srv: new Map(), ev: [], frames: [], best: null, due: null, recT: 0, lastKind: '',
+  if (!s) ST.set(g, s = { p: new Map(), t: new Map(), meter: new Map(), hp: new WeakMap(), max: new WeakMap(), pings: [], sent: [], last: null, srv: new Map(), ev: [], frames: [], shown: [], best: null, due: null, recT: 0, lastKind: '',
     wheel: { held: 0, open: false, sel: -1, mx: 0, my: 0 }, swap: { list: [], sel: 0, for: -1 } });
   return s;
 }
@@ -311,13 +318,32 @@ export function bestRecord(g: Game, cam: THREE.PerspectiveCamera) {
   if (s.due && (g.time >= s.due.at || g.endT > 0)) keep(g, s);
   if (g.time - s.recT < 1 / BEST.hz) return; s.recT = g.time;
   const b: Pose[] = [], p = cam.position, R2 = BEST.near * BEST.near;
-  for (const u of g.units) { if (!u.alive || u === g.me || u.inside || !u.obj.visible) continue; if ((u.pos.x - p.x) ** 2 + (u.pos.z - p.z) ** 2 > R2) continue; b.push([u.id, u.kind, u.team, +u.pos.x.toFixed(2), +(u.pos.y + (u.alt || 0)).toFixed(2), +u.pos.z.toFixed(2), +u.obj.rotation.y.toFixed(3), 1]); if (b.length >= BEST.most) break; }
-  s.frames.push({ t: g.time, p: [p.x, p.y, p.z], q: [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w], fov: cam.fov, b });
+  for (const u of g.units) { if (!u.alive || u === g.me || u.inside || !u.obj.visible) continue; if ((u.pos.x - p.x) ** 2 + (u.pos.z - p.z) ** 2 > R2) continue;
+    b.push([u.id, u.kind, u.team, +u.pos.x.toFixed(2), +(u.pos.y + (u.alt || 0)).toFixed(2), +u.pos.z.toFixed(2), +u.obj.rotation.y.toFixed(3), 1, u.moving ? 1 : 0, u.flashT > 0 ? 1 : 0, +(u.pitch || 0).toFixed(2), +(u.swing || 0).toFixed(2), u.state]); if (b.length >= BEST.most) break; }
+  // the view model: each one showing, where it sits under the camera, and its flash
+  const vm: VmRec[] = []; for (const k in g.vm) { const o = g.vm[k]; if (!o.visible) continue; const parts: THREE.Object3D[] = []; o.traverse(x => { parts.push(x); }); const n = new Float32Array(parts.length * 11);
+    parts.forEach((x, i) => { const j = i * 11; n[j] = x.visible ? 1 : 0; n[j + 1] = x.position.x; n[j + 2] = x.position.y; n[j + 3] = x.position.z; n[j + 4] = x.quaternion.x; n[j + 5] = x.quaternion.y; n[j + 6] = x.quaternion.z; n[j + 7] = x.quaternion.w; n[j + 8] = x.scale.x; n[j + 9] = x.scale.y; n[j + 10] = x.scale.z; }); vm.push({ k, n, ids: parts.map(x => x.id) }); }
+  const bx = g.vmBox;
+  s.frames.push({ t: g.time, p: [p.x, p.y, p.z], q: [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w], fov: cam.fov, b, vm, box: bx ? [bx.scale.x, bx.position.x, bx.position.y] : [1, 0, 0] });
   while (s.frames.length && s.frames[0].t < g.time - BEST.len - 4) s.frames.shift();
+  while (s.shown.length && s.shown[0].t < g.time - BEST.len - 4) s.shown.shift();
+}
+/** Whether a point is near enough the camera's last recorded place to be kept in the record. */
+const nearRec = (s: State, x: number, z: number) => { const f = s.frames[s.frames.length - 1]; return !!f && (x - f.p[0]) ** 2 + (z - f.p[2]) ** 2 < BEST.near * BEST.near; };
+/** A shot's streak was drawn (Game.tracer): kept for the best moment replay when it is near the camera. Show only. */
+export function bestShot(g: Game, a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material, w: number) {
+  if (!shows(g) || g.phase !== 'play') return; const s = ST.get(g); if (!s || !(nearRec(s, a.x, a.z) || nearRec(s, b.x, b.z))) return;
+  s.shown.push({ t: g.time, k: 's', a: [a.x, a.y, a.z], b: [b.x, b.y, b.z], mat, w });
+}
+/** A hit landed on a body or a building (Game.damage), or a body died (Game.killUnit): kept for the replay when near the camera. */
+export function bestMark(g: Game, t: Unit | Building, died: boolean) {
+  if (!shows(g) || g.phase !== 'play') return; const s = ST.get(g); if (!s || !nearRec(s, t.pos.x, t.pos.z)) return;
+  const y = isUnit(t) ? t.pos.y + (t.alt || 0) + (UNIT[t.kind]?.bodyY ?? 1) : (BLD[t.kind]?.h ?? 4) * .5;
+  s.shown.push({ t: g.time, k: died ? 'd' : 'h', a: [t.pos.x, y, t.pos.z], id: t.id });
 }
 function keep(g: Game, s: State) {
   const d = s.due!; s.due = null; const t1 = Math.min(g.time, d.t1 + BEST.after), t0 = t1 - BEST.len, frames = s.frames.filter(f => f.t >= t0 && f.t <= t1);
-  if (frames.length < BEST.hz) return; s.best = { score: d.score, t0, t1, kills: d.kills, kind: s.lastKind || g.me?.kind || '', what: d.what, side: fac(g.myTeam), frames: frames.map(f => ({ ...f, b: f.b.map(x => [...x] as Pose) })) };
+  if (frames.length < BEST.hz) return; s.best = { score: d.score, t0, t1, kills: d.kills, kind: s.lastKind || g.me?.kind || '', what: d.what, side: fac(g.myTeam), frames: frames.map(f => ({ ...f, b: f.b.map(x => [...x] as Pose), vm: f.vm.map(v => ({ k: v.k, n: v.n.slice(), ids: v.ids.slice() })) })), shown: s.shown.filter(e => e.t >= t0 && e.t <= t1) };
 }
 /** The best moment kept so far, or null (a match with no kill worth it has none). */
 export function bestOf(g: Game): Best | null { const s = ST.get(g); if (!s) return null; if (s.due) keep(g, s); return s.best; }

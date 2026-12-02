@@ -22,7 +22,7 @@ import { logHit } from './feel';
 import { takeMoves, moveCode, hearClock, hearBody, smoothBody, hearDriver, fixDriver, resetDriver, moveReport } from './netmove';
 import { rewindFor, aimMeets, REWOUND } from './rewind';
 import { pingTick } from './netping';
-import { flowSnap, flowFromSnap, serverPing, serverCall, pingEvent, callEvent } from './flow';
+import { flowSnap, flowFromSnap, serverPing, serverCall, pingEvent, callEvent, bestMark } from './flow';
 
 const KINDS = Object.keys(UNIT) as Kind[], BKINDS = Object.keys(BLD) as BKind[], UPS: UpKey[] = UPGRADES.map(u => u.key), ORD = ['guard', 'amove', 'follow', 'raid'] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -303,7 +303,7 @@ export function applySnap(g: Game, s: any) {
     // it changed form on the host (a Shellback into a Lobber, a Pile Driver anchored): the new kind's model and numbers, the health as sent
     else if (KINDS[r[1]] && KINDS[r[1]] !== u.kind) { reform(g, u, KINDS[r[1]]); u.hp = r[6]; u.shield = r[8]; }
     seen.add(u.id); u.nx = r[3]; u.nz = r[4]; u.maxHp = r[7]; if (g.eco && UNIT[u.kind].shield) u.maxShield = UNIT[u.kind].shield * g.armorMul(u.team);   // Veyl glass upgrades thicken shields too
-    if (r[8] < u.shield - 1) g.bubble(u); if (r[6] < u.hp - .5 || r[8] < u.shield - 1) g.fx.remote(u, Math.max(1, u.hp - r[6], u.shield - r[8]), r[8] < u.shield - 1); u.hp = r[6]; u.shield = u.maxShield ? Math.min(r[8], u.maxShield) : r[8]; (u as any).nf = r[9]; u.wind = r[12] / 10;
+    if (r[8] < u.shield - 1) g.bubble(u); if (r[6] < u.hp - .5 || r[8] < u.shield - 1) { g.fx.remote(u, Math.max(1, u.hp - r[6], u.shield - r[8]), r[8] < u.shield - 1); bestMark(g, u, false); } u.hp = r[6]; u.shield = u.maxShield ? Math.min(r[8], u.maxShield) : r[8]; (u as any).nf = r[9]; u.wind = r[12] / 10;
     if (u !== g.me || net.watch) { u.yaw = r[5] / 100; u.pitch = r[11] / 100; u.pilot = r[10]; if (isFinite(ht)) hearBody(g, u, ht, r[3], r[4], r[5] / 100, r[13] | 0); } else { if (r[10] === net.id || s.time > g.possT + 1.5) u.pilot = r[10]; hearDriver(g, r[3], r[4]); }
   }
   // A body that is no longer sent has died, or (an enemy) gone out of sight. A hidden one is dropped entirely, so it can be drawn again when it is next seen.

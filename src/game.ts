@@ -84,7 +84,7 @@ import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, 
 import { kitView, slotLabel } from './kitshow';
 import { KIT, NEW } from './kit';
 import { fixedKeys, useId } from './keys';
-import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, wheelInput, wheelOf, swapInput } from './flow';
+import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, bestShot, bestMark, wheelInput, wheelOf, swapInput } from './flow';
 import { bestFrame } from './flowshow';
 import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
@@ -259,7 +259,7 @@ export class Game {
   uById = new Map<number, Unit>(); bById = new Map<number, Building>();
   evq: any[] | null = null; coop = 1; applying = false; names: Record<number, string> = {}; feedTo = 0; score: Record<number, number[]> = {}; myTeam = SIDE.home; teams: Record<number, number> = {}; vWind = 0; vX = 0; vZ = 0; pings: { x: number; z: number; t: number; pid: number }[] = [];
   /** A body's model with nothing behind it, for show (the best moment replay, src/flowshow.ts): never added to the match. */
-  ghostFigure(kind: string, team: number): THREE.Object3D { const md = unitRule(kind as Kind).figure?.() ?? figureOf(kind as Kind); tintMirror(md.obj, team); return md.obj; }
+  ghostFigure(kind: string, team: number): THREE.Object3D { const md = unitRule(kind as Kind).figure?.() ?? figureOf(kind as Kind); tintMirror(md.obj, team); md.obj.userData.rig = md.rig; return md.obj; }
   spawn(kind: Kind, team: number, x: number, z: number, id = 0): Unit {
     const md = unitRule(kind).figure?.() ?? figureOf(kind); tintMirror(md.obj, team); const st = UNIT[kind], hp = st.hp * (fac(team) === 0 || this.eco ? this.armorMul(team, catOf(kind)) : 1), sh = st.shield * (fac(team) && this.eco ? this.armorMul(team, catOf(kind)) : 1);
     const rs = st.rad * 3.6, ring = mk(G.ringG, ringMat, [0, .08, 0], [rs, rs, 1], [-Math.PI / 2, 0, 0], md.obj); ring.layers.set(L_FX); ring.visible = false;
@@ -447,7 +447,7 @@ export class Game {
     if (this.net && !this.applying) this.net.cmd('tr', r1(a.x), r1(a.y), r1(a.z), r1(b.x), r1(b.y), r1(b.z), mat === tracerMat ? 0 : 1, w);
     // a short warm light on the gun and the ground round it (the renderer's lamp list, no real light), then the streak itself (src/shotfx.ts)
     flashLamp(a.x, a.y, a.z, 7 + w * 26, mat === tracerMat ? MUZZLE : mat === beamMat ? TEAL : ROSE, .11);
-    this.fx.shot.tracer(a, b, mat, w);
+    this.fx.shot.tracer(a, b, mat, w); bestShot(this, a, b, mat, w);   // kept for the best moment replay (src/flow.ts)
   }
   puff(p: THREE.Vector3, n: number, size: number, mat: THREE.Material = M.dust, up = 1.2, spread = 1, life = 1) {
     if (this.evq) return;
@@ -512,7 +512,7 @@ export class Game {
     let dealtSh = 0; if (u) { u.pop = 1; this.fx.hit(u, dealt, from, crit, shielded); if (u.shield > 0) { const a = Math.min(u.shield, amt); u.shield -= a; amt -= a; dealtSh = a; this.bubble(u); } }
     // A hit from a body somebody is driving lands with weight: the target is shoved back and loses a beat.
     if (u && !unitRule(u.kind).steady && !u.pilot && from && isUnit(from) && from.team !== u.team && (from === me || from.pilot) && dealt >= 5) { const sx = u.pos.x - from.pos.x, sz = u.pos.z - from.pos.z, sd = Math.hypot(sx, sz) || 1, k = unitRule(from.kind).shove ?? Math.min(10, dealt * .16); u.kx += sx / sd * k; u.kz += sz / sd * k; u.cd = Math.max(u.cd, Math.min(.5, dealt * .012)); }
-    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } flowDamage(this, t, took, from);   /* the scoreboard's tallies (src/flow.ts) */ }
+    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } flowDamage(this, t, took, from); if (took > 0 && !this.evq) bestMark(this, t, false);   /* the scoreboard's tallies and the replay's hit marks (src/flow.ts) */ }
     const kitTook = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); t.hp -= amt;
     if ((me && (from === me || t === me)) || (from && isUnit(from) && from.pilot) || (u && u.pilot)) kitFeed(this, t, kitTook, from);   // the charged-move meter (src/kitplay.ts)
     if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z), r1(Math.min(amt, t.hp + amt) + dealtSh), from.id, crit ? 1 : 0, from.kind]);   // what the hit took, who and what did it (the death card, stage 8b)
@@ -558,7 +558,7 @@ export class Game {
   vCd = 0; combo = 0; comboT = 0;
   killUnit(u: Unit, from: Unit | Building | null) {
     if (this.evq) { const e = ['ku', u.id, from ? from.id : 0]; this.evq.push(e); DEATHS.set(e, u);   /* its looks are added when it is sent (K, src/net-look.ts) */ const kp = from && (from as Unit).pilot; if (kp && u.team !== from!.team && this.score[kp]) this.score[kp][0]++; }
-    if (u.alive) { lootKill(this, u, from); flowKill(this, u, from); }   // the scoreboard's tallies (src/flow.ts)
+    if (u.alive) { lootKill(this, u, from); flowKill(this, u, from); if (!this.evq) bestMark(this, u, true); }   // the scoreboard's tallies (src/flow.ts)
     if (u.alive) unitRule(u.kind).dying?.(this, u, from);
     if (u.cargo?.length) spill(this, u, from); if (u.inside) { const c = u.inside; c.cargo = (c.cargo || []).filter(x => x !== u); u.inside = null; }
     if (u.alive) this.loseV(u, from); u.alive = false; const away = u.team !== SIDE.home, v = this.vol(u.pos), st = UNIT[u.kind];

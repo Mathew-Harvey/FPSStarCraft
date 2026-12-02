@@ -107,7 +107,7 @@ function play(g: Game, fx: F.Fx, x: number, y: number, z: number, yaw = 0, follo
 const POSE_OF: Record<string, string> = { wall: 'glasswall', hum: 'wardhum', voice: 'falsevoice', step: 'stepthrough', shatter: 'shatter', drain: 'drain', join: 'join', toll: 'toll', settle: 'settle', unfold: 'unfold', lift: 'lift', burn: 'burnbright', reveal: 'reveal', stone: 'still', gather: 'gather', hold: 'holdtime', shrill: 'attack' };
 const TN = V_TUNE as any;
 const FX_OF: Record<string, (g: Game, u: Unit, t: { x: number; z: number; id?: number }, o: any) => void> = {
-  hum: (g, u) => play(g, F.wardHum(TN.tuner.humR, Math.min(6, TN.tuner.humT)), u.pos.x, 0, u.pos.z, 0, u),
+  hum: (g, u) => { const fx = F.wardHum(TN.tuner.humR, Math.min(6, TN.tuner.humT)); fx.obj.userData.wardHum = 1; play(g, fx, u.pos.x, 0, u.pos.z, 0, u); },   // [topdown] stage AA1: tagged, so the view from above can draw its rings thinner (src/topdown/polish.ts)
   step: (g, u) => { if (g.myTeam !== u.team) return; play(g, F.stepThrough(.01), u.pos.x, 0, u.pos.z, u.yaw); },      // unseen: only its own side sees where it came out
   skip: (g, u) => play(g, F.skip(4), u.pos.x, 0, u.pos.z, u.yaw + Math.PI),
   drain: (g, u, _t, o) => { if (o) play(g, F.drain(V3(o.pos.x, 1.4 + (o.alt || 0), o.pos.z), V3(u.pos.x, 2, u.pos.z)), 0, 0, 0); },

@@ -275,6 +275,7 @@ vec4 bloomAt(vec2 p, float e){
 uniform float uTopQ;   // [topdown] stage Q bench key: bases under the crew (src/topdown/look.ts, baseQ)
 uniform float uTopU;   // [topdown] stage U bench key: lights that dim at night (src/topdown/look.ts, lightU)
 uniform float uTopY;   // [topdown] stage Y bench key: the small items (src/topdown/small.ts, small)
+uniform vec2 uTopAA;   // [topdown] stage AA: dark paint lifted in a warm pool at night, x strength (0 off), y the value floor (src/topdown/polish.ts, polish)
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
 #ifdef GROUND
@@ -420,7 +421,8 @@ void main(){
 #else
     if(uFig<.25) col=mix(col,mix(col,vec3(tL),.6+.3*nt)*tk*gG*.85,uTop);   // set dressing (buttes, rocks, props, a building's shared kit): 60% of its colour out (90% by night), squeezed like the ground and a step under it
     else if(uFig>.75){ col*=1.+.22*tp*uTop;   // a body in a pool is lit by it too
-      col=mix(col,col/max(mix(uAmbT,vec3(1.),.45),vec3(.2))*vec3(1.36,1.245,1.125),.5*tw*uTop); }   // [topdown] (stage W3) and by night the crew's warm pool is its key light: the night's blue is taken back off it, so it keeps its own colours
+      col=mix(col,col/max(mix(uAmbT,vec3(1.),.45),vec3(.2))*vec3(1.36,1.245,1.125),.5*tw*uTop);   // [topdown] (stage W3) and by night the crew's warm pool is its key light: the night's blue is taken back off it, so it keeps its own colours
+      { float bA=dot(base,vec3(.3,.59,.11)); col+=max(vec3(0.),max(base*min(4.,uTopAA.y/max(bA,.01)),vec3(uTopAA.y*.4))-base)*vec3(1.36,1.245,1.125)*(1.-smoothstep(uTopAA.y*.6,uTopAA.y*1.1,bA))*tw*uTop*uTopAA.x; } }   // [topdown] (stage AA3) dark paint takes the warm key as if it were at least uTopAA.y in value: a value lift, no outline
     else { float bl2=dot(col,vec3(.3,.59,.11)); col*=mix(1.,.82,smoothstep(.55,.9,bl2)*uTop*uTopM.y*(1.-uTopQ)); col*=mix(1.,(.38+(bl2-.38)*.25)/max(bl2,.01),step(.38,bl2)*uTop*uTopM.y*uTopQ); col=mix(col,vec3(bl2),.4*nt*uTop*uTopM.y); col*=1.-mix(.18,mix(.18,.42,smoothstep(.2,.5,bl2)),uTopQ)*nt*uTop*uTopM.y; }   // [topdown] (stage M3, Q1, Q2) a building: paint over .38 bends to a quarter of its rise (a soft knee; darker walls are not touched), and by night some colour out and a bright cap loses 42% of its value, a dark wall 18%
 #endif
     // ground seen before but not watched now goes grey and dim (the command view's fog texture: alpha 0 watched, SEEN_A seen before)
@@ -471,6 +473,8 @@ export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: 
   uTopU: { value: 1 },
   /** [topdown] stage Y bench key (src/topdown/small.ts `small`). */
   uTopY: { value: 0 },
+  /** [topdown] stage AA bench key (src/topdown/polish.ts `polish`): dark paint lifted in a warm pool by night. */
+  uTopAA: { value: new THREE.Vector2(0, .16) },
   /** [topdown] (stage W) how warm each light pool is by night (src/topdown/look.ts `warm`). */
   uTopW: { value: new THREE.Vector4() },
   /** [topdown] the command look: how far it is on (0 in first person), and four light pools (x, z, radius, strength). See src/topdown/look.ts. */

@@ -60,7 +60,7 @@ const measure = p => p.evaluate(() => {
   const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight, px = new Uint8Array(bw * bh * 4); gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
   let vm = 0; for (let i = 0; i < px.length; i += 4) if (!(px[i] > 245 && px[i + 1] < 10 && px[i + 2] > 245)) vm++;
   // what the match was doing when the view model was measured: printed only when a view-model check fails, to say why
-  const why = JSON.stringify({ kind: g.me.kind, alive: g.me.alive, hp: Math.round(g.me.hp), phase: g.phase, stat: +g.staticT.toFixed(2), cmd: +g.cmd.z.toFixed(3), draw: +g.drawT.toFixed(2), reload: +g.reloadT.toFixed(2), ads: +g.ads.toFixed(2), fov: +cam.fov.toFixed(1), box: g.vmBox ? +g.vmBox.scale.x.toFixed(3) : null, seen: Object.keys(g.vm).filter(k => g.vm[k].visible), moving: !!g.me.moving, t: +g.time.toFixed(1), buf: bw + 'x' + bh });
+  const why = JSON.stringify({ kind: g.me.kind, alive: g.me.alive, hp: Math.round(g.me.hp), phase: g.phase, stat: +g.staticT.toFixed(2), cmd: +g.cmd.z.toFixed(3), draw: +g.drawT.toFixed(2), reload: +g.reloadT.toFixed(2), ads: +g.ads.toFixed(2), fov: +cam.fov.toFixed(1), box: g.vmBox ? +g.vmBox.scale.x.toFixed(3) : null, seen: Object.keys(g.vm).filter(k => g.vm[k].visible), moving: !!g.me.moving, t: +g.time.toFixed(1), buf: bw + 'x' + bh, near: cam.near, boxOn: g.vmBox ? (() => { let o = g.vmBox, v = true; while (o) { v = v && o.visible; o = o.parent; } return v; })() : null, lost: gl.isContextLost() });
   return { why, kind: g.me.kind, hud: +(n / (gw * gh) * 100).toFixed(2), vm: +(vm / (bw * bh) * 100).toFixed(2), centre, slim: document.getElementById('hud').classList.contains('slim') };
 });
 const settle = async (p, n = 20) => { await p.evaluate(n => { step(n); face(); folded(); }, n); await p.waitForTimeout(400); };
@@ -106,7 +106,7 @@ try {
   r = await p.evaluate(() => { const t = __ore.game.time; folded(); return { open: document.getElementById('hud').classList.contains('slimo'), after: +(__ore.game.time - t).toFixed(1), left: +(__ore.hud.sl.open - __ore.game.time).toFixed(1), key: __ore.hud.sl.key, held: __ore.game.keys.has('KeyU') }; });
   check(!r.open, `... and they fold back a few seconds later (${r.after} s${r.open ? `; still open ${r.left} s more, I held ${r.held}, ${r.key}` : ''})`);
   await p.evaluate(() => { __ore.game.keys.add('KeyU'); step(2); }); r = await st(); check(r.open, 'holding U opens them');
-  await p.evaluate(() => { __ore.game.keys.delete('KeyU'); step(2); face(); }); r = await st(); check(!r.open, 'letting go of U folds them');
+  await p.evaluate(() => { __ore.game.keys.delete('KeyU'); step(2); face(); folded(); }); r = await st(); check(!r.open, 'letting go of U folds them');   // folded(): the match goes on and can open them itself in the same instant
   // ---- the HUD size slider
   const box = () => p.evaluate(() => { const r = document.getElementById('ammo').getBoundingClientRect(); return { h: r.height, s: __ore.hud.scale }; });
   const b0 = await box(); await p.evaluate(() => { const e = document.getElementById('hudScale'); e.value = '130'; e.dispatchEvent(new Event('input')); step(2); }); await p.waitForTimeout(300);
@@ -116,7 +116,9 @@ try {
   check(Math.abs(b2.s / b0.s - .7) < .01, `HUD size 70% draws it at .7 (${b2.s.toFixed(2)})`);
   await p.evaluate(() => { const e = document.getElementById('hudScale'); e.value = '100'; e.dispatchEvent(new Event('input')); step(2); });
   // ---- the field of view at 120: taken, saved, the camera wider, and the gun drawn the same size as at 100
-  const m100 = await measure(p), vm100 = m100.vm;
+  // on the build machine this first look has read 0% with the rifle shown and nothing in its way (state printed below), then 9.7% at the next look: look again before judging, and print how many looks it took
+  let m100 = await measure(p), looks100 = 1; for (; looks100 < 10 && m100.vm < 1; looks100++) { await settle(p, 30); await p.waitForTimeout(1500); m100 = await measure(p); }
+  const vm100 = m100.vm; if (looks100 > 1) console.log(`  note: the gun measured 0% at field of view 100 on ${looks100 - 1} look(s) before it measured ${vm100}% | ${m100.why}`);
   await p.evaluate(() => { const e = document.getElementById('fovH'); e.value = '120'; e.dispatchEvent(new Event('input')); }); await p.waitForTimeout(800); await settle(p, 30);
   r = await p.evaluate(() => ({ g: __ore.game.fovH, saved: JSON.parse(localStorage.getItem('ore-else')).fov, max: +document.getElementById('fovH').max, cam: __ore.game.cam.fov }));
   // the gun may be part way through a move when measured (raised again, flinching from a hit): look again for up to about 20 s before judging

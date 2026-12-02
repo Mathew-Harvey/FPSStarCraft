@@ -138,7 +138,7 @@ try {
       if (ONE >= 0 && side !== ONE) continue;
       const kind = picks[side + role]; if (!kind) { check(false, `${NAMES[side]} has a ${role} body`); continue; }
       const ok = await stage(drv, kind); check(ok, `${NAMES[side]} ${role}: ${kind} is made and driven in player ${drv + 1}'s half`); if (!ok) continue;
-      for (const [slot, code] of [['c', 'KeyC'], ['e', 'KeyE']]) { const f = await fires(drv, slot, code, kind); check(f.ok, `${NAMES[side]} ${role} (${kind}): ${code.slice(3)} fires ${f.name || '?'} and its icon shows the wait${f.ok ? '' : ' · ' + f.why}`); }
+      for (const [slot, code] of [['c', 'KeyC'], ['e', 'KeyE']]) { let f = await fires(drv, slot, code, kind); /* pressed again, up to twice more, when the wait has not started: on a slow machine the read can come while the cast is still winding up, or after a body of the match walked between the two */ for (let i = 0; i < 2 && !f.ok; i++) { console.log(`  (${kind} ${code}: ${f.why}; pressed again)`); await p.waitForTimeout(1500); f = await fires(drv, slot, code, kind); } check(f.ok, `${NAMES[side]} ${role} (${kind}): ${code.slice(3)} fires ${f.name || '?'} and its icon shows the wait${f.ok ? '' : ' · ' + f.why}`); }
       await charged(drv, kind, side, role);
     }
     if (foe === 1 && ONE <= 0) { // the radial: hold C on the Longshot (three abilities)

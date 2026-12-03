@@ -8,11 +8,12 @@ import type { Unit, Building, OreNode, Prop, Kind, BKind } from '../data';
 import type { Model } from '../models';
 
 /** A ray hit, as Game.ray returns it. */
-export type Hit = { unit?: Unit; b?: Building; ore?: OreNode; prop?: Prop; dist: number; head?: boolean };
-/** A first-person gun: magazine, seconds between shots, seconds to reload. */
-export interface Weapon { name: string; mag: number; cd: number; reload: number }
-/** Tuning for an aimed, single-bullet gun: view model, damage to body, head and building, spread, aim-down-sights pull and zoom. */
-export interface Shot { vm: string; body: number; head: number; bld: number; sp: number; adsK: number; zoom: number; sens: number; kick: number }
+export type Hit = { unit?: Unit; b?: Building; ore?: OreNode; prop?: Prop; dist: number; head?: boolean; /** Which of a body's hit shapes the ray met: its weak point, chest or legs (src/weak.ts). */ part?: 'weak' | 'chest' | 'legs' };
+/** A first-person gun: magazine, seconds between shots, seconds to reload, and what a weak-point hit is multiplied by (`crit`, default 2). */
+export interface Weapon { name: string; mag: number; cd: number; reload: number; crit?: number }
+/** Tuning for an aimed, single-bullet gun: view model, damage to body, a weak point (`head`, which is `body` times `crit`) and building,
+ *  spread (the old cone, now only a fallback: src/gunplay.ts AIM has the real spread), aim-down-sights pull and zoom, mouse speed while aimed. */
+export interface Shot { vm: string; body: number; head: number; bld: number; sp: number; adsK: number; zoom: number; sens: number; kick: number; crit: number }
 /** Poses a first-person view model: `k` how far it is pulled up to the eye, `kick` its recoil, `dip` how far it drops. */
 export type VmPose = (m: THREE.Group, k: number, kick: number, dip: number) => void;
 /** A light a body carries: its height, how far ahead of the body it sits, its reach, colour and strength. */

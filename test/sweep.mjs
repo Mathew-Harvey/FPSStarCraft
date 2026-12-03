@@ -16,6 +16,7 @@ try {
   // Fast-forwards a single player shift, or a split screen match and both halves.
   await p.evaluate(() => {
     __ore.setFree(true);
+    __ore.opts.OPT.count = false;   // no 3-2-1 here: this test acts from a match's first frame, and the count holds a person's match for three seconds
     window.ff = (secs, each) => { const sp = __ore.split(), a = __ore.game, c = __ore.game2(); for (let i = 0; i < secs * 30; i++) { for (const g of [a, c]) if (g) { g.noRender = true; if (g.phase === 'card') g.phase = 'play'; } if (each) each(); if (sp) { sp.host.noRender = true; sp.frame(1 / 30); a.update(1 / 30); c.update(1 / 30); } else a.update(1 / 30); if (a.phase === 'over') break; } };
   });
 
@@ -150,10 +151,11 @@ try {
   check(tc.was === 'card' && !tc.shown, 'pausing during a title card clears the card');
 
   // 8. A flier the player drives reaches the ground: a short gun's reach is measured along the ground, as its bot's is, not from the eye.
+  // The aim is from the body's own eye height over its flight height, as the crosshair is (test/gunplay.ts 4b checks every body that fires down).
   const fl = await p.evaluate(() => { __ore.pickMap(0); __ore.setRaid(true); __ore.start(); const g = __ore.game; g.introT = 0; g.truce = true; g.dir.raidIn = 9999; const out = {};
     for (const [k, far] of [['gadfly', 6], ['claimbarge', 8], ['gadfly', 12]]) { const me = g.spawn(k, 0, 40, 40), f = g.spawn('cantor', 1, 40, 40 + far); f.maxShield = f.shield = 0; f.hp = f.maxHp = 5000; g.jumpCd = 0; g.possess(me);
       // Fire is held until a hit lands, for up to 6 s (a body it boards or a slow climb used to leave only a few frames of fire inside 4 s).
-      const aim = () => { if (g.me !== me) return; f.pos.x = 40; f.pos.z = 40 + far; me.pos.x = 40; me.pos.z = 40; g.yaw = 0; g.pitch = Math.atan2(1 - (me.alt || 0) - 1.6, far); g.lmb = true; };
+      const aim = () => { if (g.me !== me) return; f.pos.x = 40; f.pos.z = 40 + far; me.pos.x = 40; me.pos.z = 40; g.yaw = 0; g.pitch = Math.atan2(1 - (me.alt || 0) - __ore.reg.UNIT[k].eye, far);   /* from the body's own eye, where the camera and the shot start (a Claim Barge's is 4 m up, not 1.6) */ g.lmb = true; };
       for (let t = 0; t < 6 && f.hp >= 5000; t += .5) ff(.5, aim);
       g.lmb = false; out[k + far] = [5000 - f.hp, me.alt || 0]; g.killUnit(f, null); g.jumpCd = 0; g.possess(g.own('rigger')[0]); g.killUnit(me, null); }
     __ore.quit(); return out; });
@@ -162,7 +164,7 @@ try {
   check(fl.gadfly12[0] === 0, 'a driven Gadfly still cannot hit a body past its reach');
 
   // 7. Starting shift after shift does not pile up old worlds on the graphics card.
-  const geo = await p.evaluate(async () => { const n = []; for (let i = 0; i < 4; i++) { __ore.pickMap(i % 3); __ore.setRaid(true); __ore.start(); __ore.game.update(1 / 30); n.push(__ore.pipe.renderer.info.memory.geometries); __ore.quit(); } return n; });
+  const geo = await p.evaluate(async () => { const n = []; for (let i = -1; i < 4; i++) { __ore.pickMap((i + 3) % 3); __ore.setRaid(true); __ore.start(); __ore.game.update(1 / 30); if (i >= 0) n.push(__ore.pipe.renderer.info.memory.geometries); /* the first start is not counted: about 120 shapes are made once on the first shift's end and kept for every later one (measured: nine starts on one map read 1354, then 1474 eight times) */ __ore.quit(); } return n; });
   check(geo[3] < geo[0] + 40, `restarting shifts frees the old world (${geo.join(', ')} meshes on the card)`);
 
 } catch (e) { console.log('ERROR', e); fail.push('exception'); }

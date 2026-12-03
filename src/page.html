@@ -7,7 +7,7 @@
   <canvas id="c" aria-label="Ore Else game view"></canvas>
 
   <div class="hud" id="hud" hidden>
-    <div class="hurt" id="hurt"></div>
+    <div class="hurt" id="hurt"><i id="brkFlash"></i></div>
     <div class="hurtdir" id="hurtDir"><i></i></div>
     <div id="anchors"></div>
 
@@ -21,10 +21,13 @@
       <div class="feed" id="feed"></div>
       <div class="crew" id="crew" hidden></div>
       <input class="chat" id="chat" maxlength="120" placeholder="Say something to the crew, then Enter" hidden>
-      <div class="cross" id="cross"></div>
+      <div class="cross" id="cross"></div><div class="ccross" id="ccross" hidden></div><div class="subs" id="subs" hidden></div>
+      <div class="scross" id="scross" hidden></div>
       <div class="hitm" id="hitm"></div>
+      <div class="brkm" id="brkm" hidden></div>
       <div class="prompt" id="prompt" hidden></div>
       <div class="abil" id="abil" hidden></div>
+      <div class="kitrad" id="kitRad" hidden></div>
       <div class="who"><div class="frame"><img id="whoImg" alt=""></div><div class="nm d out" id="whoName">Rigger</div><div class="sub c" id="whoSub">You · Ironhold Charter</div><div class="bar"><i id="whoBar"></i></div><div class="hp out" id="whoHp">45</div></div>
       <div class="hint" id="hint"></div>
       <div class="slots" id="slots"><div><b>1</b><span>Drill</span></div><div><b>2</b><span>Build</span></div></div>
@@ -51,10 +54,10 @@
     </div>
 
     <div class="jump" id="jump" hidden>
-      <div class="ttl d out">Jump</div>
+      <div class="ttl d out">Swap</div>
       <div class="sub c out">Time is slowed. Pick a body.</div>
       <div class="cards" id="cards"></div>
-      <div class="foot c">Press a number or scroll · Let go of <span class="k">TAB</span> to jump</div>
+      <div class="foot c">Press a number or scroll · Let go of <span class="k">TAB</span> to swap</div>
     </div>
 
     <div class="lost" id="lost" hidden><div class="a out">SIGNAL LOST</div><div class="b c out">Finding the nearest body</div></div>
@@ -62,6 +65,8 @@
   </div>
 
   <div id="fps" hidden></div>
+  <div id="ping" hidden><span></span><canvas width="80" height="22" hidden></canvas></div>
+  <div id="pingWarn" hidden></div>
   <div id="turnNote">Turn your phone sideways to play</div>
 
   <div class="cut" id="cut" hidden><div class="cframe"><div class="ctitle d"></div><div class="ccap"></div><div class="ctags"></div><div class="cbubs"></div><div class="cbal" hidden></div><div class="cstamp" hidden></div><div class="cfoot c"><span class="cnum"></span> · Click or Space: next panel · <button type="button" class="cskip c">Esc: skip</button></div></div></div>
@@ -74,7 +79,9 @@
         <button type="button" class="plate" data-to="camp">Campaign<small id="plCamp"></small></button>
         <button type="button" class="plate" data-to="skirm">Skirmish<small>You against the bots</small></button>
         <button type="button" class="plate" data-to="multi">Multiplayer<small id="plMulti"></small></button>
+        <button type="button" class="plate" data-to="range" id="plRangeB">Practice range<small id="plRange">Lessons and every body</small></button>
         <button type="button" class="plate sm" data-to="opts">Options<small>Keys, picture, sound</small></button>
+        <button type="button" class="plate sm" data-to="rack" id="plRackB">The Rack<small id="plRack">Your guns, and the two you bring</small></button>
       </nav>
       <aside class="board">
         <div class="bcard"><h4>Next job <i id="bcAct"></i></h4><div class="bimg" id="bcImg"><b id="bcName"></b></div><p id="bcTeach"></p><button type="button" class="go sm" id="bcGo">Continue</button></div>
@@ -92,6 +99,7 @@
           <button type="button" role="tab" data-m="camp">Campaign<small>The story. Four acts, three sides.</small></button>
           <button type="button" role="tab" data-m="skirm">Skirmish<small>One full match, on either side</small></button>
           <button type="button" role="tab" data-m="multi" id="multiBtn">Multiplayer<small id="multiNote">Online or one screen</small></button>
+          <button type="button" role="tab" data-m="rack" id="rackBtn">Rack<small>Your guns, bring two</small></button>
           <button type="button" role="tab" data-m="opts" id="optsBtn">Options<small>Keys, picture, colours</small></button>
         </div>
         <button type="button" class="fback" id="fBack"><span class="k">Esc</span>Home</button>
@@ -103,6 +111,7 @@
       <h3 id="bName"></h3>
       <p class="teach" id="bTeach"></p>
       <p id="bText"></p>
+      <div id="bBring"></div>
       <div class="row"><button class="go" id="startJob">Clock in</button><button type="button" class="mini-btn" id="skipCamp">Done this before? Unlock everything</button></div>
       </div>
       </div>
@@ -156,6 +165,7 @@
               <button type="button" data-v="noqm" aria-pressed="false">No Quartermaster<small>You run the yard yourself</small></button>
               <button type="button" data-v="rich" aria-pressed="false">Double ore<small>Every load banks twice. No records</small></button>
               <button type="button" data-v="seam" aria-pressed="false">Rich seam<small>Every 4 minutes, a seam to fight over</small></button>
+              <button type="button" data-v="cover" aria-pressed="true">Cover<small>Walls, crates, perches and screens</small></button>
               </div>
             </div>
             <div class="row">
@@ -176,28 +186,24 @@
         <div class="mc-map"><canvas id="mcMap" width="1040" height="720"></canvas><span class="mc-tag" id="mcTag"></span></div>
         <p class="mc-line" id="mcLine"></p>
         <div class="mc-crew"><span>Your crew</span><div id="mcCrew"></div></div>
+        <div id="mcBring"></div>
         <button class="go" id="start">Clock in</button>
         </aside>
       </div>
+      <div class="panel" id="pRack" hidden></div>
       <div class="panel" id="pOpts" hidden>
-      <div class="opts">
-      <label><span id="sensL2">Mouse speed</span> <input type="range" id="sens2" min="0.3" max="2.5" step="0.1" value="1"></label>
-      <label>Volume <input type="range" id="vol2" min="0" max="1" step="0.05" value="0.5"></label>
-      <label><input type="checkbox" id="mus2" checked> Music</label>
-      <label><input type="checkbox" id="cb"> Colour-blind friendly team colours</label>
-      <label><input type="checkbox" id="fpsOn"> Show frame rate</label>
-      </div>
+      <section class="osec" data-sec="keys"><h3>Controls</h3>
       <div class="row"><span class="lbl">Touch controls</span><div class="diff" id="touchPick" role="group" aria-label="Touch controls"><button type="button">Auto<small>On for phones and tablets</small></button><button type="button">On<small>Always show them</small></button><button type="button">Off<small>Keyboard and mouse</small></button></div></div>
-      <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Adjusts to your machine</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
-      <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want. Mouse buttons stay as they are.</p>
+      <p class="teach only-keys">Keys. First person and the command view each have their own set, and the set in use changes with the view. The command view starts on the standard keys of the classic strategy games. Click a key, then press the one you want (a mouse side button works too). The two main mouse buttons stay as they are. Crouch starts on Left Ctrl: careful, Ctrl+W closes the browser tab and no page can stop that (and Left Alt, the dash, may open the browser's menu bar: move the dash if it does), so the mouse's back button crouches as well, and you can move crouch to any key.</p>
       <div class="row only-keys"><span class="lbl">Key set</span><div class="diff" id="keySet" role="group" aria-label="Key set"><button type="button">First person<small>Walking, shooting, building</small></button><button type="button">Command view<small>Orders and groups from above</small></button></div></div>
+      <div class="row only-keys" id="abKeysRow"><span class="lbl">Ability keys</span><div class="diff" id="abKeys" role="group" aria-label="Ability keys"><button type="button">Fixed<small>Every body: C, E, Q charged, F use</small></button><button type="button">Classic<small>Each ability on its own key, as before</small></button></div></div>
       <div class="row only-keys" id="keyLayoutRow"><span class="lbl">Card keys</span><div class="diff" id="keyLayout" role="group" aria-label="Command card keys"><button type="button">By name<small>First free letter of each name</small></button><button type="button">Grid<small>Q W E R T · A S D F G · Z X C V B</small></button></div></div>
       <div class="binds only-keys" id="keys"></div>
       <div class="row only-keys"><button type="button" class="mini-btn" id="keysReset">Put these keys back</button></div>
       <details class="fmore only-keys"><summary>Every key, and what it does</summary>
       <div class="keys only-keys">
       <h3>Controls</h3>
-      <div><kbd>WASD</kbd>Move, Shift to sprint, Space to dash</div>
+      <div><kbd>WASD</kbd>Move, Shift to sprint, Space to jump (walk into a low rock and jump to climb it), Alt to dash, Ctrl to crouch (while sprinting: slide)</div>
       <div><kbd>Click</kbd>Drill ore, weld, or shoot</div>
       <div><kbd>RMB</kbd>Aim, raise the Breacher's shield, kick with the Rigger's drill, or fire the Gantry's salvo</div>
       <div><kbd>C</kbd>Grenade, Gantry stomp or Patch-up</div>
@@ -205,8 +211,8 @@
       <div><kbd>2</kbd>Build menu, click to place</div>
       <div><kbd>E T Y U</kbd>Train or upgrade at a building</div>
       <div><kbd>Tab</kbd>Hold to jump into another unit</div>
-      <div><kbd>F</kbd>Jump into the unit you are looking at</div>
-      <div><kbd>Q</kbd>Jump back to your last body</div>
+      <div><kbd>F</kbd>Swap into the unit you are looking at</div>
+      <div><kbd>Q</kbd>Swap back to your last body</div>
       <div><kbd>Z C X</kbd>Answer the squad when they pitch a plan</div>
       <div><kbd>V</kbd>Squad follows you, or goes home</div>
       <div><kbd>MMB</kbd>Middle click sends the squad there</div>
@@ -230,12 +236,33 @@
       <div><kbd>Fire</kbd>Drill ore, weld, shoot, or place a building</div>
       <div><kbd>Aim</kbd>Aim, shield, kick, salvo, or each unit's second move</div>
       <div><kbd>Build</kbd>Workers open the build menu. Tap a row, then Place</div>
-      <div><kbd>Jump</kbd>Opens the bodies you own. Tap one to jump into it</div>
+      <div><kbd>Swap</kbd>Opens the bodies you own. Tap one to swap into it</div>
       <div><kbd>Buttons</kbd>Training, research and squad answers show up as big buttons in the middle when they are on offer</div>
       <div><kbd>II</kbd>Pause, with the tech tree</div>
       </div>
       </details>
       <p class="small only-keys">Needs a keyboard and mouse. The Quartermaster runs your economy by default, so you can mine, fight or wander and the base keeps growing.</p>
+            </section>
+      <section class="osec" data-sec="mouse" hidden><h3>Mouse</h3><div class="orows">
+      <div class="orow"><span class="olab"><span id="sensL2">Mouse speed</span></span><span class="octl"><input type="range" id="sens2" min="0.1" max="5" step="0.01" value="1"><input type="number" id="sensN" min="0.1" max="5" step="0.01" value="1"><b id="cm360">—</b></span><small>How far the view turns for a move of the mouse. The read-out is centimetres of mouse movement for one full turn at your DPI.</small></div>
+      <div class="orow"><span class="olab">Aimed sensitivity</span><span class="octl"><input type="range" id="adsSens" min="0.3" max="2" step="0.01" value="1"> <b id="adsV">×1.00</b></span><small>1.00 turns the same share of the screen per centimetre aimed as unaimed (scaled by the zoom); lower is slower.</small></div>
+      </div></section>
+      <section class="osec" data-sec="pad" hidden><h3>Controller</h3><div class="orows"></div></section>
+      <section class="osec" data-sec="cross" hidden><h3>Crosshair</h3><div class="orows"></div></section>
+      <section class="osec" data-sec="video" hidden><h3>Video</h3><div class="orows">
+      <div class="row"><span class="lbl">Picture</span><div class="diff" id="gfx" role="group" aria-label="Graphics quality"><button type="button">Auto<small>Steps down when slow, up when fast</small></button><button type="button">Low<small>Fastest</small></button><button type="button">Medium<small>Balanced</small></button><button type="button">High<small>Sharpest</small></button></div></div>
+      <div class="orow"><span class="olab">Field of view</span><span class="octl"><input type="range" id="fovH" min="70" max="105" step="1" value="100"> <b id="fovV">100°</b></span><small>How wide the view is, in degrees across a 16:9 screen.</small></div>
+      <div class="orow"><span class="olab">HUD size</span><span class="octl"><input type="range" id="hudScale" min="70" max="130" step="5" value="100"> <b id="hudScaleV">100%</b></span><small>Size of the HUD's text and boxes.</small></div>
+      <div class="orow"><span class="olab">Margin inside the screen edges</span><span class="octl"><input type="range" id="hudSafe" min="0" max="8" step="1" value="0"> <b id="hudSafeV">0%</b></span><small>Moves the HUD in from the edges, for a screen that crops them.</small></div>
+      <div class="row"><span class="lbl">Key hints</span><div class="diff" id="hintPick" role="group" aria-label="Key hints"><button type="button">Always<small>Keep the row of keys on screen</small></button><button type="button">First matches<small>The first minutes, and each new key</small></button><button type="button">Never<small>Hold I to see them</small></button></div></div>
+      <div class="row"><span class="lbl">Weapon in view</span><div class="diff" id="vmPick" role="group" aria-label="Weapon size in first person"><button type="button">Small<small>Lower and further off</small></button><button type="button">Normal<small>The standard size</small></button><button type="button">Large<small>Closer, as before</small></button></div></div>
+      <div class="row"><span class="lbl">Arc guides</span><div class="diff" id="arcPick" role="group" aria-label="Arc guides for thrown and lobbed shots"><button type="button">On<small>While firing or braced</small></button><button type="button">Braced only<small>With right mouse held</small></button><button type="button">Off<small>No guide</small></button></div></div>
+      </div></section>
+      <section class="osec" data-sec="sound" hidden><h3>Sound</h3><div class="orows">
+      <div class="orow"><span class="olab">Volume</span><span class="octl"><input type="range" id="vol2" min="0" max="1" step="0.05" value="0.5"></span><small>Loudness of everything the game plays.</small></div>
+      <div class="orow"><span class="olab">Music</span><span class="octl"><input type="checkbox" id="mus2" checked></span><small>The score that follows how hot the fighting is.</small></div>
+      </div></section>
+      <section class="osec" data-sec="aids" hidden><h3>Seeing and hearing</h3><div class="orows"></div></section>
       </div>
       <div class="panel" id="pMulti" hidden>
       <div class="brief" id="mLocked">
@@ -278,8 +305,11 @@
       <div class="row form" id="mRules">
       <label>Start ore <select id="mRuleOre"><option value="0">None</option><option value="50">50</option><option value="100">100 (usual)</option><option value="250">250</option><option value="500">500</option><option value="1000">1000</option><option value="2500">2500</option><option value="5000">5000</option></select></label>
       <label>Start Flux <select id="mRuleFlux"><option value="0">None (usual)</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option><option value="1000">1000</option><option value="2000">2000</option></select></label>
+      <label class="mguns" title="Versus only. Co-op always brings two; ranked never does.">Brought guns <span class="mg"><input type="checkbox" id="mRuleGuns"><small>Two each from the rack, in versus</small></span></label>
+      <label class="mguns" title="The move each body charges by fighting (Q). On by default.">Charged moves <span class="mg"><input type="checkbox" id="mRuleCharged" checked><small>Q when the ring is full</small></span></label>
       <label>Game speed <select id="mRuleSpeed"><option value="0.5">Half</option><option value="0.75">Slow</option><option value="1">Normal</option><option value="1.25">Fast</option><option value="1.5">Faster</option><option value="2">Double</option></select></label>
       </div>
+      <div id="mBring"></div>
       <div class="row form">
       <button class="go" id="mStart">Clock in</button>
       <button type="button" class="mini-btn big" id="mReady">Ready</button>
@@ -307,6 +337,10 @@
     </div>
   </div>
 
+  <div class="rangeRead" id="rangeRead" hidden></div>
+  <div class="rangePrompt" id="rangePrompt" hidden></div>
+  <div class="screen dim rangePick" id="rangePick" hidden></div>
+  <div class="screen dim rangeMenu" id="rangeMenu" hidden></div>
   <div class="screen dim" id="pause" hidden>
     <div class="box">
       <h2 class="logo sm">On break</h2>
@@ -322,7 +356,7 @@
       <h3 class="treeh">Tech tree</h3>
       <div class="ttabs" id="ttabs"></div>
       <div class="tree" id="tree"></div>
-      <p class="small only-keys">Space dash · Tab jump · F jump to target · Q last body · RMB aim, shield, kick or salvo · C grenade, stomp or patch-up · 2 build · E and T train or upgrade · Z yes · C other route · X hold · V follow · H send a scout · Middle click send squad · G Quartermaster</p>
+      <p class="small only-keys">Space jump · Alt dash · Ctrl crouch · Tab jump · F jump to target · Q last body · RMB aim, shield, kick or salvo · C grenade, stomp or patch-up · 2 build · E and T train or upgrade · Z yes · C other route · X hold · V follow · H send a scout · Middle click send squad · G Quartermaster</p>
     </div>
   </div>
 
@@ -332,7 +366,10 @@
         <h2 class="logo sm" id="endTitle">Shift over</h2>
         <p class="tagline" id="endLine"></p>
         <div class="stats" id="endStats"></div>
+        <div class="fend" id="endFlow" hidden></div>
+        <div class="fendrack" id="endRack" hidden></div>
         <div class="you" id="endYou" hidden><h3>Your own shift</h3><div class="stats sm" id="endYouStats"></div><p class="earned" id="endEarned" hidden></p></div>
+        <div class="achs" id="endAch" hidden></div>
         <div class="endtip" id="endTip" hidden><img id="endTipImg" alt=""><p><b id="endTipHead">Foreman's note</b><span id="endTipText"></span></p></div>
         <div class="row"><button class="go" id="again">Another shift</button><button type="button" class="mini-btn" id="toMenu">Back to the menu</button></div>
       </div>

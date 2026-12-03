@@ -3,11 +3,12 @@
 // player's own part. Everything here is for skirmishes against bots; story jobs and online matches do not count.
 import type { Game } from './game';
 import { OVERTIME, baseOf, fac } from './data';
+import { FOUND_KEYS, type Counts } from './loot/rack';
 
 /** The player's own part in one match. Counted by the Game as it runs. */
 export interface Tally { /** Enemy bodies the player dropped with their own hands. */ kills: number; /** Health and shield their own hits took off. */ dealt: number; /** The same for their whole side, where it is known (not on a seat of a hidden local host). */ side: number;
-  /** Longest run of kills, each within 4 seconds of the last. */ streak: number; /** Bodies lost while driving them. */ deaths: number; /** Their side's finished buildings that fell. */ bLost: number; /** Seconds in a body, and up in the command view. */ bodyT: number; aboveT: number }
-export const newTally = (): Tally => ({ kills: 0, dealt: 0, side: 0, streak: 0, deaths: 0, bLost: 0, bodyT: 0, aboveT: 0 });
+  /** Longest run of kills, each within 4 seconds of the last. */ streak: number; /** Bodies lost while driving them. */ deaths: number; /** Of the kills, the ones whose last hit was on the weak point. */ weak: number; /** Their side's finished buildings that fell. */ bLost: number; /** Seconds in a body, and up in the command view. */ bodyT: number; aboveT: number }
+export const newTally = (): Tally => ({ kills: 0, dealt: 0, side: 0, streak: 0, deaths: 0, weak: 0, bLost: 0, bodyT: 0, aboveT: 0 });
 
 /** Match variants, picked on the skirmish screen. */
 export const VARIANTS: { id: string; name: string; note: string }[] = [
@@ -16,12 +17,13 @@ export const VARIANTS: { id: string; name: string; note: string }[] = [
   { id: 'noqm', name: 'No Quartermaster', note: 'You run the yard yourself' },
   { id: 'rich', name: 'Double ore', note: 'Every load banks twice. No records' },
   { id: 'seam', name: 'Rich seam', note: 'Every 4 minutes, a seam to fight over' },
+  { id: 'cover', name: 'Cover', note: 'Walls, crates, perches and screens to fight from' },
 ];
 /** The variants in force. The menu sets them before it makes a skirmish and clears them for everything else; no test or table tool sets them. */
-export const RULES = { short: false, noqm: false, rich: false, seam: false };
+export const RULES = { short: false, noqm: false, rich: false, seam: false, /** The cover kit (src/cover.ts): on unless switched off on the skirmish screen. */ cover: false };
 /** Overtime as it is normally, and in a short shift. */
 const OT = { start: OVERTIME.start, limit: OVERTIME.limit }, SHORT = { start: 480, limit: 1200 };
-export function setRules(vars: string[]) { RULES.short = vars.includes('short'); RULES.noqm = vars.includes('noqm'); RULES.rich = vars.includes('rich'); RULES.seam = vars.includes('seam'); Object.assign(OVERTIME, RULES.short ? SHORT : OT); }
+export function setRules(vars: string[]) { RULES.short = vars.includes('short'); RULES.noqm = vars.includes('noqm'); RULES.rich = vars.includes('rich'); RULES.seam = vars.includes('seam'); RULES.cover = vars.includes('cover'); Object.assign(OVERTIME, RULES.short ? SHORT : OT); }
 /** The skirmish being played, set by the menu when it starts one against bots and cleared for everything else. */
 export interface Ctx { side: number; foe: number; map: number; diff: number; vars: string[] }
 export const CAREER: { ctx: Ctx | null } = { ctx: null };
@@ -51,7 +53,15 @@ const store = (k: Kept) => { try { localStorage.setItem(KEY, JSON.stringify(k));
 
 /** One number on the player's row of the end screen. */
 export interface YouStat { n: string; label: string; /** A new best: the end screen stamps it. */ fresh?: boolean; /** The best before this match, as text. */ was?: string }
-export interface Closed { you: YouStat[]; earned: Challenge[]; done: number; of: number }
+export interface Closed { you: YouStat[]; earned: Challenge[]; done: number; of: number; /** What this match adds to the rack's running counts (src/loot/rack.ts), for the achievements. */ counts: Partial<Counts> }
+/** What one match adds to the rack's counts (src/loot/rack.ts Counts): kills and weak point kills by the player's own hands, the match and a
+ *  win, a win with two guns brought from the rack, guns found by grade, and guns racked online (offline the rack counts its own as they go
+ *  on). Read from the Game's tally and its loot. */
+export function rackCounts(g: Game): Partial<Counts> {
+  const t = g.tally, L = g.loot, won = !!g.won, c: Partial<Counts> = { kills: t.kills, weakKills: t.weak, matches: 1, wins: won ? 1 : 0 };
+  if (L) { FOUND_KEYS.forEach((k, i) => { if (L.found[i]) c[k] = L.found[i]; }); if (won && L.got >= 2) c.bringWins = 1; if (g.net && L.racked) c.racked = L.racked; }
+  return c;
+}
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Closes a match: the player's row for the end screen and, in a skirmish against bots (`c` set), new bests and challenges, which are saved.
  *  Bests: most enemies dropped by hand and longest streak in any match, and for wins the fastest by side, map and shift and the fewest bodies lost by side. */
@@ -70,6 +80,6 @@ export function closeMatch(g: Game, c: Ctx | null, kept: Kept = loadCareer()): C
   const earned: Challenge[] = [];
   if (won && c && counts) for (const ch of CHALLENGES) if (ch.side === c.side && !kept.done.includes(ch.id) && ch.test(g, t, c)) { kept.done.push(ch.id); earned.push(ch); }
   if (counts) store(kept);
-  return { you, earned, done: kept.done.length, of: CHALLENGES.length };
+  return { you, earned, done: kept.done.length, of: CHALLENGES.length, counts: rackCounts(g) };
 }
 export const sideName = (s: number) => SIDES[fac(s)];

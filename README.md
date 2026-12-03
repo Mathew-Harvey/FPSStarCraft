@@ -292,6 +292,29 @@ To put it on the internet, deploy the `Dockerfile` to any host that supports Web
 
 How it works: the server runs the same game code as single player at 30 ticks a second and sends every client a snapshot 15 times a second, about 1 KB each. Each client moves and aims its own body, reports its hits, and the server decides health, ore, building, training and the enemy.
 
+## Guns from kills and the rack
+
+A kill by a body you drive can drop a gun (Ironhold), a Tuning (Veyl) or a Graft (Gloam), graded Issue, Tuned, Fitted, Prize or One-off. E takes it into found slots 2 and 3. At your own side's barracks (Bunkhouse, Brood Pit, Mother Cap and its later forms) press 4 to open the rack: put guns on it to keep them between matches, take them down, or scrap them for ore. The **Rack** tab on the menu shows all 24 places, the comparison card for each gun, and lets you mark two to bring (scrapping there pays nothing: there is no ore outside a match).
+
+**Bring two.** The two marked guns come into found slots 2 and 3 when your side's first barracks of the match stands finished. A brought gun is never lost: when the body dies, or you swap it for a drop, it goes back to the rack. Guns found in the match still fall for 90 seconds where the body died. The skirmish card, the campaign brief and the lobby show what you are bringing.
+
+**By mode.** Skirmish, story jobs and co-op: bring two, and take down or scrap at the barracks. Unranked versus: the host's **Brought guns** switch in the lobby (off unless set; everyone in the lobby sees it). Ranked: no racked guns come in, and you can rack at most one gun you found per match. Drops fall at the same odds everywhere. The server enforces all of this, not the page. Every number is a dial in `LOOT` (`src/loot/play.ts`).
+
+**Online, the server keeps the rack** (`server/racks.ts`, one file per name under `RACK_DIR`, memory only when unset). The first time a name joins with no rack on the server, the page sends its own once; the server checks the checksum, every gun code and the size, and refuses anything off. After that the server's copy is the one online, and putting on, taking down and scrapping are server commands, checked at the barracks and recorded in the replay with the gun codes the server read. A rack belongs to a name plus the key the server hands that browser the first time (the same key ranked play uses). That is weak: the key sits in the browser's storage, there is no account or password, clearing the browser loses it, and anyone who copies the key can use the rack.
+
+### Steam: what a desktop build must supply
+
+Nothing in this repository talks to Steam. The game is a browser game; `src/loot/save.ts` is written so a desktop wrapper (for example Electron with a Steamworks binding) can plug in. When `globalThis.oreSteam` exists and its cloud is on, `pickStore()` saves the rack to Steam Cloud and keeps a second copy in the browser, merging the two on load (`merge` in `src/loot/rack.ts`). The wrapper must expose, from its preload script (each may return a value or a Promise):
+
+- `oreSteam.cloud.isEnabled()`: Steam Cloud is on for this account and game.
+- `oreSteam.cloud.readFile(name)`: the file's text, or null when there is none. Files are `rack.json`, `rack.next.json` and `rack.bak.json`.
+- `oreSteam.cloud.writeFile(name, text)`: writes the whole file (may throw).
+- `oreSteam.achievements.activate(id)`: unlocks an achievement by its API name.
+- `oreSteam.stats.setInt(name, n)` and `oreSteam.stats.store()`: sets an integer stat, then sends the stats.
+
+**Stats sent** (`STATS` in `src/loot/save.ts`): `GUNS_RACKED`, `ONEOFFS_RACKED`, `WEAK_KILLS`, `HAND_KILLS`, `MATCHES`, `BRING_WINS`, `FOUND_ISSUE`, `FOUND_TUNED`, `FOUND_FITTED`, `FOUND_PRIZE`, `FOUND_ONEOFF`.
+**Achievements** (`ACHIEVEMENTS` in `src/loot/rack.ts`): `FIRST_RACK`, `RACK_10`, `RACK_FULL`, `FIRST_PRIZE`, `FIRST_GOLD`, `GOLD_3`, `WEAK_100`, `WEAK_1000`, `KILLS_500`, `BRING_TWO_WIN`, `MATCHES_25`, `SCRAP_10`. They are counted from real matches at the end screen (kills and weak point kills by your own hands, matches, wins, wins with two brought guns, guns found by grade, guns racked) and each fires once; the end screen shows a toast for each new one. Without the bridge they are kept in the page's own save only.
+
 ## Tech tree
 
 The Ironhold tree has five tiers. Each building needs the one above it standing, some units need a second building, and research comes in chains.

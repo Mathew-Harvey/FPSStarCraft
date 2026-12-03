@@ -18,7 +18,9 @@ import { load, unload, usedOf, roomOf } from '../../core/cargo';
 import { switchKind } from '../../core/morph';
 import { canPay, pay } from '../../core/econ';
 import { V_TUNE as T } from './numbers';
+import { DRIVE_WEAK } from '../../weak';
 import { fieldsOn, setUnfolded, unfolded, quicken } from './fields';
+import { abilityKeyText } from '../../kitshow';
 
 // ---------------------------------------------------------------- shared helpers
 /** How hard a Veyl body hits: the shift and ground levels (g.vMul), and the air levels for a flier. */
@@ -72,7 +74,7 @@ export function seek(g: Game, u: Unit, range: number, bRange: number): Unit | Bu
 }
 /** A hit by a beam or bolt: a line drawn from the body to the target, the damage, a puff. */
 function zap(g: Game, u: Unit, t: Unit | Building, dmg: number, w = .08, mat: THREE.Material = beamMat) {
-  g.tracer(from(u), V3(t.pos.x, yOf(t), t.pos.z), mat, w); g.damage(t, dmg, u); if (g.vol(u.pos) > .05) sfx.zap(g.vol(u.pos) * .7); g.puff(TMP.set(t.pos.x, yOf(t), t.pos.z), 1, .4, M.teal, .4);
+  g.tracer(from(u), V3(t.pos.x, yOf(t), t.pos.z), mat, w); g.damage(t, dmg, u); if (g.vol(u.pos, 120) > .05) sfx.zap(g.vol(u.pos, 120) * .7); g.puff(TMP.set(t.pos.x, yOf(t), t.pos.z), 1, .4, M.teal, .4);
 }
 /** Where a bot caster stands: a few metres behind the nearest friendly fighter, else its order. */
 /** The bodies that hang back behind the line (a hanger follows the nearest body that is not one; it used to follow only bodies with no
@@ -174,7 +176,7 @@ export function veylFx(g: Game, dt: number) {
     const St = S(g).stones[i]; if (St.arm > 0) { St.arm -= dt; continue; }
     const caught = near(g, St.x, St.z, T.omen.stoneR, o => !o.air && isEnemy(St.team, o.team)); if (!caught.length) continue;
     for (const o of near(g, St.x, St.z, T.omen.stoneR, o => !o.air)) { addStatus(o, 'stun', T.omen.stoneT); addStatus(o, 'shielded', T.omen.stoneT, 1e6); o.target = null; }
-    g.warn(St.x, St.z, T.omen.stoneR, 1.2); g.puff(TMP.set(St.x, 1, St.z), 10, T.omen.stoneR, M.indigoL, 1, 2); sfx.boom(g.vol(TMP) * .6); S(g).stones.splice(i, 1);
+    g.warn(St.x, St.z, T.omen.stoneR, 1.2); g.puff(TMP.set(St.x, 1, St.z), 10, T.omen.stoneR, M.indigoL, 1, 2); sfx.boom(g.vol(TMP, 220) * .6); S(g).stones.splice(i, 1);
   }
   for (const u of g.units) {
     if (!u.alive) continue;
@@ -193,7 +195,7 @@ export function veylFx(g: Game, dt: number) {
 /** Two Choirmasters become a Chord: the first keeps its id and pilot and becomes the Chord; the second is used up. */
 function fuse(g: Game, a: Unit, b: Unit) {
   clearStatus(a, 'root'); clearStatus(b, 'root'); b.alive = false; b.hp = 0; g.scene.remove(b.obj); if (b === g.me) g.possess(a, true);
-  switchKind(g, a, 'chord'); a.shield = a.maxShield; g.puff(TMP.set(a.pos.x, 2, a.pos.z), 12, 1.8, M.cyan, 1.4, 2); sfx.boom(g.vol(a.pos) * .5);
+  switchKind(g, a, 'chord'); a.shield = a.maxShield; g.puff(TMP.set(a.pos.x, 2, a.pos.z), 12, 1.8, M.cyan, 1.4, 2); sfx.boom(g.vol(a.pos, 220) * .5);
   g.feed('Conductor', 'Two Choirmasters joined into a Chord.', '', a.team);
 }
 
@@ -227,7 +229,7 @@ function sweep(g: Game, u: Unit, x: number, z: number) {
   g.tracer(head, V3(x - px * L / 2, .3, z - pz * L / 2), beamMat, .14); g.tracer(head, V3(x + px * L / 2, .3, z + pz * L / 2), beamMat, .14);
   for (const o of g.units) { if (!o.alive || !foe(u, o) || !canHit(u, o) || !seenBy(g, u.team, o)) continue; const dx = o.pos.x - x, dz = o.pos.z - z, along = dx * px + dz * pz, across = Math.abs(dx * pz - dz * px); if (Math.abs(along) < L / 2 + UNIT[o.kind].rad && across < 1 + UNIT[o.kind].rad) g.damage(o, T.reedwalker.dmg * 2 * k, u); }
   for (const b of g.buildings) if (b.alive && foe(u, b) && g.distToBox(b, x, z) < 1) g.damage(b, T.reedwalker.dmg * 2 * k, u);
-  if (g.vol(u.pos) > .05) sfx.zap(g.vol(u.pos)); g.puff(TMP.set(x, .4, z), 3, 1, M.cyan, .6, L / 2);
+  if (g.vol(u.pos, 120) > .05) sfx.zap(g.vol(u.pos, 120)); g.puff(TMP.set(x, .4, z), 3, 1, M.cyan, .6, L / 2);
 }
 /** The Swift fights fliers, and with Lift ready flies in over a costly ground body to hold it up (its Lift trigger then fires). */
 const liftable = (g: Game, u: Unit, r: number) => near(g, u.pos.x, u.pos.z, r, o => foe(u, o) && !o.air && !hasTag(o, 'huge') && !hasStatus(o, 'lifted') && isFighter(o) && seenBy(g, u.team, o)).sort((a, b) => UNIT[b.kind].cost - UNIT[a.kind].cost);
@@ -386,13 +388,13 @@ export const GUNS: Partial<Record<Kind, { dmg: number; cd: number; range: number
 export function driveNew(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null): boolean {
   const me = g.me!, k = me.kind, abs = abilitiesOf(k), gun = GUNS[k];
   // the abilities, by key, aimed where the crosshair points
-  const aim = (): Target => { const d = look ? look.dist : 40, p = V3().copy(eye).addScaledVector(dir, Math.min(d, 60)); if (!look && dir.y < -.01) { const t = -eye.y / dir.y; p.copy(eye).addScaledVector(dir, Math.min(t, 60)); } const tgt = look?.unit || look?.b; return { x: p.x, z: p.z, id: tgt ? tgt.id : 0 }; };
+  const aim = (far = 60): Target => { const d = look ? look.dist : 40, p = V3().copy(eye).addScaledVector(dir, Math.min(d, far)); if (!look && dir.y < -.01) { const t = -eye.y / dir.y; p.copy(eye).addScaledVector(dir, Math.min(t, far)); } const tgt = look?.unit || look?.b; return { x: p.x, z: p.z, id: tgt ? tgt.id : 0 }; };
   const tips: string[] = [];
   for (const a of abs) {
-    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim()); tips.push(`<b>${a.hotkey.replace('Mouse0', 'Click').replace('Mouse2', 'Right click')}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}${ready ? '' : ' <i>(not now)</i>'}`);
+    const ready = !whyNot(g, me, a.key, a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(a.target === 'point' && a.range ? a.range * .98 : 60)); if (ready) tips.push(`<b>${abilityKeyText(k, a.key, a.hotkey)}</b> ${a.name}${a.energy ? ' · ' + a.energy : ''}`);   // only what can be used now is prompted (a pressed key that cannot be used still says why, below)
     if (a.hotkey === 'Mouse0' && gun) continue;
     const pressed = a.hotkey === 'Mouse0' ? g.lmb && g.fireCd <= 0 : P.has(KEY(a.hotkey)); if (!pressed) continue;
-    const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(), why = whyNot(g, me, a.key, t);
+    const t = a.target === 'self' ? { x: me.pos.x, z: me.pos.z } : aim(a.target === 'point' && a.range ? a.range * .98 : 60), why = whyNot(g, me, a.key, t);
     if (why) { sfx.deny(); if (a.hotkey !== 'Mouse0') g.feed(UNIT[k].name, why === 'energy' ? `Not enough energy for ${a.name}: it takes ${a.energy}.` : why === 'cooldown' ? `${a.name} is not ready yet.` : why === 'range' ? `Too far for ${a.name}.` : why === 'refused' ? `${a.name} cannot be used here or on that.` : `${a.name}: ${why}.`, 'al', me.team); g.fireCd = .25; continue; }
     useAbility(g, me, a.key, t); g.fireCd = .3; g.recoil = .6; g.shake = Math.max(g.shake, .2);
   }
@@ -407,7 +409,7 @@ export function driveNew(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3
   const muzzle = V3().copy(eye).addScaledVector(dir, 1.2).setY(eye.y - .4);
   if (gun.w) g.tracer(muzzle, end, beamMat, gun.w);
   const tgt = hit && (hit.unit && foe(me, hit.unit) ? hit.unit : hit.b && foe(me, hit.b) ? hit.b : null);
-  if (tgt && canHit(me, tgt) && gun.dmg) { const extra = k === 'prism' && burning(g, me) && hasTag(tgt, 'plated') ? T.prism.burn : k === 'omen' && hasTag(tgt, 'soft') ? T.omen.soft : 0; g.damage(tgt, (gun.dmg + extra) * (UNIT[k].air ? airK(g, me.team) : 1) * g.vMul(me.team), me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); }
+  if (tgt && canHit(me, tgt) && gun.dmg) { const extra = k === 'prism' && burning(g, me) && hasTag(tgt, 'plated') ? T.prism.burn : k === 'omen' && hasTag(tgt, 'soft') ? T.omen.soft : 0; g.damage(tgt, (gun.dmg + extra) * (UNIT[k].air ? airK(g, me.team) : 1) * g.vMul(me.team) * (hit!.head ? DRIVE_WEAK : 1), me, !!hit!.head); g.hud.hitmark(!!hit!.head); sfx.hit(); }
   else if (tgt && !canHit(me, tgt) && gun.dmg) { sfx.deny(); g.hud.damage(end, UNIT[k].air ? 'AIR ONLY' : 'CANNOT REACH', 'kobad'); }
   gun.hit?.(g, me, tgt, end);
   return true;

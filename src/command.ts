@@ -4,6 +4,7 @@
 //
 // The rule that keeps first person the better way to play is LEAD, below: crew near a body somebody is driving fight better, and
 // that is switched off for a player who is up here.
+import { wheelGuns } from './loot/play';
 import * as THREE from 'three';
 import type { Game } from './game';
 import { UNIT, BLD, MAP, FACTION, Unit, Building, BKind, Kind, isWorker, fac } from './data';
@@ -125,7 +126,7 @@ export class Command {
     const w = g.wheel, free = me.alive && g.staticT <= 0 && !g.tab && g.introT <= 0 && !this.locked;
     if (!this.on) {
       // One notch out only lifts the camera a little, and it settles back: a wheel bumped in a firefight does not pull anyone out of their body.
-      const picking = g.tool === 2 && isWorker(me.kind);   // the wheel is choosing a building
+      const picking = (g.tool === 2 && isWorker(me.kind)) || wheelGuns(g) || !!g.loot?.rackOpen;   // the wheel is choosing a building, a found gun (src/loot/play.ts) or a place on the rack
       if (free && !picking && w > 0) { if (this.zt > 0) { this.zt = ZOOM.near; this.lift(); } else { this.zt = .02; this.peekT = .8; } }
       else if (w < 0 && this.zt > 0) this.zt = 0;
       if (this.zt > 0 && !this.on) { this.peekT -= dt; if (this.peekT <= 0 || !free) this.zt = 0; }

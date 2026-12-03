@@ -18,8 +18,8 @@ const FACS = ['Ironhold', 'Veyl', 'Gloam'];
 // The server gives a browser a key the first time it plays ranked under a name. The key is kept here, one per name.
 const KEYS = 'oreElseRankKeys';
 function keys(): Record<string, string> { try { return JSON.parse(localStorage.getItem(KEYS) || '{}') || {}; } catch (e) { return {}; } }
-const keyFor = (name: string) => keys()[name.toLowerCase()] || '';
-function keepKey(name: string, key: string) { try { const k = keys(); k[name.toLowerCase()] = key; localStorage.setItem(KEYS, JSON.stringify(k)); } catch (e) { /* private window: the key lasts this visit */ } }
+export const keyFor = (name: string) => keys()[name.toLowerCase()] || '';
+export function keepKey(name: string, key: string) { try { const k = keys(); k[name.toLowerCase()] = key; localStorage.setItem(KEYS, JSON.stringify(k)); } catch (e) { /* private window: the key lasts this visit */ } }
 
 // ---------------------------------------------------------------- the panel
 let box: HTMLElement, fac = 0, looking = false, status = '', me: any = null, top: any[] = [], season: any = null, lastName = '';
@@ -58,14 +58,20 @@ function find() {
 let rulesKey = '';
 function drawRules(n: Net | null) {
   const l = n?.lobby, row = $('mRules'); if (!row || !l || !l.code) return;
-  const r = (l as any).rules || { ore: 100, flux: 0, speed: 1 }, host = l.you === l.host && l.state !== 'play' && !(l as any).ranked, k = JSON.stringify([r, host]);
+  const r = (l as any).rules || { ore: 100, flux: 0, speed: 1 }, host = l.you === l.host && l.state !== 'play' && !(l as any).ranked, guns = !!(l as any).guns, k = JSON.stringify([r, host, guns]);
   if (k === rulesKey) return; rulesKey = k;
+  const gb = $('mRuleGuns') as HTMLInputElement | null; if (gb) { gb.checked = guns; gb.disabled = !host; }
   const set = (id: string, v: number) => { const s = $(id) as HTMLSelectElement; if (!s) return; if (![...s.options].some(o => +o.value === v)) s.add(new Option(String(v), String(v))); s.value = String(v); s.disabled = !host; };
   set('mRuleOre', r.ore); set('mRuleFlux', r.flux); set('mRuleSpeed', r.speed);
+  const cb = $('mRuleCharged') as HTMLInputElement | null; if (cb) { cb.checked = r.charged !== false; cb.disabled = !host; }
 }
+/** The host's Brought guns switch, kept with this browser's other settings so the next lobby it makes starts the same way. */
+const GUNS_KEY = 'oreElseLobbyGuns';
+export function lobbyGunsPref(): boolean { try { return localStorage.getItem(GUNS_KEY) === '1'; } catch (e) { return false; } }
+function sendGuns() { const on = ($('mRuleGuns') as HTMLInputElement).checked; try { localStorage.setItem(GUNS_KEY, on ? '1' : '0'); } catch (e) { /* private window */ } H.net()?.send({ t: 'set', guns: on }); rulesKey = ''; }
 function sendRules() {
   const v = (id: string) => +($(id) as HTMLSelectElement).value;
-  H.net()?.send({ t: 'set', rules: { ore: v('mRuleOre'), flux: v('mRuleFlux'), speed: v('mRuleSpeed') } }); rulesKey = '';
+  H.net()?.send({ t: 'set', rules: { ore: v('mRuleOre'), flux: v('mRuleFlux'), speed: v('mRuleSpeed'), charged: ($('mRuleCharged') as HTMLInputElement | null)?.checked !== false } }); rulesKey = '';
 }
 
 // ---------------------------------------------------------------- set up, and every frame
@@ -84,7 +90,8 @@ export function rankedInit(h: WatchHooks) {
     else if (b.dataset.a === 'find') find();
     else if (b.dataset.a === 'stop') { H.net()?.send({ t: 'unqueue' }); looking = false; status = 'Stopped looking.'; draw(); }
   });
-  for (const id of ['mRuleOre', 'mRuleFlux', 'mRuleSpeed']) $(id)?.addEventListener('change', sendRules);
+  for (const id of ['mRuleOre', 'mRuleFlux', 'mRuleSpeed', 'mRuleCharged']) $(id)?.addEventListener('change', sendRules);
+  $('mRuleGuns')?.addEventListener('change', sendGuns);
 }
 export function rankedFrame(g: Game) {
   const n = H.net();

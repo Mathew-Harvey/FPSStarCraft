@@ -8,16 +8,20 @@ import { writeFileSync, mkdirSync, existsSync, readdirSync, readFileSync } from 
 /** Every test, in the order they run. The slow bot-match tests come after the quick ones. */
 export const TESTS = [
   'tools/artsize.mjs', 'tools/run-ts.mjs test/core/registry.ts', 'tools/run-ts.mjs test/core/systems.ts', 'tools/run-ts.mjs test/core/sides.ts',
-  'test/server.mjs', 'test/teamserver.mjs', 'tools/run-ts.mjs test/online/claims.ts', 'test/online/fog.mjs', 'test/online/fog-page.mjs',
-  'tools/run-ts.mjs test/online/same-dice.ts', 'tools/run-ts.mjs test/online/abilities.ts', 'test/online/replay.mjs', 'test/online/watch-page.mjs', 'test/online/watch-above.mjs', 'test/online/cast-page.mjs', 'tools/run-ts.mjs test/online/cast-looks.ts', 'tools/run-ts.mjs test/online/ranked.ts', 'test/online/ranked.mjs', 'test/online/ranked-page.mjs', 'test/lobbyteams.mjs',
+  'tools/run-ts.mjs test/loot.ts',   // the gun maker, the rack and the save layer (src/loot): pure and quick
+  'test/server.mjs', 'test/teamserver.mjs', 'tools/run-ts.mjs test/online/claims.ts', 'tools/run-ts.mjs test/online/rewind.ts', 'tools/run-ts.mjs test/online/moves.ts', 'tools/run-ts.mjs test/online/loot.ts', 'tools/run-ts.mjs test/online/rack.ts', 'tools/run-ts.mjs test/online/rackserver.ts', 'test/online/fog.mjs', 'test/online/fog-page.mjs',
+  'tools/run-ts.mjs test/online/same-dice.ts', 'tools/run-ts.mjs test/online/abilities.ts', 'test/online/replay.mjs', 'test/online/watch-page.mjs', 'test/online/ping-page.mjs', 'test/online/watch-above.mjs', 'test/online/cast-page.mjs', 'tools/run-ts.mjs test/online/cast-looks.ts', 'tools/run-ts.mjs test/online/ranked.ts', 'test/online/ranked.mjs', 'test/online/ranked-page.mjs', 'test/lobbyteams.mjs',
   'test/coop.mjs', 'test/versus.mjs', 'test/split.mjs', 'test/touch.mjs', 'test/veyl.mjs', 'test/gloam.mjs', 'test/artfiles.mjs', 'test/fx.mjs',
-  'test/command.mjs', 'test/controls.mjs', 'test/skirmish.mjs', 'test/career.mjs', 'test/story.mjs', 'test/sweep.mjs',
+  'test/command.mjs', 'test/controls.mjs', 'test/hudslim.mjs', 'test/flow.mjs', 'test/death.mjs', 'test/bestplay.mjs', 'test/hintroom.mjs', 'test/options.mjs', 'test/hear.mjs', 'test/readable.mjs', 'test/kit.mjs 0', 'test/kit.mjs 1', 'test/kit.mjs 2', 'test/seats.mjs', 'test/range.mjs', 'test/skirmish.mjs', 'test/career.mjs', 'test/story.mjs', 'test/sweep.mjs',
   'tools/run-ts.mjs test/factions/ironhold.ts', 'tools/run-ts.mjs test/factions/veyl.ts', 'tools/run-ts.mjs test/factions/gloam.ts',
-  'tools/run-ts.mjs test/scouting.ts', 'tools/run-ts.mjs test/drive.ts', 'tools/run-ts.mjs test/career.ts', 'tools/run-ts.mjs test/terrain.ts', 'tools/run-ts.mjs test/teammaps-play.ts', 'tools/run-ts.mjs test/story.ts 1', 'tools/run-ts.mjs test/playthrough.ts', 'tools/run-ts.mjs test/matchups.ts', 'tools/run-ts.mjs test/endrule.ts',
+  'tools/run-ts.mjs test/scouting.ts', 'tools/run-ts.mjs test/drive.ts', 'tools/run-ts.mjs test/flow.ts', 'tools/run-ts.mjs test/kitwords.ts', 'tools/run-ts.mjs test/range.ts', 'tools/run-ts.mjs test/gunplay.ts', 'tools/run-ts.mjs test/gunart.ts', 'tools/run-ts.mjs test/sides.ts', 'tools/run-ts.mjs test/hear.ts', 'tools/run-ts.mjs test/kit.ts', 'tools/run-ts.mjs test/options.ts', 'tools/run-ts.mjs test/seats.ts', 'tools/run-ts.mjs test/cover.ts', 'tools/run-ts.mjs test/drops.ts', 'tools/run-ts.mjs test/rack.ts', 'tools/run-ts.mjs test/career.ts', 'tools/run-ts.mjs test/terrain.ts', 'tools/run-ts.mjs test/teammaps-play.ts', 'tools/run-ts.mjs test/story.ts 1', 'tools/run-ts.mjs test/playthrough.ts', 'tools/run-ts.mjs test/matchups.ts', 'tools/run-ts.mjs test/endrule.ts',
 ];
 /** Longest any one file may run before it counts as hung. */
 const LIMIT = 30 * 60 * 1000;
-const want = process.argv.slice(2), list = want.length ? TESTS.filter(t => want.some(w => t.includes(w))) : TESTS;
+// SHARD=i/n (the build's check sets it): this run takes every n-th file, starting at the i-th, so n runs side by side cover the whole list
+// between them. The whole list in one run had grown past the check's four hour limit.
+const [shI, shN] = (process.env.SHARD || '0/1').split('/').map(Number);
+const want = process.argv.slice(2), list = (want.length ? TESTS.filter(t => want.some(w => t.includes(w))) : TESTS).filter((_, i) => i % (shN || 1) === (shI || 0));
 mkdirSync('dist/test-logs', { recursive: true });
 /** Browsers and test servers now running, by process id. Playwright starts each browser in a process group of its own, so killing the test's
  *  group leaves the browser behind; anything new since the file started is swept up by id once the file ends. */

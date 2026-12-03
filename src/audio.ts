@@ -3,7 +3,7 @@
 // all-synth set plays instead, so the game is never silent.
 import BANK from 'sfx:bank';
 let ctx: AudioContext | null = null;
-let master: GainNode | null = null;
+let master: GainNode | null = null, dull: BiquadFilterNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 let music: GainNode | null = null, volume = .5, mood = 0, moodNow = 0, step = 0, nextT = 0;
 export function setVolume(v: number) { volume = v; if (master && ctx) master.gain.setTargetAtTime(v, ctx.currentTime, .05); }
@@ -32,7 +32,9 @@ export function initAudio() {
     master = ctx.createGain(); master.gain.value = volume; const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.knee.value = 12;
     // a little warmth on the whole mix: more chest in the lows, the brittle top eased off
     const warm = ctx.createBiquadFilter(), soft = ctx.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 140; warm.gain.value = 3; soft.type = 'highshelf'; soft.frequency.value = 7000; soft.gain.value = -3;
-    master.connect(warm); warm.connect(soft); soft.connect(comp); comp.connect(ctx.destination); loadBank();
+    // stage 8b: a low pass on everything, wide open until low health closes it a little (setDull)
+    dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = HEAR.open; dull.Q.value = .5;
+    master.connect(dull); dull.connect(warm); warm.connect(soft); soft.connect(comp); comp.connect(ctx.destination); loadBank();
     music = ctx.createGain(); music.gain.value = .0001; music.connect(master); setInterval(tick, 90);
     // a bed of desert wind that never quite repeats
     const w = ctx.createBufferSource(), wf = ctx.createBiquadFilter(), wg = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
@@ -45,15 +47,19 @@ function env(g: GainNode, t: number, peak: number, dur: number) { peak = Math.ma
 function noise(dur: number, freq: number, peak: number, type: BiquadFilterType = 'lowpass') {
   peak *= level; if (!ctx || !master || !noiseBuf || peak < .004) return;
   const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; env(g, t, peak, dur); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * .5, dur + .05);
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; env(g, t, peak, dur); s.connect(f); f.connect(g); g.connect(out()); s.start(t, Math.random() * .5, dur + .05); note(t + dur); grab?.src.push(s);
 }
 function tone(f0: number, f1: number, dur: number, peak: number, type: OscillatorType = 'square') {
   peak *= level; if (!ctx || !master || peak < .004) return;
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); env(g, t, peak, dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05);
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); env(g, t, peak, dur); o.connect(g); g.connect(out()); o.start(t); o.stop(t + dur + .05); note(t + dur); grab?.src.push(o);
 }
 /** The second half of a two-part sound. The silent copy of the game never gets to play it. */
-function later(f: () => void, ms: number) { const l = level; if (l) setTimeout(() => { const now = level; level = l; f(); level = now; }, ms); }
+function later(f: () => void, ms: number) { const l = level, v = cur; if (l) { const id = setTimeout(() => { const now = level, pv = cur; level = l; cur = v; try { f(); } finally { level = now; cur = pv; } }, ms); grab?.timers.push(id); if (v) v.end = Math.max(v.end, (ctx?.currentTime ?? 0) + ms / 1000 + .3); } }
+/** The sounds and timers of the reload now playing, so a reload cut short (a sprint, a weapon swap) stops its sound too. Show only. */
+let grab: { src: AudioScheduledSourceNode[]; timers: ReturnType<typeof setTimeout>[] } | null = null, reloading: typeof grab = null;
+/** Stops the reload sound that is playing, if any: the steps not heard yet never play. */
+export function stopReload() { const r = reloading; reloading = null; if (!r) return; for (const id of r.timers) clearTimeout(id); for (const n of r.src) { try { n.stop(); } catch { /* already over */ } } }
 /** The all-synthesised set, kept as the fallback. `vol` 0..1 lets distant events play quieter. */
 const synth = {
   shot: (vol = 1) => { noise(.12, 2200, .5 * vol); tone(220, 60, .09, .25 * vol, 'sawtooth'); },
@@ -73,6 +79,8 @@ const synth = {
   dash: (vol = 1) => { noise(.3, 2600, .22 * vol, 'bandpass'); tone(400, 900, .25, .08 * vol, 'sine'); },
   charge: (vol = 1) => { tone(70, 240, .85, .35 * vol, 'sawtooth'); tone(140, 480, .85, .12 * vol, 'sine'); },
   ore: () => { tone(880, 1320, .09, .18, 'triangle'); },
+  /** A gun dropped from a kill lands (src/loot/show.ts): a short metal knock, and for a Prize (grade 3) or a One-off (4) a rising bright chime. */
+  drop: (vol = 1, grade = 0) => { noise(.08, 1600, .25 * vol, 'bandpass'); tone(520, 300, .12, .2 * vol, 'triangle'); if (grade >= 3) [0, 4, 7, grade >= 4 ? 12 : 7].forEach((st, i) => later(() => tone(880 * Math.pow(2, st / 12), 880 * Math.pow(2, st / 12), .2, .12 * vol, 'sine'), 60 + i * 75)); },
   bank: () => { tone(660, 990, .12, .18, 'triangle'); },
   blip: () => { tone(660, 660, .05, .12); },
   // the interface, one sound per kind of action, so the hand learns them
@@ -98,8 +106,13 @@ const synth = {
   card: () => { noise(.2, 300, .5); tone(110, 55, .3, .35, 'sawtooth'); },
   alarm: () => { tone(520, 520, .18, .22); later(() => tone(390, 390, .22, .22), 200); },
   callout: () => { tone(520, 780, .08, .14, 'triangle'); },
+  /** A ping's mark landing (stage 13, src/flow.ts): two rising notes, and for "Danger here" two falling ones, sharper. */
+  mark: (danger = false) => { if (danger) { tone(880, 660, .08, .16, 'square'); later(() => tone(700, 520, .1, .14, 'square'), 90); } else { tone(660, 880, .06, .13, 'triangle'); later(() => tone(990, 990, .08, .1, 'triangle'), 70); } },
+  /** The 3-2-1 at the start of a match (stage 13): a tick for each number, and on 0 the side's opening: Ironhold a struck shift bell, Veyl a held
+   *  chord, Gloam a low wet swell. */
+  count: (n = 3, side = 0) => { if (n > 0) { tone(n === 1 ? 660 : 520, n === 1 ? 660 : 520, .09, .14, 'triangle'); return; } if (side === 1) { [523, 659, 784].forEach(f => tone(f, f * 1.01, .7, .09, 'sine')); } else if (side === 2) { tone(70, 140, .6, .3, 'sawtooth'); noise(.4, 500, .2); } else { tone(392, 392, .5, .2, 'triangle'); tone(784, 780, .4, .08, 'square'); noise(.05, 4000, .2, 'highpass'); } },
   /** Magazine out, magazine in, then the bolt, spread across however long this gun takes. */
-  reload: (dur = 1.5) => { noise(.05, 3000, .25, 'highpass'); tone(500, 300, .03, .08); later(() => { noise(.07, 1400, .32, 'bandpass'); tone(180, 120, .05, .16, 'square'); }, dur * 520); later(() => { noise(.04, 3600, .3, 'highpass'); tone(700, 900, .04, .1, 'triangle'); }, dur * 860); },
+  reload: (dur = 1.5, gun = GUN.kind) => { if (gun === 'breacher') { for (let i = 0; i < 3; i++) later(() => noise(.04, 1800, .26, 'bandpass'), dur * (180 + i * 200)); later(() => { noise(.08, 1200, .3, 'bandpass'); tone(160, 110, .04, .12, 'square'); }, dur * 860); return; } noise(.05, 3000, .25, 'highpass'); tone(500, 300, .03, .08); later(() => { noise(.07, 1400, .32, 'bandpass'); tone(180, 120, .05, .16, 'square'); }, dur * 520); later(() => { noise(.04, 3600, .3, 'highpass'); tone(700, 900, .04, .1, 'triangle'); }, dur * 860); },
   // Each gun the player fires has its own voice. `low` rises from 0 to 1 over the last quarter of the magazine, so the gun sounds emptier as it runs dry.
   rifle: (low = 0) => { noise(.11, 2400, .5); tone(240 + low * 140, 60, .08, .26, 'sawtooth'); noise(.3, 520, .12); },
   pistol: (low = 0) => { noise(.07, 3400, .42, 'bandpass'); tone(420 + low * 160, 120, .06, .22, 'square'); noise(.2, 700, .08); },
@@ -107,12 +120,24 @@ const synth = {
   scatter: () => { noise(.3, 1100, .85); tone(130, 36, .24, .5, 'sawtooth'); noise(.07, 4200, .3, 'highpass'); later(() => noise(.05, 2600, .22, 'bandpass'), 330); later(() => { noise(.06, 1500, .26, 'bandpass'); tone(160, 110, .04, .12, 'square'); }, 470); },
   cannon: (vol = 1) => { noise(.22, 800, .8 * vol); tone(95, 30, .26, .6, 'sine'); tone(300, 80, .08, .3, 'square'); noise(.4, 300, .25); },
   dry: () => { tone(1100, 900, .03, .12, 'square'); noise(.03, 5000, .15, 'highpass'); },
-  kill: () => { tone(660, 990, .07, .16, 'triangle'); later(() => tone(990, 1480, .1, .14, 'triangle'), 60); },
+  kill: (weak = false) => { tone(660, 990, .07, .16, 'triangle'); later(() => tone(990, 1480, .1, .14, 'triangle'), 60); if (weak) later(() => tone(1320, 1320, .25, .1, 'triangle'), 120); },
+  /** A round going past the player's head: `pan` -1 left to 1 right, `near` 0 (2 m off) to 1 (brushing the ear), `at` a delay in seconds. */
+  whiz: (vol = 1, pan = 0, near = 0, at = 0) => { void pan; void at; noise(.05, 3800 + near * 2000, (.2 + near * .25) * vol, 'highpass'); noise(.14, 2400, .1 * vol, 'bandpass'); },
+  /** A ricochet's whine. */
+  whine: (vol = 1) => { tone(3200, 1100, .28, .05 * vol, 'sine'); },
+  /** A spent case landing and ringing. `at` is when it lands; `kind` 0 rifle, 1 Long Rifle, 2 scattergun shell. */
+  brass: (at = .4, kind = 0) => { later(() => tone(kind === 2 ? 900 : 3600, kind === 2 ? 700 : 3400, .06, .05, 'triangle'), at * 1000); },
+  /** The tail after the player's own shot: `close` 0 open ground (a long low roll) to 1 a wall beside them (a quick slap back). `kind` 0 rifle, 1 scattergun, 2 Long Rifle, 3 cannon, 4 pistol. */
+  tail: (close = 0, kind = 0) => { void kind; later(() => noise(.08, 1800, .12 * close, 'bandpass'), 40); noise(.6, 300, .06 * (1 - close)); },
+  /** One heartbeat under low health. */
+  heart: (vol = 1) => { tone(60, 40, .1, .25 * vol, 'sine'); later(() => tone(55, 38, .09, .18 * vol, 'sine'), 170); },
+  /** The bell for a weak-point hit, a step higher for each one in a row (1 to 6). */
+  chain: (n = 1) => { const f = 880 * Math.pow(2, 2 * (Math.max(1, n) - 1) / 12); tone(f, f, .25, .1, 'triangle'); },
   win: () => { [523, 659, 784, 1046].forEach((f, i) => later(() => tone(f, f, .25, .2, 'triangle'), i * 140)); },
   lose: () => { [392, 330, 262, 196].forEach((f, i) => later(() => tone(f, f, .3, .2, 'sawtooth'), i * 180)); },
   // A bullet landing on a body. `kind` 0 is Ironhold plate, 1 Veyl crystal, 2 Gloam hide, 3 a shield.
   impact: (vol = 1, kind = 0, heavy = false) => { noise(.05, kind === 1 ? 3600 : kind === 2 ? 500 : 1400, .3 * vol, kind === 2 ? 'lowpass' : 'bandpass'); if (heavy) tone(160, 60, .09, .2 * vol, 'sine'); },
-  // A bullet landing on the world. `kind` 0 dirt, 1 rock, 2 metal, 3 crystal, 4 Gloam growth.
+  // A bullet landing on the world. `kind` 0 dirt, 1 rock, 2 metal, 3 crystal, 4 Gloam growth, 5 wood, 6 ooze.
   ricochet: (vol = 1, kind = 0) => { noise(.05, kind === 0 ? 700 : 2600, .25 * vol, 'bandpass'); if (kind === 2) tone(2400, 900, .12, .06 * vol, 'sine'); },
   // A body hitting the ground. `kind` 0 a person, 1 a Gloam body, 2 a walker or anything that size.
   bodyfall: (vol = 1, kind = 0) => { noise(.14, kind === 2 ? 240 : 420, (kind === 2 ? .7 : .4) * vol); tone(kind === 2 ? 80 : 120, 40, .16, .3 * vol, 'sine'); },
@@ -120,7 +145,16 @@ const synth = {
   shatter: (vol = 1, big = false, crack = false) => { noise(crack ? .06 : .3, 4200, (crack ? .2 : .4) * vol, 'highpass'); if (!crack) tone(big ? 500 : 900, 120, .3, .2 * vol, 'sine'); },
   // A Gloam body bursting or being opened up.
   splat: (vol = 1, big = false) => { noise(big ? .28 : .14, 520, (big ? .6 : .35) * vol); tone(200, 70, .12, .15 * vol, 'sine'); },
+  // ---- stage 8b: steps, the kill ladder and the state cues (the sampled set below says what each one is)
+  stepAt: (v = 1, side = 0, w = 1, gait = 0) => { const k = v * STEPK[gait]; if (gait === 4) { noise(.5, side === 1 ? 4000 : 1400, .12 * v, 'bandpass'); return; } noise(.06, side === 1 ? 3600 : side === 2 ? 600 : w === 2 ? 260 : 420, .12 * k, side === 1 ? 'highpass' : 'lowpass'); if (w === 2 || gait === 3) tone(90, 40, .1, .12 * k, 'sine'); },
+  confirm: (n = 1, weak = false, side = 0) => { const f = [587, 784, 392][side] * LADDER_UP(n); tone(f, f, .12, .14, side === 1 ? 'sine' : side === 2 ? 'sawtooth' : 'triangle'); if (weak) later(() => tone(f * 2, f * 2, .2, .1, 'triangle'), 50); },
+  guard: (side = 0, what = 0) => { const m = what === 2 ? .7 : 1; if (what === 1) { tone(side === 2 ? 70 : 440, side === 2 ? 140 : 880, .5, .06, 'sine'); return; } if (side === 1) { noise(.3, 4200, .35 * m, 'highpass'); tone(1175, 600, .3, .1 * m, 'sine'); } else if (side === 2) { noise(.2, 500, .4 * m); tone(110, 45, .2, .2 * m, 'sine'); } else { tone(1046, 980, .25, .14 * m, 'triangle'); noise(.05, 3000, .25 * m, 'bandpass'); } },
 };
+/** Step levels by gait: 0 walk, 1 sprint (louder), 2 crouched (near silent), 3 landing (a thud), 4 a slide's scrape, 5 pushing off (a jump). */
+export const STEPK = [1, 1.3, .2, 1.35, 1, .9];
+/** The kill ladder (stage 8b): kills within 4 s of each other climb these five steps (semitones over the first), a major pentatonic. */
+export const LADDER = [0, 2, 4, 7, 9];
+const LADDER_UP = (n: number) => Math.pow(2, LADDER[Math.max(1, Math.min(5, Math.round(n))) - 1] / 12);
 
 // ---------------------------------------------------------------- samples
 // How the new set is mixed, after the way ASMR and foley recordists work: every sound is close and dry
@@ -142,9 +176,52 @@ type Opt = { rate?: number, at?: number, lp?: number, jit?: number, pan?: number
 // ---------------------------------------------------------------- where a sound sits
 // Every sound from the world is placed left or right of the listener, the way a close-miked foley take is: near things sit
 // almost in the middle, far ones off to their side. `PAN` is the place of whatever is playing now; `withPan` sets it for one call.
-let PAN = 0, earX = 0, earZ = 0, earYaw = 0, spot: number | null = null;
-/** Where the listener stands and which way they face (radians, the game's yaw). Called every frame. */
-export function setEar(x: number, z: number, yaw: number) { earX = x; earZ = z; earYaw = yaw; }
+//
+// Stage 8b: in first person the ear is the camera, and a sound from the world is placed in full (see `where` below): how loud it is
+// for its distance, which side it is on, a little duller from behind, a touch brighter from above, and muffled through a wall.
+// Each world sound plays as one "voice" (a gain node of its own, through its own filters and panner), so at most HEAR.voices
+// play at once and the quietest give way. In the command view the old left-right placing is kept.
+let PAN = 0, earX = 0, earY = 1.6, earZ = 0, earYaw = 0, earFP = false;
+/** Where the next placed world sound comes from (set by game.vol and placeNext), and the level its caller worked out for it (`v0`). */
+let spot: { x: number; y: number; z: number; v0: number } | null = null;
+/** Every dial of the listener. Distances in metres, filter corners in hertz. */
+export const HEAR = {
+  /** Each class of sound: `reach` is how far off it has faded to nothing (its level is (1 - d/reach)², the old curve with its own
+   *  reach), and `lp` the low pass corner it has closed to by then (it closes evenly in octaves, from fully open at the ear). */
+  cls: {
+    /** Close weapon mechanics: reloads, brass, a dry click. Gone by 25 m. */ mech: { reach: 25, lp: 3000 },
+    /** Footsteps: about 20 m. */ step: { reach: 20, lp: 2600 },
+    /** Hits on bodies and the world, deaths and falls, blades and bites. */ body: { reach: 70, lp: 2200 },
+    /** Casts, buildings and anything else: the old 90 m. */ world: { reach: 90, lp: 1700 },
+    /** Gunshots and other ranged attacks: they carry to 120 m and lose their top end on the way. */ gun: { reach: 120, lp: 1400 },
+    /** Explosions carry furthest and arrive as a low rumble. */ boom: { reach: 220, lp: 650 },
+  },
+  /** A sound from straight behind keeps `gain` of its level (about -2 dB) and gets a low pass at `lp`; less of both as it comes round to the side. */
+  back: { gain: .78, lp: 5200 },
+  /** Height: a source `up` metres or more above the ear gets `upDb` dB more top (a high shelf at `shelf` Hz), one as far below gets
+   *  `downDb`, in between in proportion. A slight change: enough to tell a sniper on a ridge from a body in a ditch. */
+  up: 8, upDb: 2.5, downDb: -3.5, shelf: 4500,
+  /** A rise of ground, a building, a rock or a piece of cover between the ear and the source: about -9 dB and a low pass at 900 Hz. */
+  wall: { gain: .355, lp: 900 },
+  /** At most `rays` wall checks a frame; each source's answer is kept for `keep` seconds. */
+  rays: 12, keep: .2,
+  /** At most this many world sounds play at once: the nearest and loudest keep their place, the quietest give way. */
+  voices: 24,
+  /** Low health dulls the whole mix: the master low pass closes from `open` toward `shut` as setDull goes from 0 to 1. */
+  open: 20000, shut: 2400,
+};
+export type HearCls = keyof typeof HEAR.cls;
+/** The class each placed sound is heard as. Anything not named is 'world'. */
+const CLS: Record<string, HearCls> = { shot: 'gun', turret: 'gun', zap: 'gun', cannon: 'gun', spit: 'gun', blast: 'gun', boom: 'boom',
+  impact: 'body', ricochet: 'body', bodyfall: 'body', ko: 'body', shatter: 'body', splat: 'body', slash: 'body', bite: 'body', clang: 'body', whine: 'body', dash: 'body', throw: 'body', charge: 'body',
+  reload: 'mech', brass: 'mech', dry: 'mech', step: 'step', stepAt: 'step' };
+/** Level for a distance in one class: 1 at the ear, 0 at its reach. */
+export const levelAt = (cls: HearCls, d: number) => Math.max(0, 1 - d / HEAR.cls[cls].reach) ** 2;
+/** The low pass corner for a distance in one class: 16 kHz at the ear, closing evenly in octaves to the class's `lp` at its reach. */
+export const lowAt = (cls: HearCls, d: number) => 16000 * (HEAR.cls[cls].lp / 16000) ** Math.min(1, d / HEAR.cls[cls].reach);
+/** Where the listener stands and which way they face (radians, the game's yaw), and whether that is the first person camera (`fp`).
+ *  Called every frame. A mark nobody used by the end of the frame is dropped, and the frame's wall checks start again. */
+export function setEar(x: number, z: number, yaw: number, y = earY, fp = false) { earX = x; earZ = z; earYaw = yaw; earY = y; earFP = fp; spot = null; raysLeft = HEAR.rays; }
 /** Left (-1) to right (1) for a spot in the world, as heard from the ear. Close sounds stay near the middle. */
 export function panOf(x: number, z: number) {
   const dx = x - earX, dz = z - earZ, d = Math.hypot(dx, dz); if (d < .5) return 0;
@@ -152,15 +229,95 @@ export function panOf(x: number, z: number) {
   const fx = Math.sin(earYaw), fz = Math.cos(earYaw), side = (fz * dx - fx * dz) / d;
   return Math.max(-1, Math.min(1, -side * .85 * Math.min(1, d / 5)));
 }
-/** game.vol marks where the next world sound comes from; the next sfx call takes the mark and clears it. */
-export function heardAt(x: number, z: number) { spot = panOf(x, z); }
+/** game.vol marks where the next world sound comes from; the next placed sfx call takes the mark and clears it. `v0` is the level the
+ *  caller worked out for that distance, so the call's own level can be read as a share of it. */
+export function heardAt(x: number, z: number, y = 1, v0 = 1) { spot = { x, y, z, v0 }; }
+/** The same, for a caller with its own distance curve (`v0` its level there). */
+export const placeNext = (x: number, y: number, z: number, v0: number) => { spot = { x, y, z, v0 }; };
 export function withPan<T>(p: number, f: () => T): T { const o = PAN; PAN = p; try { return f(); } finally { PAN = o; } }
+
+// ---- walls: one ray from the ear to the source, through whatever the game says stands between (src/feel.ts wallBetween)
+let wallFn: ((ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean) | null = null, raysLeft = HEAR.rays;
+type WallMemo = Map<string, { t: number; b: boolean }>;
+const memos = new WeakMap<object, WallMemo>(); let wallMemo: WallMemo = new Map();
+/** The game's own check for something solid between two points (no dice), or null for none. Set every frame by the screen that owns the
+ *  ear; each check function keeps its own answers, so two screens taking turns (split screen) do not wipe each other's. */
+export function setWalls(f: typeof wallFn) { if (f === wallFn) return; wallFn = f; if (f) { let m = memos.get(f); if (!m) memos.set(f, m = new Map()); wallMemo = m; } }
+/** True when the source is behind something. Each source (to the nearest metre) is checked at most once every HEAR.keep seconds,
+ *  and at most HEAR.rays new checks are made a frame; past that a source keeps its last answer, or counts as open if it has none. */
+function walled(x: number, y: number, z: number) {
+  if (!wallFn) return false; const now = ctx ? ctx.currentTime : 0, k = Math.round(x) + ',' + Math.round(y / 2) + ',' + Math.round(z), m = wallMemo.get(k);
+  if (m && now - m.t < HEAR.keep) return m.b;
+  if (raysLeft <= 0) return m ? m.b : false;
+  raysLeft--; hearStats.rays++; const b = wallFn(earX, earY, earZ, x, y, z); if (b) hearStats.walled++;
+  if (wallMemo.size > 300) for (const [kk, mm] of wallMemo) if (now - mm.t > 1) wallMemo.delete(kk);
+  wallMemo.set(k, { t: now, b }); return b;
+}
+/** Stage 10 subtitles: told of each placed world sound heard in first person, with its name and where it is (src/subs.ts). Browser only. */
+export const HEARD = { fn: null as null | ((name: string, p: Place) => void) };
+/** What the listener model makes of a source: `pan` -1..1, `gain` the level for distance, side and walls, `lp` the low pass corner,
+ *  `db` the height shelf, and `d` the distance. */
+export interface Place { pan: number; gain: number; lp: number; db: number; d: number; wall: boolean; /** How far in front: 1 straight ahead, -1 straight behind. */ front?: number }
+export function where(x: number, y: number, z: number, cls: HearCls): Place {
+  const dx = x - earX, dy = y - earY, dz = z - earZ, dh = Math.hypot(dx, dz), d = Math.hypot(dh, dy);
+  // Left and right: the sine of the angle off the way the ear faces. A StereoPannerNode given a single channel pans it with equal power
+  // (the left and right levels are the cosine and sine of the same angle), so a sound going round the head keeps its loudness.
+  const fx = Math.sin(earYaw), fz = Math.cos(earYaw), right = dh > .01 ? (-fz * dx + fx * dz) / dh : 0, front = dh > .01 ? (fx * dx + fz * dz) / dh : 1;
+  const pan = Math.max(-1, Math.min(1, right * Math.min(1, dh / 1.5)));
+  let gain = levelAt(cls, d), lp = lowAt(cls, d);
+  // Behind: a little quieter and duller, more so the further round it is (none at all from the side or in front).
+  if (front < 0 && dh > 1) { const b = -front; gain *= 1 - (1 - HEAR.back.gain) * b; lp = Math.min(lp, 16000 * (HEAR.back.lp / 16000) ** b); }
+  // Height: a high shelf, up for a source above the ear, down for one below.
+  const h = Math.max(-1, Math.min(1, dy / HEAR.up)), db = h > 0 ? h * HEAR.upDb : -h * HEAR.downDb;
+  // A wall: about 9 dB down and muffled.
+  const wall = d > 2 && walled(x, y, z); if (wall) { gain *= HEAR.wall.gain; lp = Math.min(lp, HEAR.wall.lp); }
+  return { pan, gain, lp, db, d, wall, front };
+}
+
+// ---- voices: each world sound plays through its own gain node, so the quietest can be let go when too many play at once
+/** The priority of the player's own sounds and the interface: they always play and are not counted in the budget. */
+const OWN = 10;
+interface Voice { g: GainNode; input: AudioNode; end: number; pri: number; placed: boolean; pans: Map<number, AudioNode> | null; name: string }
+let cur: Voice | null = null; const voices: Voice[] = [];
+/** What the listener has done, for the tests and the sound board: voices started, given way (dropped: never started; cut: faded out
+ *  for a louder one), the most playing at once, wall checks made and how many found a wall. */
+export const hearStats = { started: 0, dropped: 0, cut: 0, most: 0, rays: 0, walled: 0, last: null as null | { name: string; place: Place | null; pri: number } };
+/** Marks the end of something the current voice plays, so the voice is counted as playing until then. */
+function note(end: number) { if (cur && end > cur.end) cur.end = end; }
+/** Starts a voice for one sound: placed (`p`) through a low pass, a height shelf, its level and a panner; or plain. `pri` is how loud
+ *  it will be, to decide who gives way. Null if it is quieter than every one of the HEAR.voices already playing. */
+function openVoice(name: string, pri: number, p: Place | null): Voice | null {
+  if (!ctx || !master) return null; const c = ctx, now = c.currentTime, own = pri >= OWN;
+  for (let i = voices.length - 1; i >= 0; i--) if (voices[i].end < now) voices.splice(i, 1);
+  if (!own && voices.length >= HEAR.voices) {
+    let wi = 0; for (let i = 1; i < voices.length; i++) if (voices[i].pri < voices[wi].pri) wi = i;
+    const w = voices[wi]; if (w.pri >= pri) { hearStats.dropped++; return null; }
+    w.g.gain.setTargetAtTime(0, now, .015); w.end = 0; voices.splice(wi, 1); hearStats.cut++;
+  }
+  const g = c.createGain(); let input: AudioNode = g;
+  if (p) {
+    g.gain.value = p.gain; const sp = (c as any).createStereoPanner ? c.createStereoPanner() : null; if (sp) { sp.pan.value = p.pan; g.connect(sp); sp.connect(master); } else g.connect(master);
+    if (Math.abs(p.db) > .25) { const sh = c.createBiquadFilter(); sh.type = 'highshelf'; sh.frequency.value = HEAR.shelf; sh.gain.value = p.db; sh.connect(g); input = sh; }
+    if (p.lp < 15000) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = p.lp; f.Q.value = .5; f.connect(input); input = f; }
+  } else g.connect(master);
+  const v: Voice = { g, input, end: now + .05, pri, placed: !!p, pans: null, name }; if (!own) voices.push(v); hearStats.started++; hearStats.most = Math.max(hearStats.most, voices.length); return v;
+}
+/** Plays `f` as one voice. Placed with `p` when given; `pri` is its expected level. */
+function inVoice<T>(name: string, pri: number, p: Place | null, f: () => T): T | undefined {
+  const v = openVoice(name, pri, p); if (!v) return undefined; hearStats.last = { name, place: p, pri };
+  const pv = cur; cur = v; try { return f(); } finally { cur = pv; }
+}
 const outs = new Map<number, AudioNode>();
-/** The node a sound plugs into: the master bus, through a stereo panner when it is off centre (shared per rounded place). */
+/** The node a sound plugs into: the current voice (through a panner of its own when an unplaced voice asks for one), or with no voice
+ *  the master bus, through a stereo panner when it is off centre (shared per rounded place). */
 function out(pan = PAN): AudioNode {
-  if (!ctx || !master) return master!; const k = Math.round(pan * 10) / 10; if (!k || !(ctx as any).createStereoPanner) return master;
+  if (!ctx || !master) return master!; const k = Math.round(pan * 10) / 10, v = cur;
+  if (v) { if (v.placed || !k || !(ctx as any).createStereoPanner) return v.input; v.pans = v.pans || new Map(); let n = v.pans.get(k); if (!n) { const sp = ctx.createStereoPanner(); sp.pan.value = k; sp.connect(v.g); v.pans.set(k, n = sp); } return n; }
+  if (!k || !(ctx as any).createStereoPanner) return master;
   let n = outs.get(k); if (!n) { const sp = ctx.createStereoPanner(); sp.pan.value = k; sp.connect(master); outs.set(k, n = sp); } return n;
 }
+/** Low health: 0 leaves the mix open, 1 closes the master low pass to HEAR.shut. Eased over a quarter second. */
+export function setDull(k: number) { if (!ctx || !dull) return; k = Math.max(0, Math.min(1, k)); dull.frequency.setTargetAtTime(HEAR.open * (HEAR.shut / HEAR.open) ** k, ctx.currentTime, .25); }
 /** Plays a take from a group of samples. `lp` closes a low pass on it (distant sounds are duller), `at` delays it in seconds. */
 function S(name: string, peak: number, o: Opt = {}) {
   peak *= level; const list = bank[name]; if (!ctx || !master || !list || peak < .004) return;
@@ -168,7 +325,7 @@ function S(name: string, peak: number, o: Opt = {}) {
   const t = ctx.currentTime + (o.at || 0), src = ctx.createBufferSource(), g = ctx.createGain(), jit = o.jit ?? .05;
   src.buffer = list[i]; src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() * 2 - 1) * jit); g.gain.value = peak;
   let tail: AudioNode = src; if (o.lp && o.lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; f.Q.value = .5; src.connect(f); tail = f; }
-  tail.connect(g); g.connect(out(o.pan ?? PAN)); src.start(t);
+  tail.connect(g); g.connect(out(o.pan ?? PAN)); src.start(t); note(t + list[i].duration / src.playbackRate.value); grab?.src.push(src);
 }
 /** A pure sine, gliding f0 to f1: for tuned things only (bells, chimes, a Veyl note). Never under a hit: a gliding sine is a "boink". */
 function pure(f0: number, f1: number, dur: number, peak: number, at = 0) {
@@ -176,7 +333,7 @@ function pure(f0: number, f1: number, dur: number, peak: number, at = 0) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(g); g.connect(out()); o.start(t); o.stop(t + dur + .05);
+  o.connect(g); g.connect(out()); o.start(t); o.stop(t + dur + .05); note(t + dur);
 }
 /** Weight under a transient: low noise through two low passes, fast in and dying over `dur`. No pitch to hear, so a hit
  *  lands as a thump instead of a "boink". f0/f1 set the band (the higher of the two is the corner); a rising pair swells in. */
@@ -188,7 +345,7 @@ function sub(f0: number, f1: number, dur: number, peak: number, at = 0) {
   s.buffer = noiseBuf; a.type = b.type = 'lowpass'; a.Q.value = .5; b.Q.value = .6; a.frequency.value = fc;
   b.frequency.setValueAtTime(up ? fc * .6 : fc, t); b.frequency.exponentialRampToValueAtTime(up ? fc : Math.max(30, fc * .55), t + dur);
   g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + (up ? dur * .7 : .003)); g.gain.exponentialRampToValueAtTime(.0001, t + dur * (up ? 1 : 1.15));
-  s.connect(a); a.connect(b); b.connect(g); g.connect(out()); s.start(t, Math.random() * .5, dur * 1.2 + .05);
+  s.connect(a); a.connect(b); b.connect(g); g.connect(out()); s.start(t, Math.random() * .5, dur * 1.2 + .05); note(t + dur * 1.2);
 }
 /** A breath of filtered noise that swells in and dies away: air, hiss, sand, steam. `f0`→`f1` sweeps the band. */
 function swell(dur: number, f0: number, f1: number, peak: number, at = 0, q = .8, rise = .3) {
@@ -196,12 +353,12 @@ function swell(dur: number, f0: number, f1: number, peak: number, at = 0, q = .8
   const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
   g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + dur * rise); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  s.connect(f); f.connect(g); g.connect(out()); s.start(t, Math.random() * .5, dur + .05);
+  s.connect(f); f.connect(g); g.connect(out()); s.start(t, Math.random() * .5, dur + .05); note(t + dur);
 }
 /** A soft sine bell: quick bloom, a long smooth fall, a quiet octave and fifth above for shine. Tuned sounds for the Veyl. */
 function bell(f: number, dur: number, peak: number, at = 0) { pure(f, f * .998, dur, peak, at); pure(f * 2.001, f * 2, dur * .55, peak * .3, at); pure(f * 3.003, f * 3, dur * .3, peak * .1, at); }
 /** Far away sounds lose their top end before they lose their level. */
-const far = (v: number) => 900 + 13000 * Math.min(1, v) ** 1.6;
+const far = (v: number) => cur?.placed ? 16000 : 900 + 13000 * Math.min(1, v) ** 1.6;   // a placed sound (stage 8b) gets its distance low pass from where it is instead
 /** A soft, low chime for rewards: sine with a quick bloom, no buzz. */
 function chime(f: number, dur: number, peak: number, at = 0) { pure(f, f * .995, dur, peak, at); pure(f * 2, f * 1.99, dur * .6, peak * .25, at); }
 
@@ -219,7 +376,7 @@ const sampled: typeof synth = {
     else if (heavy) { S('step', .24, { rate: .82, lp: 5000, jit: .08 }); S('thud_soft', .14, { rate: 1.2 }); }
     else S('step', .2, { lp: 6000, jit: .1 });
   },
-  crit: () => { S('tink', .26, { rate: 1.15 }); chime(1320, .12, .05); },
+  crit: () => { S('tink', .26, { rate: 1.15 }); },
   streak: (n: number) => { [0, 4, 7, 12].slice(0, Math.min(4, n)).forEach((st, i) => { S('knock', .22, { at: i * .07, rate: Math.pow(2, st / 12), jit: 0 }); chime(440 * Math.pow(2, st / 12), .16, .07, i * .07); }); },
   boom: (v = 1) => { const lp = far(v); S('blast_big', .8 * v, { lp: Math.min(lp, 7000), jit: .04 }); if (v > .3) S('rumble', .2 * v, { at: .03 }); },
   blast: (v = 1) => { const lp = far(v); S('blast_small', .5 * v, { lp, jit: .05 }); S('gun_heavy', .32 * v, { lp, rate: .92 }); },
@@ -230,6 +387,7 @@ const sampled: typeof synth = {
   dash: (v = 1) => { S('whoosh', .45 * v, { lp: far(v), rate: .9 }); S('cloth', .16 * v); },
   charge: (v = 1) => { S('rise', .45 * v, { lp: far(v), rate: .9 }); S('field', .18 * v, { lp: Math.min(far(v), 3000), rate: .8 }); sub(50, 110, .85, .14 * v); },
   ore: () => { S('mine', .42, { jit: .07 }); S('pebble', .22, { at: .045, rate: .85, jit: .12 }); },
+  drop: (v = 1, grade = 0) => { S('metal', .34 * v, { rate: 1.3, lp: far(v) }); S('pebble', .2 * v, { at: .05, lp: far(v) }); if (grade >= 3) [0, 4, 7, grade >= 4 ? 12 : 7].forEach((st, i) => chime(880 * Math.pow(2, st / 12), .32, .1 * v, .06 + i * .075)); },
   bank: () => { S('pour', .42, { rate: .72 }); S('thunk', .4); sub(90, 50, .2, .15); },
   blip: () => { S('ui_tap', .80); S('rocker_soft', .30, { at: .008 }); },
   select: () => { S('ui_tap_firm', .76, { rate: .9 }); S('ui_clip', .27, { at: .015, rate: .8 }); sub(180, 140, .05, .10); },
@@ -253,10 +411,20 @@ const sampled: typeof synth = {
   card: () => { S('thud_soft', .6); S('knock_deep', .3); S('card', .42); },
   alarm: () => { S('bell', .42, { lp: 5000 }); S('bell', .34, { at: .32, rate: .84, lp: 4500 }); },
   callout: () => { S('rocker_soft', .38); S('knock', .18, { rate: 1.4 }); },
-  reload: (dur = 1.5) => {
-    S('mag_out', .4); S('cloth', .1);
-    S('mag_in', .42, { at: dur * .52 }); S('latch', .3, { at: dur * .52 + .02 });
-    S('bolt', .5, { at: dur * .86 }); S('act_light', .28, { at: dur * .86 + .05 });
+  mark: (danger = false) => { S('rocker_soft', .4, { rate: danger ? .8 : 1.2 }); if (danger) { S('bell', .3, { at: .05, rate: 1.3, lp: 5000 }); S('bell', .26, { at: .17, rate: 1.1, lp: 4500 }); } else { chime(880, .16, .06, .01); chime(1174.7, .2, .05, .08); } },
+  count: (n = 3, side = 0) => { if (n > 0) { S('ui_button', .6, { rate: n === 1 ? 1.25 : 1 }); return; } if (side === 1) { chime(523.3, .9, .08); chime(659.3, .9, .07, .02); chime(784, .9, .06, .04); } else if (side === 2) { S('thunk', .5, { rate: .6 }); chime(110, .7, .07, .02); } else { S('bell', .55, { lp: 5200 }); S('metal', .3, { rate: 1.2, at: .02 }); } },
+  // Three steps you hear, spread over the gun's reload time: mag out, mag in, then the bolt (or the ready click). The scattergun is shells
+  // pushed in one by one and a pump; the Long Rifle has a heavy bolt; the rivet pistol is lighter all through. `gun` is the body's kind.
+  reload: (dur = 1.5, gun = GUN.kind) => {
+    if (gun === 'breacher') {
+      for (let i = 0; i < 3; i++) { const t = dur * (.16 + i * .2); S('thunk', .3, { at: t, rate: 1.35 + i * .04, jit: .06 }); S('latch', .2, { at: t + .03, rate: 1.5, jit: .08 }); S('cloth', .06, { at: t - .05 }); }
+      S('slide', .34, { at: dur * .82 }); S('latch', .44, { at: dur * .82 + .12, rate: .9 }); return;
+    }
+    const pistol = gun === 'patch', long = gun === 'longshot', r = pistol ? 1.2 : long ? .9 : 1;
+    S('mag_out', .4, { rate: r }); S('cloth', .1);
+    S('mag_in', .42, { at: dur * .52, rate: r }); S('latch', .3, { at: dur * .52 + .02, rate: r });
+    if (long) { S('act_heavy', .42, { at: dur * .82 }); S('bolt', .5, { at: dur * .82 + .14, rate: .9 }); }
+    else { S('bolt', pistol ? .36 : .5, { at: dur * .86, rate: r }); S('act_light', .28, { at: dur * .86 + .05, rate: r }); }
   },
   rifle: (low = 0) => { S('gun_rifle', .55, { rate: 1 + low * .05, jit: .03 }); S('act_light', .1, { at: .03, rate: 1.1 }); },
   pistol: (low = 0) => { S('gun_pistol', .56, { rate: 1 + low * .05, jit: .03 }); S('act_light', .16, { at: .02, rate: 1.25 }); },
@@ -264,7 +432,33 @@ const sampled: typeof synth = {
   scatter: () => { S('gun_scatter', .78, { jit: .03 }); S('slide', .32, { at: .33 }); S('latch', .44, { at: .47 }); },
   cannon: (v = 1) => { S('gun_cannon', .7 * v, { lp: far(v), jit: .04 }); },
   dry: () => { S('dry', .8); S('off', .3); },
-  kill: () => { S('knock', .45, { rate: .9, jit: .02 }); S('space', .28); chime(660, .14, .05, .03); },
+  // A kill: a deep knock and a short chime. A weak-point kill has its own: a harder knock and a rising pair of bells over it.
+  kill: (weak = false) => {
+    if (!weak) { S('knock', .45, { rate: .9, jit: .02 }); S('space', .28); chime(660, .14, .05, .03); return; }
+    S('knock_hard', .42, { rate: .82, jit: .02 }); S('space', .3); chime(660, .18, .05, .02); bell(990, .4, .05, .06); bell(1480, .55, .04, .13);
+  },
+  // A round going past the player's head: the crack of it, then the hiss falling in pitch as it goes on. Placed left or right by `pan`.
+  whiz: (v = 1, pan = 0, near = 0, at = 0) => withPan(pan, () => {
+    S('crack', (.3 + near * .35) * v, { at, rate: 1.3 + near * .4, jit: .08, lp: 6500 + near * 4000 });
+    swell(.2 - near * .06, 5600 + near * 2400, 1500, (.08 + near * .1) * v, at + .004, 1.3, .18);
+    if (near > .55) S('swish', .1 * v, { at: at + .01, rate: 1.7, lp: 7000 });
+  }),
+  whine: (v = 1) => { S('tink', .16 * v, { rate: 2.1, jit: .2, lp: far(v) }); swell(.34, 3600 + Math.random() * 1400, 1000, .09 * v, .03, 7, .12); },
+  // Brass: a thin tink when it lands, a smaller one when it bounces. A scattergun shell is a hollow plastic knock.
+  brass: (at = .4, kind = 0) => {
+    if (kind === 2) { S('knock', .09, { at, rate: 1.9, jit: .12, lp: 5000 }); S('knock', .04, { at: at + .11, rate: 2.1, jit: .12, lp: 4000 }); return; }
+    const r = (kind === 1 ? 1.45 : 1.9) + Math.random() * .4; S('tink', .07, { at, rate: r, jit: .1, lp: 9000 }); S('tink', .035, { at: at + .08 + Math.random() * .06, rate: r * 1.08, jit: .1, lp: 8000 });
+  },
+  // The shot's tail. Near a wall or a rock: a quick slap of it coming back. Out in the open: a long low roll off the far ground.
+  tail: (close = 0, kind = 0) => {
+    const big = kind === 1 || kind === 2 || kind === 3, k = big ? 1.4 : kind === 4 ? .7 : 1;
+    if (close > .05) { S('crack_tail', .12 * k * (.4 + close * .6), { at: .03 + (1 - close) * .05, rate: big ? .8 : .95, lp: 3200 + close * 1500, jit: .06 }); S('knock', .05 * k * close, { at: .035 + (1 - close) * .05, rate: .7, lp: 1800 }); }
+    if (close < .95) { swell(big ? 1.1 : .8, big ? 520 : 680, 160, .05 * k * (1 - close), .07, .7, .12); S('crack_tail', .07 * k * (1 - close), { at: .14, rate: .7, lp: 1500, jit: .05 }); }
+  },
+  // A heartbeat: two soft thumps, no pitch.
+  heart: (v = 1) => { sub(70, 34, .14, .16 * v); sub(64, 30, .12, .11 * v, .2); },
+  // The bell for weak-point hits in a row: a whole tone higher for each, up to six.
+  chain: (n = 1) => { const f = 880 * Math.pow(2, 2 * (Math.max(1, Math.min(6, n)) - 1) / 12); bell(f, .45, .13); },
   win: () => { [523, 659, 784, 1046].forEach((f, i) => { chime(f / 2, .5, .12, i * .14); S('knock', .2, { at: i * .14, rate: f / 523, jit: 0 }); }); S('bell', .3, { at: .56, lp: 6000 }); },
   lose: () => { [392, 330, 262, 196].forEach((f, i) => chime(f / 2, .55, .18, i * .18)); S('knock_deep', .4, { at: .72 }); },
   impact: (v = 1, kind = 0, heavy = false) => {
@@ -281,6 +475,8 @@ const sampled: typeof synth = {
     else if (kind === 1) { S('pebble', .34 * v, { lp, rate: 1.15, jit: .2 }); S('knock', .14 * v, { lp, rate: 1.6, jit: .15 }); }
     else if (kind === 2) { S('tink', .3 * v, { lp, rate: 1.1, jit: .2 }); S('metal', .2 * v, { lp, rate: 1.5, jit: .15 }); if (Math.random() < .35) swell(.18, 3400 + Math.random() * 900, 1300, .05 * v, .01, 5, .08); }
     else if (kind === 3) { S('glass', .22 * v, { lp, rate: 1.7, jit: .15 }); S('tink', .2 * v, { lp, rate: 1.3, jit: .15 }); }
+    else if (kind === 5) { S('knock', .26 * v, { lp, rate: 1.35, jit: .15 }); S('crunch', .12 * v, { lp: Math.min(lp, 4000), rate: 1.6, jit: .15 }); }
+    else if (kind === 6) { S('splash', .26 * v, { lp, rate: 1.3, jit: .15 }); S('goo', .12 * v, { lp: Math.min(lp, 3000), rate: 1.2, jit: .15 }); }
     else { S('slice', .22 * v, { lp: Math.min(lp, 3200), rate: .7, jit: .15 }); S('punch', .2 * v, { lp: Math.min(lp, 3000), rate: .7 }); }
   },
   bodyfall: (v = 1, kind = 0) => {
@@ -300,26 +496,83 @@ const sampled: typeof synth = {
     S('punch_heavy', (big ? .55 : .38) * v, { lp, rate: big ? .7 : .9 }); S('slice', (big ? .34 : .22) * v, { lp, rate: .55, jit: .12 }); S('crunch', (big ? .4 : .18) * v, { lp: 2200, rate: .6 });
     if (big) { S('pour', .3 * v, { lp: 2600, rate: .8, at: .05 }); sub(100, 36, .25, .3 * v); }
   },
+  // ---- stage 8b
+  // A footstep, one set per side. `v` the level, `side` 0 Ironhold (a boot on grit), 1 Veyl (a glassy tap), 2 Gloam (a click of claws on a
+  // wet pad); `w` the body's weight (0 light, 1 ordinary, 2 heavy: lower, with a thump under it); `gait` as STEPK.
+  stepAt: (v = 1, side = 0, w = 1, gait = 0) => {
+    const k = v * STEPK[gait], r = (w === 2 ? .72 : w === 0 ? 1.12 : .94) * (gait === 1 ? 1.06 : 1), big = w === 2, thud = big || gait === 3;
+    if (gait === 4) { swell(.6, side === 1 ? 5200 : side === 2 ? 1000 : 2600, side === 2 ? 380 : 900, .14 * v, 0, side === 1 ? 2.2 : .9, .12); S(side === 2 ? 'squelch' : side === 1 ? 'glass' : 'dirt', .12 * v, { rate: .7, lp: 5000 }); return; }
+    if (side === 1) { S('tink', .38 * k, { rate: 1.6 * r, jit: .12, lp: 9000 }); S('glass', .15 * k, { rate: 1.9 * r, jit: .12, lp: 7000, at: .004 }); if (thud) { bell(big ? 330 : 520, .3, .025 * k); sub(150, 60, .1, .14 * k); } }
+    else if (side === 2) { S('knock', .057 * k, { rate: 1.9 * r, jit: .15, lp: 5000 }); S('squelch', .095 * k, { rate: 1.25 * r, jit: .15, lp: 3000, at: .012 }); if (thud) sub(90, 40, .14, .22 * k); }
+    else { S('step', .21 * k, { rate: r, jit: .1, lp: 6000 }); S('pebble', .06 * k, { rate: 1.2 * r, jit: .2, lp: 5000, at: .01 }); if (big) { S('stomp', .4 * k, { rate: .9 }); S('plate', .08 * k, { rate: .6 }); sub(70, 32, .18, .26 * k); } else if (gait === 3) S('thud_soft', .28 * k, { rate: 1.1 }); }
+  },
+  // The kill confirm, one step up LADDER for each kill within 4 s (`n` 1 to 5), in the killer's side's own timbre: Ironhold a ringing piece
+  // of metal, the Veyl a glass chime, the Gloam a wet crack. A weak-point kill lays a brighter bell and a tink over it.
+  confirm: (n = 1, weak = false, side = 0) => {
+    const up = LADDER_UP(n);
+    if (side === 1) { bell(784 * up, .5, .09); S('glass', .14, { rate: 1.3 * up, jit: .02 }); S('space', .2); }
+    else if (side === 2) { S('crunch', .1, { rate: .9 * up, jit: .02 }); S('squelch', .2, { rate: 1.1 * up, jit: .02 }); sub(140, 60, .1, .05); chime(392 * up, .2, .035, .02); }
+    else { S('metal', .28, { rate: 1.15 * up, jit: .02 }); S('knock', .3, { rate: .9 * up, jit: .02 }); chime(587 * up, .22, .05, .01); }
+    if (weak) { bell(1568 * up, .45, .045, .05); S('tink', .18, { rate: 1.6 * up, at: .03, jit: .02 }); }
+  },
+  // A body's state cue. `what` 0: its guard broke (a Veyl shield gone, Ironhold plate down to half health, a Gloam hide split at half);
+  // 1: it has started to grow back (a soft rising tone); 2: the shooter's own quieter mark of somebody else's break.
+  guard: (side = 0, what = 0) => {
+    const m = what === 2 ? .7 : 1;
+    if (what === 1) { if (side === 1) { swell(.7, 600, 2400, .2, 0, 3, .85); pure(440, 880, .6, .12); } else if (side === 2) { sub(60, 120, .5, .06); S('squelch', .12, { rate: .7, at: .05 }); S('goo', .09, { rate: .8, at: .2 }); } else { S('ratchet', .2, { rate: 1.2 }); chime(330, .4, .03, .08); chime(495, .4, .025, .2); } return; }
+    if (side === 1) { S('glass', .48 * m, { rate: .8 }); S('shimmer', .28 * m, { rate: 1.2 }); S('crunch', .08 * m, { rate: 1.4 }); bell(1175, .5, .05 * m, .02); sub(160, 60, .2, .2 * m); }
+    else if (side === 2) { S('crunch', .14 * m, { rate: .8 }); S('squelch', .18 * m, { rate: .9 }); S('slice', .18 * m, { rate: .6 }); sub(110, 45, .2, .07 * m); }
+    else { S('plate', .48 * m, { rate: 1.25 }); S('metal', .32 * m, { rate: 1.5 }); S('tink', .18 * m, { rate: 1.1, at: .02 }); chime(1046, .35, .045 * m, .01); }
+  },
 };
+/** Which gun the player is holding (a body kind), so a reload sounds like that gun's. Set every first-person frame (hitfx.ts). For show only. */
+export const GUN = { kind: '' };
 /** Every sound effect. Plays the sampled set once it has decoded, the synthesised one until then. */
 export const soundsReady = () => ready;
 /** Both sets, for the sound board (tools/sfx/board.ts). */
 export const sets = { synth, sampled };
-/** World sounds placed by where game.vol last looked. A call at full volume is the player's own and stays centred. */
-const PLACED = new Set(['trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place']);
+/** World sounds placed by where game.vol last looked (or placeNext). A call whose level is well above the mark's own (more than half
+ *  again) is not about that spot (the player's own sound, made right after a mark for something else) and stays centred. */
+const PLACED = new Set(['whine', 'trained', 'hatch', 'spit', 'bite', 'shot', 'turret', 'slash', 'ko', 'boom', 'blast', 'zap', 'dash', 'charge', 'impact', 'ricochet', 'bodyfall', 'shatter', 'splat', 'clang', 'throw', 'callout', 'blip', 'built', 'place', 'drop', 'step', 'stepAt']);
+/** How much louder than its caller's own curve a placed sound may come out (a class that carries further than game.vol's 90 m). */
+const LIFT = 12;
+/** One call of a sound effect, as the listener hears it (stage 8b). Headless, or in a silent copy of the game, it is the plain call. */
+function play(k: string, f: (...a: any[]) => any, a: any[]) {
+  if (!ctx || !master || !level) return f(...a);
+  const s = spot, v = typeof a[0] === 'number' ? a[0] : -1;
+  if (s && PLACED.has(k) && (v < 0 || v <= s.v0 * 1.5 + .02)) {
+    spot = null;
+    if (!earFP) { const pan = panOf(s.x, s.z); return inVoice(k, v < 0 ? .5 : v, null, () => withPan(v >= .999 ? 0 : pan, () => f(...a))); }   // the command view: as before
+    if (v >= 0 && s.v0 <= 1e-4) return;   // the caller's own curve says nothing reaches here
+    const p = where(s.x, s.y, s.z, CLS[k] || 'world'); HEARD.fn?.(k, p);   // subtitles (src/subs.ts)
+    // The call's own level is a share of its caller's curve (v / v0); the listener's curve for its class takes that curve's place.
+    if (v >= 0) p.gain *= Math.min(LIFT, levelAt(CLS[k] || 'world', p.d) / s.v0);
+    const pri = p.gain * (v >= 0 ? v : .5); if (pri < .002) return;
+    return inVoice(k, pri, p, () => f(...a));
+  }
+  return inVoice(k, OWN, null, () => f(...a));   // the player's own sounds and the interface: never give way, and not counted
+}
 export const sfx: typeof synth = new Proxy(synth, { get: (t, k: string) => {
-  const f = (ready ? sampled : t)[k as keyof typeof synth] as any, p = spot; spot = null;
-  if (p === null || !PLACED.has(k)) return f;
-  return (...a: any[]) => withPan(typeof a[0] === 'number' && a[0] >= .999 ? 0 : p, () => f(...a));
+  const f = (ready ? sampled : t)[k as keyof typeof synth] as any; if (typeof f !== 'function') return f;
+  if (k === 'reload') return (...a: any[]) => { stopReload(); const r = grab = { src: [], timers: [] }; try { return play(k, f, a); } finally { grab = null; reloading = r; } };
+  // The mark is read when the sound is called, not when it is looked up: `sfx.zap(g.vol(p))` looks up zap before g.vol makes the mark.
+  return (...a: any[]) => play(k, f, a);
 } });
+/** Plays `f` (a cast or a wind-up from src/sound-abilities.ts) as a world sound from (x, y, z). `v0` is the level the caller gave it for
+ *  that distance; `f` is called with the level. In the command view only the old left-right place is used. */
+export function playAt(x: number, y: number, z: number, v0: number, f: (v: number) => void, cls: HearCls = 'world') {
+  if (!ctx || !master || !level) return; if (!earFP) { const pan = panOf(x, z); inVoice('at', v0, null, () => withPan(pan, () => f(Math.min(1, v0)))); return; }
+  const p = where(x, y, z, cls); HEARD.fn?.('at:' + cls, p); if (v0 > 1e-4) p.gain *= Math.min(LIFT, levelAt(cls, p.d) / v0); const pri = p.gain * Math.min(1, v0); if (pri < .002) return;
+  inVoice('at', pri, p, () => f(Math.min(1, v0)));
+}
 /** Plays `play` into an offline context and returns what it made: for checking sounds without ears (tools/sfx/render.mjs). */
-export async function renderOffline(secs: number, play: () => void): Promise<AudioBuffer | null> {
+export async function renderOffline(secs: number, run: () => void): Promise<AudioBuffer | null> {
   if (!ready) return null; const keep = { ctx, master, noiseBuf, level, PAN }, oc = new OfflineAudioContext(2, Math.ceil(secs * 48000), 48000);
   const m = oc.createGain(), warm = oc.createBiquadFilter(), soft = oc.createBiquadFilter(), comp = oc.createDynamicsCompressor();
   m.gain.value = .5; warm.type = 'lowshelf'; warm.frequency.value = 140; warm.gain.value = 3; soft.type = 'highshelf'; soft.frequency.value = 7000; soft.gain.value = -3;
   comp.threshold.value = -14; comp.ratio.value = 4; comp.knee.value = 12; m.connect(warm); warm.connect(soft); soft.connect(comp); comp.connect(oc.destination);
-  ctx = oc as unknown as AudioContext; master = m; level = 1; PAN = 0; outs.clear(); voiceT = 0;
-  try { play(); } finally { ctx = keep.ctx; master = keep.master; level = keep.level; PAN = keep.PAN; outs.clear(); }
+  ctx = oc as unknown as AudioContext; master = m; level = 1; PAN = 0; outs.clear(); voiceT = 0; voices.length = 0; const fp = earFP; earFP = false;
+  try { run(); } finally { ctx = keep.ctx; master = keep.master; level = keep.level; PAN = keep.PAN; outs.clear(); voices.length = 0; earFP = fp; }
   return oc.startRendering();
 }
 /** A looping take (an engine, a bed of crickets) whose level, place and speed are eased every frame. Silent until `set`. */
@@ -338,8 +591,38 @@ export function loop(name: string, lp = 16000): Loop | null {
 /** The wind bed's level (1 is a normal breeze), set from the weather each frame. */
 export function setWind(x: number) { if (ctx && windG) windG.gain.setTargetAtTime(.035 * Math.max(.2, Math.min(3, x)) * (level ? 1 : 0), ctx.currentTime, .8); }
 /** The building blocks, for the sound sets in other files (sound-abilities.ts). */
-export const kit = { S, sub, pure, swell, bell, chime, far, withPan, ready: () => ready, has: (n: string) => !!bank[n] };
+export const kit = { S, sub, pure, swell, bell, chime, far, withPan, playAt, placeNext, ready: () => ready, has: (n: string) => !!bank[n] };
+/** For test/hear.ts only: runs the sound system on a stand-in AudioContext `c` (none again with null), with a bank of one take per name in
+ *  `names` so the sampled set plays. The game never calls it. */
+export function testAudio(c: AudioContext | null, names: string[] = []) {
+  for (const k in bank) delete bank[k]; voices.length = 0; spot = null; cur = null; outs.clear(); wallMemo.clear(); ctx = c;
+  if (!c) { master = null; dull = null; ready = false; return; }
+  master = c.createGain(); dull = c.createBiquadFilter(); noiseBuf = c.createBuffer(1, 4800, 48000); level = 1;
+  for (const n of names) { const b = c.createBuffer(1, 4800, 48000); (b as any).tag = n; bank[n] = [b]; } ready = names.length > 0;
+}
+/** The voices playing now, loudest first (for the tests). */
+export const playingVoices = () => voices.filter(v => !ctx || v.end >= ctx.currentTime).map(v => ({ name: v.name, pri: v.pri })).sort((a, b) => b.pri - a.pri);
 
+// ---- seat (stage 9b): the hum of a driven vehicle or flier. Show only. Nobody has listened to these yet: they are built from reading what
+// each should be. An engine is a low saw through a low pass that rises with speed; a hover a softer triangle with a slow beat; wings a
+// filtered noise that throbs at the wingbeat. One loop per split-screen seat; `kind` 'none' fades it out.
+const hums: ({ o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; n: AudioBufferSourceNode; ng: GainNode; kind: string } | null)[] = [null, null];
+export function seatHum(kind: 'engine' | 'hover' | 'wing' | 'none', speed: number, base = 55, time = 0) {
+  if (!ctx || !master) return; const t = ctx.currentTime, h0 = hums[seat];
+  if (kind === 'none' || !level) { if (h0) { h0.g.gain.setTargetAtTime(.0001, t, .1); h0.ng.gain.setTargetAtTime(.0001, t, .1); } return; }
+  let h = h0; if (!h) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), n = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.Q.value = 1.2; g.gain.value = .0001; ng.gain.value = .0001; nf.type = 'bandpass'; nf.frequency.value = 380; nf.Q.value = .8;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(master); n.buffer = noiseBuf; n.loop = true; n.connect(nf); nf.connect(ng); ng.connect(master); o.start(); o2.start(); n.start();
+    h = hums[seat] = { o, o2, f, g, n, ng, kind };
+  }
+  const k = Math.max(0, Math.min(1.5, speed)), beat = kind === 'wing' ? .5 + .5 * Math.sin(time * 26) : kind === 'hover' ? .85 + .15 * Math.sin(time * 5) : 1;
+  h.o.frequency.setTargetAtTime(base * (1 + .6 * k), t, .12); h.o2.frequency.setTargetAtTime(base * (kind === 'hover' ? 2.01 : 1.5) * (1 + .4 * k), t, .12); h.f.frequency.setTargetAtTime(260 + 900 * k, t, .12);
+  h.g.gain.setTargetAtTime((kind === 'wing' ? .012 : kind === 'hover' ? .03 : .045) * (.55 + .45 * k) * beat * level, t, .06);
+  h.ng.gain.setTargetAtTime((kind === 'wing' ? .05 : kind === 'hover' ? .02 : .01) * (.4 + .6 * k) * beat * level, t, .05);
+}
+/** A seat's brake or a flier's sharp climb: a short scrape (engine) or a puff of air (hover and wings). Show only. */
+export function seatCue(kind: 'brake' | 'lift', vol = 1) { if (kind === 'brake') { noise(.22, 1400, .14 * vol, 'bandpass'); tone(180, 90, .2, .05 * vol, 'sawtooth'); } else { noise(.3, 600, .1 * vol, 'lowpass'); } }
 export function drillSound(on: boolean, biting: boolean) {
   if (!ctx || !master || !level) return;
   if (on && !drillOsc) { drillOsc = ctx.createOscillator(); drillGain = ctx.createGain(); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 1.5; drillOsc.type = 'sawtooth'; drillGain.gain.value = .0001; drillOsc.connect(lp); lp.connect(drillGain); drillGain.connect(master); drillOsc.start(); }

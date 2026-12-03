@@ -121,9 +121,24 @@ void main(){ vUv=uv*uRep;
 #endif
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
-uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
+uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uFill,uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
 uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
+#ifdef FIG
+// A body (a figure with its own painted picture, src/meshes.ts) is drawn to read clean against the ground at fighting range: see READ.
+uniform vec4 uFigFar,uFigFar2,uFigBand,uFigRim,uFigShade; uniform float uFigBias,uFigFog,uFigShadeC;   // uFigBand: lightness aimed at, how far toward it, colour, floor; uFigShade: READ.shade
+#ifdef ACC
+uniform vec4 uFigAcc; uniform float uFigAccG;   // the side's accent (on the head and halo): its colour and how far the paint goes to it, and how much it lights itself
+#endif
+#endif
+#if defined(GROUND)||defined(CLIFF)||defined(BLOOM)
+// In the band where bodies are fought (READ.ground: from x metres, full by y, easing off again from z) the ground's own pattern is
+// drawn quieter, w being how much: its ink and the contrast of its patches eased, its colour held back, so a body stands on a calmer
+// page there. Underfoot (under x) it stays as rich as it is.
+uniform vec4 uGndBand;
+float gndK(){ float d=length(vP); return smoothstep(uGndBand.x,uGndBand.y,d)*(1.-smoothstep(uGndBand.z,uGndBand.z*2.,d))*uGndBand.w; }
+vec3 gndBand(vec3 c){ float k=gndK(); return mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.-.3*k); }
+#endif
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
 #endif
@@ -159,8 +174,8 @@ vec3 groundAt(vec2 p){
   float n1=vnoise(w*.028)*.62+vnoise(w*.075+3.)*.38, a1=fwidth(n1)+.0004;
   float dr=vnoise(vec2(w.x*.02+w.y*.012,w.y*.11-w.x*.05)+60.), a2=fwidth(dr)+.0004;
   vec3 sand=vec3(.75,.56,.4), earth=vec3(.63,.43,.305), deep=vec3(.47,.31,.235), pale=vec3(.79,.63,.455), inkc=vec3(.2,.1,.09);
-  float eM=smoothstep(.55-a1,.55+a1,n1), dM=smoothstep(.68-a1,.68+a1,n1), pM=smoothstep(.74-a2,.74+a2,dr)*(1.-eM);
-  vec3 c=mix(mix(mix(sand,earth,eM),deep,dM),pale,pM); float ink=0.;
+  float eM=smoothstep(.55-a1,.55+a1,n1), dM=smoothstep(.68-a1,.68+a1,n1), pM=smoothstep(.74-a2,.74+a2,dr)*(1.-eM), gq=1.-.55*gndK();
+  vec3 c=mix(mix(mix(sand,earth,eM*gq),deep,dM*gq),pale,pM*gq); float ink=0.;
   // a pen line round each patch, lifted off the page here and there
   float brk=smoothstep(.36,.5,vnoise(p*.21+9.));
   ink=max(ink,(1.-smoothstep(.05,.05+fw,abs(n1-.55)/a1*fw))*brk*clamp(.1/fw,0.,1.));
@@ -200,7 +215,7 @@ vec3 groundAt(vec2 p){
     c=mix(c,hh.x>.5?pale*1.04:earth*.92,(1.-smoothstep(rad-fw*.5,rad+fw*.5,r))*pf*on);
     ink=max(ink,(1.-smoothstep(.014,.014+fw,abs(r-rad)))*pf*on*clamp(.03/fw,0.,1.)*(.35+.65*smoothstep(-.2,.6,dd.x-dd.y)/1.)); }
   c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
-  return mix(c,inkc,ink*.78);
+  return mix(c,inkc,ink*.78*(1.-.65*gndK()));
 }
 #endif
 #ifdef CLIFF
@@ -230,7 +245,7 @@ vec3 cliffAt(vec3 w, vec3 wn){
   // weather: grain, and long stains running down
   col*=(.93+.14*vnoise(vec2(u*.9,w.y*2.4)))*(.9+.2*vnoise(vec2(u*.45,w.y*.05)+3.));
   col=mix(col,vec3(.86,.62,.42)*(.95+.1*vnoise(w.xz*1.3)),smoothstep(.55,.75,wn.y));
-  return mix(col,inkc,ink*.85*(.4+.6*far));
+  return mix(col,inkc,ink*.85*(.4+.6*far)*(1.-.65*gndK()));
 }
 #endif
 #ifdef BLOOM
@@ -247,7 +262,7 @@ vec4 bloomAt(vec2 p, float e){
   col*=.84+.24*smoothstep(0.,.3,c.x)*near+.1*(1.-near);
   col*=.9+.2*vnoise(p*.16+3.);
   float gn=vnoise(w*1.1+7.), gw=.018+.045*gn, g=(1.-smoothstep(gw,gw+fw*.6,c.x))*clamp(gw*5./(fw*.6),0.,1.);
-  col=mix(col,inkc,g*(.35+.6*smoothstep(.3,.55,gn)));
+  col=mix(col,inkc,g*(.35+.6*smoothstep(.3,.55,gn))*(1.-.6*gndK()));
   // short veins on the bigger pads
   { vec2 q=w*2.6; float v=abs(fract(q.x+q.y*.4+vnoise(q*.7)*1.3)-.5), on=step(.55,c.y)*smoothstep(.1,.2,c.x)*smoothstep(.45,.6,vnoise(q*.45+20.));
     col=mix(col,col*.62,(1.-smoothstep(.035,.035+fw*2.6,v))*on*near); }
@@ -268,17 +283,38 @@ vec4 bloomAt(vec2 p, float e){
 #endif
 void main(){
   vec3 n=normalize(vN); vec3 wn=normalize(vWn); if(!gl_FrontFacing){ n=-n; wn=-wn; }
+  float fl2=0.;   // how far a small far body is drawn as flat shapes (READ.far2; bodies only)
 #ifdef GROUND
   vec3 base=uColor*groundAt(vW.xz);
   // Under the grade the ground goes dusty: paler and a third less orange, so the dark things standing on it read against it.
   base=mix(base,vec3(dot(base,vec3(.3,.59,.11)))*vec3(1.12,1.03,.93),.34*uGrit)*mix(vec3(1.),vec3(.97,.95,.95),uGrit);
+  base=gndBand(base);
 #elif defined(CLIFF)
   vec3 base=uColor*cliffAt(vW,wn);
   base=mix(base,vec3(dot(base,vec3(.3,.59,.11)))*vec3(1.08,1.,.95),.3*uGrit)*mix(vec3(1.),vec3(.84,.79,.8),uGrit);
+  base=gndBand(base);
 #elif defined(BLOOM)
   float be=vUv.x+(vnoise(vW.xz*.5)-.5)*.2+(vnoise(vW.xz*1.6+4.)-.5)*.1+(vnoise(vW.xz*5.+9.)-.5)*.035, bfe=max(fwidth(be),1e-4), ba=clamp((1.-be)/bfe+.5,0.,1.);
   if(ba<=0.) discard;
-  vec4 bl=bloomAt(vW.xz,be); vec3 base=uColor*bl.rgb;
+  vec4 bl=bloomAt(vW.xz,be); vec3 base=gndBand(uColor*bl.rgb);
+#elif defined(FIG)
+  // Far off, the painted picture gives way to its own blurred self (a small mip level): the brush marks that read up close would
+  // only shimmer at thirty metres, and the body becomes a few clean flat shapes in its own colours instead.
+  float figD=length(vP), figF=smoothstep(uFigFar.x,uFigFar.y,figD)*uFigFar.z;
+  vec3 tx=texture2D(uMap,vUv).rgb; if(figF>0.) tx=mix(tx,texture2D(uMap,vUv,uFigBias).rgb,figF);
+  // and once it is only a few dozen pixels tall (measured in metres at 900 lines, so a bigger screen keeps detail further out) it goes to
+  // flat region colours: the paint's smallest levels, no strokes, no shine, its creases and pools of black eased, only its light and shade left
+  fl2=smoothstep(uFigFar2.x,uFigFar2.y,figD/max(uPx,.1))*uFigFar2.w*step(.001,uFigFar.z)*(1.-min(1.,uEmis+vEm)); if(fl2>0.) tx=mix(tx,texture2D(uMap,vUv,uFigFar2.z).rgb,fl2);
+  vec3 base=uColor*tx;
+  // Each side keeps its bodies in a band of lightness of its own (READ.band): the paint is taken toward a mid value and the colour
+  // held up, so a body is never the same lightness as the ground it walks on. Glowing parts are left alone.
+  { float bl=dot(base,vec3(.3,.59,.11)), tl=max(mix(bl,uFigBand.x,uFigBand.y),uFigBand.w), gw=1.-min(1.,uEmis+vEm); tl=mix(bl,tl,gw); float sc=min(tl/max(bl,1e-4),3.);
+    base=clamp(base*sc+vec3(max(0.,tl-bl*sc)),0.,1.); bl=dot(base,vec3(.3,.59,.11)); base=clamp(mix(vec3(bl),base,mix(1.,uFigBand.z,gw)),0.,1.);
+#ifdef ACC
+    // the side's one bright accent, on the same part of every body of that side: the paint's own light and dark kept, its colour the accent's
+    base=mix(base,clamp(uFigAcc.rgb*(.5+.9*bl),0.,1.),uFigAcc.w*gw);
+#endif
+  }
 #else
   vec3 base=uColor*texture2D(uMap,vUv).rgb;
 #endif
@@ -292,6 +328,7 @@ void main(){
 #else
   float nz=vnoise(vW.xz*2.3+vW.y*1.9)-.5;
 #endif
+  nz*=1.-fl2;
   float t=dot(n,normalize(vL))+nz*.24; t=mix(t,1.,uFlat*.6);
 #ifdef VM
   // The thing in your hands is lit like a hero prop: its own light over your left shoulder, and your own body never shades it.
@@ -305,17 +342,20 @@ void main(){
   // ky is how strong the key light is this hour: with none, nothing is lit and nothing is in shadow, and the inker's shading eases off
   float lit=smoothstep(-.03,.03,t)*smoothstep(.3,.7,sh)*ky, hi=smoothstep(.74,.78,t)*sh*ky, dk=mix(.35,1.,ky), deep=(1.-smoothstep(-.6,-.54,t))*dk;
   vec3 shc=base*mix(vec3(.36,.3,.48),vec3(.27,.228,.325),uGrit)+mix(vec3(.02,.01,.055),vec3(.016,.01,.036),uGrit);
+  // Fill: light thrown back off the ground into the shade. Only things seen from a stride away on any side ask for it (the cover kit);
+  // they keep more of their paint in the shade, and the inker's deep hatching and spotted blacks ease off to match. 0 for everything else.
+  shc=mix(shc,base*vec3(.7,.66,.8),uFill); deep*=1.-uFill*.8;
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
   col=mix(col,min(base*1.2+vec3(.08,.07,.03),vec3(1.)),hi*.75*(1.-uFlat));
   // Inside each flat tone the form still turns a little, the way their painters grade a panel by hand, and hard things take a
   // streak of shine where the sun glances off them.
-  { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat));
+  { float soft=smoothstep(-.55,.95,t); col*=mix(1.,.66+.46*soft,uGrit*(1.-uFlat)*(1.-uFill*.5));
     float shn=uShine+vSh; vec3 hv=normalize(normalize(vL)+normalize(-vP)); float sp=pow(max(dot(n,hv),0.),mix(6.,70.,shn));
-    col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22)); }
+    col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22))*(1.-fl2); }
   // A sculpted model says where it tucks in and where it stands proud. Tucks take the dark an inker lays into a fold, down to a
   // near-black line at the bottom of the crease, and proud edges catch a little light.
-  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6);
+  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82*(1.-fl2*.75)); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6*(1.-fl2));
   col=mix(col,min(base*1.22+vec3(.07,.06,.04),vec3(1.)),smoothstep(.2,.85,-vCav)*.4*lit);
   // Shading strokes are drawn on the thing, not on the screen, so they stay put when it or you move. They are laid out in its own
   // space on whichever side faces most squarely, and step down a size with distance so they stay about nine pixels apart.
@@ -330,18 +370,32 @@ void main(){
   float l2=(1.-smoothstep(.13,.13+aw,abs(q2-i2)))*br2*mix(1.,1.-fr,mod(i2,2.));
   float term=smoothstep(-.42,-.3,t)*(1.-smoothstep(-.05,.03,t))*dk;
   float cst=smoothstep(-.03,.03,t)*(1.-smoothstep(.3,.7,sh))*ky;
-  float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2;
-  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch);
+  float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2, hkF=uHatch;
+#ifdef FIG
+  hkF*=(1.-figF*uFigFar.w)*(1.-fl2);   // and the shading strokes ease off with the picture, so far bodies are not covered in screen-sized hatching
+#endif
+  col=mix(col,col*.4,clamp(hatch,0.,1.)*hkF);
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
-  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
+  col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uFill)*(1.-fl2*.7));
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
   float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
   { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
+#ifdef FIG
+  // A body in shade keeps a lowest light (READ.shade, first person only): never darker than its own paint times (part of) the shade's colour times
+  // a share that grows from near up close to far at range, so at forty to sixty metres in shadow its paint colours still read.
+  { float sk=mix(uFigShade.x,uFigShade.y,smoothstep(uFigShade.z,uFigShade.w,figD)); col=max(col,base*mix(vec3(1.),uAmbT,uFigShadeC)*sk); }
+#endif
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
+#endif
+#ifdef FIG
+  // A body takes a firmer edge of light on the side toward the key light, wider as it gets further off so it still covers a pixel or two at
+  // thirty metres, and held back up close where the drawing itself does the work.
+  { vec3 Lr=normalize(vL); float rf=clamp((figD-uFigRim.z)/(uFigRim.w-uFigRim.z),0.,1.), lo=mix(.62,.42,rf);
+    col+=smoothstep(lo,lo+.1,fres)*smoothstep(-.3,.3,dot(n,Lr))*smoothstep(.1,.5,sh)*mix(uFigRim.x,uFigRim.y,rf)*max(ky,.35)*uRimC*(base*.4+.3); }
 #endif
   // Lamps, fires and crystals each throw a pool of light with a hard-edged heart, the way a comic paints lamplight.
   { vec3 pl=vec3(0.); for(int i=0;i<8;i++){ if(i>=uPLn) break; vec3 dl=uPLp[i].xyz-vW; float r=uPLp[i].w, dd=dot(dl,dl);
@@ -350,6 +404,8 @@ void main(){
     pl=min(pl,vec3(1.05,.92,.8)); col=col*(1.-.55*clamp(max(pl.r,max(pl.g,pl.b)),0.,1.))+(base*1.12+.03)*pl; }
 #ifdef BLOOM
   float em=min(1.,uEmis+vEm+bl.a*.8);
+#elif defined(ACC)
+  float em=min(1.,uEmis+vEm+uFigAccG);   // an accent half lights itself, so it still reads in the shade and at dusk
 #else
   float em=min(1.,uEmis+vEm);
 #endif
@@ -360,6 +416,9 @@ void main(){
   float d=length(vP); vec3 fc=mix(uFog,uFogS,pow(max(dot(vP/d,normalize(vL)),0.),3.));
   float e0=exp(-.16*max(cameraPosition.y,0.)), e1=exp(-.16*max(vW.y,0.)), dy=vW.y-cameraPosition.y, hk=abs(dy)<.05?e0:(e0-e1)/(.16*dy);
   float od=isOrthographic?d*uFogK*min(uFogD,1.3):d*(uFogK*uFogD+uMist*hk*step(1e-6,uFogK));
+#ifdef FIG
+  od*=uFigFog;   // a body takes less of the air than the land behind it (READ.fog), so at fighting range it stands clear of the hazy distance
+#endif
   col=mix(col,fc,(1.-exp(-od))*.92*(1.-em*.6));
 #endif
 #ifdef BLOOM
@@ -369,15 +428,60 @@ void main(){
   gl_FragColor=vec4(col,uOpacity*(1.-min(em,1.)*.9));
 #endif
 }`;
+/** How bodies are made to read against the ground in first person (stage 8a). Every number here is for show: the match never reads them.
+ *  far: the painted picture gives way to its blurred self from `start` to `end` metres (`amt` how far, `bias` how many mip levels down),
+ *    and the shader's own shading strokes ease off by `hatch` with it.
+ *  far2: a small far body (from `start` to `end` metres, as measured at 900 lines: at 720 lines that is 0.8 of it) goes to flat region colours,
+ *    `bias` mip levels down (glowing parts keep their paint), its strokes, shine and creases gone and its spotted blacks eased, by `amt`.
+ *  ink: the drawn outline of a body keeps `min` to `max` pixels (at 900 lines) from 5 m out to 60 m and fades only to `keep` far off;
+ *    the fine crease lines inside a body fade out from `crease0` to `crease1` metres.
+ *  band: per side (0 Ironhold, 1 Veyl, 2 Gloam), the lightness `l` a body's paint is drawn toward, by `k`, its colour times `sat`,
+ *    and `lift` (lightness added to the darks, so a dark body is not a hole in the page).
+ *  rim: a body's edge of light toward the key light, `near` strength at `d0` metres and `far` strength from `d1` metres.
+ *  ground: the ground's pattern drawn quieter from `from` metres, fully by `full`, easing off again past `to`, by `amt`.
+ *  fog: how much of the air's haze a body takes, against the land's 1 (first person only).
+ *  accent: per side, the one bright accent every body of that side wears on its head (and a Veyl body's halo): colour `c` (linear 0..1),
+ *    `k` how far the paint goes to it, `glow` how much it lights itself.
+ *  edge: a body's own edge, drawn so it holds on any ground: its ink line goes on the darker side of the outline, and a band `px` pixels wide (at 900 lines) inside the outline is taken lighter or
+ *    darker, in the body's own colour, until it stands `dl` (0..1 lightness) off the ground just behind it; by `amt`, fully from `full` metres
+ *    (none at half that); the step is taken as it comes out of the final grade; a lifted edge is full on the side toward the sun and the sky and `shade` of that on the side away,
+ *    full again and `darkK` times larger against ground darker than `dark` (a body's own shadow); no lift on parts thinner than about 2 x `thin` pixels. First person only (the post pass reads it where a body is flagged in the normal picture).
+ *  edge.keep (stage 15): from `keep0` metres, fully by `keep1`, a body's edge band is darkened to no less than `keep` of its own colour and its
+ *    ink goes outside it, on the ground: far off the band and the ink covered the whole of a small body and drew it as a black shape.
+ *  shade: a body's lowest light (stage 15): wherever it is darker than its paint times the hour's shade colour times `near` (at `d0` metres
+ *    and closer) up to `far` (from `d1` metres), it is drawn at that, so a body in shadow keeps its colours; `tint` is how much of the shade's
+ *    colour that lowest light takes (0 none: the paint's own colours, 1 all of it). First person only.
+ *  shape: the far model of each kind in `kinds` ('*' all) drawn fuller by `far` times its height, its head by `head` times that (meshes.ts fatten;
+ *    read once, when a far model is first unpacked).
+ *  Tests and benches reach this as globalThis.__oreRead; the uniforms follow it every frame (Pipeline.light). */
+export const READ = {
+  far: { start: 18, end: 45, amt: 1, bias: 2, hatch: .85 },
+  far2: { start: 40, end: 60, bias: 3, amt: 1 },
+  ink: { on: 1, min: .75, max: 1.05, keep: .9, crease0: 15, crease1: 40 },
+  band: [{ l: .2, k: .3, sat: 1.05, lift: 0 }, { l: .14, k: .6, sat: 1.15, lift: 0 }, { l: .12, k: .55, sat: 1, lift: 0 }],
+  rim: { near: .15, far: .5, d0: 6, d1: 30 },
+  ground: { from: 15, full: 25, to: 80, amt: .5 },
+  shape: { far: .01, head: 1.5, kinds: ['chord', 'reedwalker', 'lyre', 'warden', 'cantor', 'choirmaster', 'flakkite', 'cantus', 'prism', 'gadfly', 'lancer'] as string[] },
+  fog: { fig: .55 },
+  edge: { amt: 1, dl: .22, px: 3, full: 14, shade: .45, dark: .42, darkK: 1.5, thin: 1.1, keep: .9, keep0: 34, keep1: 50 },
+  shade: { near: 0, far: 1.1, d0: 30, d1: 50, tint: .3 },
+  accent: [{ c: [1, .72, .3], k: .35, glow: .25 }, { c: [.75, .95, 1], k: .3, glow: .3 }, { c: [.95, .92, .75], k: .2, glow: .12 }],
+};
+(globalThis as any).__oreRead = READ;
+/** The per-side band uniforms, one set for each side, shared by every body of that side (src/meshes.ts painted). */
+export const FIG_BAND = [0, 1, 2].map(() => ({ value: new THREE.Vector4(.5, 0, 1, 0) }));
+/** The per-side accent uniforms (colour and amount, and self-light), worn by the head and halo meshes of that side's bodies (src/meshes.ts). */
+export const FIG_ACC = [0, 1, 2].map(() => ({ c: { value: new THREE.Vector4(1, 1, 1, 0) }, g: { value: 0 } }));
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); WHITE.needsUpdate = true;
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
-  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N };
+  uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
+  uFigFar: { value: new THREE.Vector4(18, 45, 1, .85) }, uFigFar2: { value: new THREE.Vector4(40, 60, 3, 0) }, uFigBias: { value: 3 }, uFigFog: { value: 1 }, uFigRim: { value: new THREE.Vector4(0, 0, 6, 30) }, uFigShade: { value: new THREE.Vector4(0, 0, 12, 45) }, uFigShadeC: { value: .3 }, uGndBand: { value: new THREE.Vector4(15, 25, 80, 0) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
-export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
+export interface ToonOpts { /** Light in the shade, 0 to 1 (see uFill in the shader). */ fill?: number; color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
+    uniforms: { uColor: { value: new THREE.Color(o.color || '#ffffff') }, uMap: { value: map || WHITE }, uEmis: { value: o.emis || 0 }, uOpacity: { value: 1 }, uHatch: { value: o.hatch === undefined ? 1 : o.hatch }, uFogK: { value: o.fog === undefined ? .0032 : o.fog }, uFlat: { value: o.flat || 0 }, uFill: { value: o.fill || 0 }, uShine: { value: o.shine === undefined ? .2 : o.shine }, uRep: { value: new THREE.Vector2(o.rx || 1, o.ry || 1) }, ...(o.ground ? { uRoads: { value: o.ground ? Array.from({ length: 10 }, () => new THREE.Vector4()) : [] }, uRoadN: { value: 0 }, uRoadW: { value: 0 } } : {}), ...SHARED },
     vertexShader: TOON_VS, fragmentShader: TOON_FS, side: o.side || THREE.FrontSide, defines: o.ground ? { GROUND: 1 } : o.cliff ? { CLIFF: 1 } : o.bloom ? { BLOOM: 1 } : {},
   });
 }
@@ -528,10 +632,15 @@ export function makeSky() {
 }
 
 // ---------------------------------------------------------------- pipeline
-const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; ${NOISE}
+const POST_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tC,tD,tN; uniform vec2 uRes; uniform sampler2D tB; uniform vec2 uSun; uniform float uNear,uFar,uOrtho,uPx,uSat,uStatic,uTime,uFlash,uBold,uProj,uAO,uGrit,uGlow,uShaft; uniform sampler2D tB2,tB3,tS; uniform vec3 uTint,uLift,uShaftC; uniform float uVig,uPunch,uFlare,uAsp,uFarInk,uNight; uniform vec2 uSunUV; uniform vec4 uFigInk,uFigEdge,uFigEdge2; uniform vec3 uFigKeep; uniform vec2 uFigCrease; ${NOISE}
 float lin(vec2 uv){ float d=texture2D(tD,uv).x; if(uOrtho>.5) return uNear+d*(uFar-uNear); float z=d*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 nrm(vec2 uv){ return texture2D(tN,uv).xyz*2.-1.; }
-float edgeAt(vec2 u, vec2 sp){
+// a lightness as it comes out of the grade at the end of the post pass (the tint and lift, then the firmer curve), near enough: the curve
+// presses darks together, so a step drawn in the dark has to be larger than the same step in the light to read the same on screen
+float grd(float v){ v=v*dot(uTint,vec3(.3,.59,.11))+dot(uLift,vec3(.3,.59,.11)); v=clamp(v,0.,1.); return mix(v,v*v*(3.-2.*v),min(1.,.75+.13*uPunch)*uGrit); }
+// the lightness that comes out of the grade as g (the inverse of grd, found by halving)
+float ungrd(float g){ float a=0., b=1.; for(int i=0;i<8;i++){ float m=(a+b)*.5; if(grd(m)<g) a=m; else b=m; } return (a+b)*.5; }
+float edgeAt(vec2 u, vec2 sp, float fg){
   float d0=lin(u);
   // Ink is drawn as if on the object, not on the screen: it narrows as the thing gets further away,
   // so a distant Rigger gets a fine line rather than one as thick as a close one's.
@@ -540,8 +649,11 @@ float edgeAt(vec2 u, vec2 sp){
   // From high above (the command view, the map) every body is far off, and the rule above would thin its line to nothing. There the
   // outside line keeps a width on the screen instead, a little heavier as the view climbs, so a body still reads as a drawn shape.
   th=mix(th,max(th,.6),uFarInk); tk=mix(tk,1.,uFarInk);
+  // A body (fg, from the normal picture's alpha: see Pipeline.normalMat) keeps its outline a steady width on the screen from 5 m out to
+  // 60 m instead of thinning to a hair, so at fighting range it is still a drawn shape; only its outside pen is held, not the fine one.
+  if(fg>0.&&uFigInk.z>=0.&&uOrtho<.5) th=mix(th,clamp(th,uFigInk.x,uFigInk.y),fg);
   float wv=(.8+.4*vnoise(sp/46.))*uPx; th*=wv;
-  vec2 px=th*tk/uRes, pw=px*1.4, pn=th/uRes*.62;
+  vec2 px=th*tk/uRes*(1.+step(.001,uFigEdge.x)*fg), pw=px*1.4, pn=th/uRes*.62;   // inked on one side only (main), a body's outline reaches twice as far
   float dA=lin(u+px),dB=lin(u-px),dC=lin(u+px*vec2(-1.,1.)),dD=lin(u+px*vec2(1.,-1.));
   vec3 n0=nrm(u),nA=nrm(u+pn),nB=nrm(u-pn),nC=nrm(u+pn*vec2(-1.,1.)),nD=nrm(u+pn*vec2(1.,-1.));
   float de;
@@ -554,10 +666,16 @@ float edgeAt(vec2 u, vec2 sp){
     if(uFarInk>0.){ float foot=max(2.*dmin/(uProj*uRes.y),1e-5);
     de=max(de,uFarInk*.8*smoothstep(26.,44.,(max(abs(dA-dB),abs(dC-dD)))/(foot*th*tk))); }
   }
+  // Far off, where a body is only a few dozen pixels tall, the lines where one of its parts crosses another go: only its outline is left
+  if(fg>0.&&uFigEdge.x>0.&&texture2D(tN,u).a<.5){ float off=max(max(texture2D(tN,u+px).a,texture2D(tN,u-px).a),max(texture2D(tN,u+px*vec2(-1.,1.)).a,texture2D(tN,u+px*vec2(1.,-1.)).a));
+    de*=1.-(1.-step(.5,off))*fg*smoothstep(uFigCrease.y,uFigCrease.y*1.5,d0); }
   float nd=length(nA-nB)+length(nC-nD); float ne=smoothstep(.7,1.05,nd)*(1.-smoothstep(90.,220.,d0));
+  // the fine lines inside a body (its creases and seams) go before its outline does
+  if(fg>0.&&uFigInk.z>=0.) ne*=1.-fg*smoothstep(uFigCrease.x,uFigCrease.y,d0);
   // and it fades with distance, measured to the nearer side of the edge
   float near=uOrtho>.5?0.:min(d0,min(min(dA,dB),min(dC,dD)));
-  return max(de,ne*(1.-uFarInk*.9))*mix(mix(1.,.4,smoothstep(12.,110.,near)),.75,uFarInk);
+  float fade=mix(mix(1.,.4,smoothstep(12.,110.,near)),.75,uFarInk); if(fg>0.&&uFigInk.z>=0.) fade=mix(fade,max(fade,uFigInk.z),fg);
+  return max(de,ne*(1.-uFarInk*.9))*fade;
 }
 // Contact shading: where a thing meets the ground or tucks into a corner the page goes darker, which is what sits it in the world.
 // Each sample is a point of the scene near this one; it shades this one only if it is close by and stands above this surface.
@@ -575,8 +693,10 @@ void main(){
   vec2 wobv=(vec2(vnoise(sp/30.),vnoise(sp/30.+31.))-.5)*2.6*uPx/uRes;
   vec2 u=vUv+wobv; vec2 h=.3/uRes;
   // Four looks a third of a pixel apart smooth the line. Most of the page has no line near it, and there two looks are enough to know.
-  float eA=edgeAt(u+h,sp), eB=edgeAt(u-h,sp), edge=(eA+eB)*.5;
-  if(eA+eB>0.) edge=(eA+eB+edgeAt(u+h*vec2(1.,-1.),sp)+edgeAt(u+h*vec2(-1.,1.),sp))*.25;
+  // is a body here or just beside it? (the normal picture's alpha is 0 on a body, 1 elsewhere)
+  vec2 fq=1.6*uPx/uRes; float fg=(1.-min(min(texture2D(tN,u).a,min(texture2D(tN,u+fq).a,texture2D(tN,u-fq).a)),min(texture2D(tN,u+fq*vec2(1.,-1.)).a,texture2D(tN,u+fq*vec2(-1.,1.)).a)))*(1.-uFarInk)*(1.-uOrtho);   // a first-person rule: from high up or in the map view bodies are drawn as before
+  float eA=edgeAt(u+h,sp,fg), eB=edgeAt(u-h,sp,fg), edge=(eA+eB)*.5;
+  if(eA+eB>0.) edge=(eA+eB+edgeAt(u+h*vec2(1.,-1.),sp,fg)+edgeAt(u+h*vec2(-1.,1.),sp,fg))*.25;
   vec3 col=texture2D(tC,vUv).rgb;
   if(uOrtho<.5&&uAO>0.){ float d0=lin(vUv); if(d0<140.){ float oc=hollow(vUv,d0)*uAO; col*=mix(vec3(1.),vec3(.42,.36,.56),oc); } }
   // Worn edges: a light line just inside the ink on the side that faces the sun, along an outside edge or a ridge.
@@ -586,6 +706,50 @@ void main(){
     float ridge=smoothstep(.45,.8,length(n1-n0))*(1.-smoothstep(.02,.06,abs(d1-d0)/d0))*smoothstep(0.,.004,((d1+d2)*.5-d0)/d0);
     float wear=max(rimE,ridge)*same*(1.-min(1.,edge*1.4))*(1.-smoothstep(25.,60.,d0))*(.6+.4*vnoise(sp/7.));
     col=mix(col,min(col*1.5+vec3(.1,.09,.06),vec3(1.)),wear*.5*uGrit); } }
+  // A body's outline (READ.edge), first person only. Its ink line goes on whichever side of the outline makes the step stronger: inside the body when the ground behind is the lighter,
+  // outside on the ground when the ground is the darker (the line is found reaching twice as far, so it keeps its width on one side).
+  if(uFigEdge.x>0.&&fg>0.){ float onB=step(texture2D(tN,vUv).a,.5), d0=lin(vUv), r=max(uFigEdge.z*uPx*mix(1.,.65,smoothstep(30.,60.,d0)),2.), on=smoothstep(uFigEdge.w*.5,uFigEdge.w,d0)*uFigEdge.x;
+    // looks in eight directions: how much of the ring round this pixel is the other side of the outline, the body's lightness near here
+    // and the colour of the ground just past the outline (past its ink)
+    vec3 bc=vec3(0.); float nb=0., nin=0., sm=0., ou=0., lc=dot(col,vec3(.3,.59,.11));
+    float dk=onB>.5?d0:1e5;   // how far the body at this edge is: its own depth, never the ground's behind it (a pixel just outside a body at 30 m has ground 60 m off behind it)
+    for(int i=0;i<8;i++){ float a=float(i)*.7854+.39; vec2 dv=vec2(cos(a),sin(a))/uRes;
+      vec2 q1=vUv+dv*r; float o=step(.5,texture2D(tN,q1).a); ou+=abs(o-(1.-onB)); if(o<.5) dk=min(dk,lin(q1));
+      if(o<.5){ sm+=dot(texture2D(tC,q1).rgb,vec3(.3,.59,.11)); nin+=1.; }
+      else { vec2 q=vUv+dv*(r+2.5*uPx+1.); if(texture2D(tN,q).a>.5){ bc+=texture2D(tC,q).rgb; nb+=1.; } } }
+    if(onB>.5){ sm+=lc; nin+=1.; } else { bc+=col; nb+=1.; }
+    float ne=smoothstep(0.,2.,ou);
+    if(ne>0.&&nb>0.&&nin>0.){ bc/=nb; float lm=sm/nin, lb=dot(bc,vec3(.3,.59,.11)), df=lm-lb, Gm=grd(lm), Gb=grd(lb), want=uFigEdge.y;
+      // A body's own edge: along the inside of its outline, a band a few pixels wide is drawn lighter where the ground just behind it is
+      // darker, and darker where the ground is lighter, only as far as it takes for the step across the outline to read. The band keeps
+      // the body's own colour (the patch is scaled by one amount, so its drawing stays), and where it already stands clear nothing changes.
+      // The step is measured as it will come out of the grade (grd), so a dark body in front of its own dark shadow is lifted far enough.
+      float sg=df>.03?1.:df<-.03?-1.:(lb<.45?1.:-1.); if(abs(Gm-Gb)<want){ if(sg>0.&&Gb+want>grd(.95)) sg=-1.; if(sg<0.&&Gb-want<grd(.04)) sg=1.; }
+      // the ink goes on the darker side: inside a body that is (or is drawn) darker than its ground, outside one that is lighter; a far body
+      // (READ.edge.keep, stage 15) takes its ink outside, on the ground, so a body only a few pixels wide is not all ink
+      float kf=smoothstep(uFigKeep.y,uFigKeep.z,dk)*step(.001,uFigKeep.x);
+      edge*=mix(1.,onB>.5?step(sg,0.)*(1.-kf):max(step(0.,sg),kf),ne*on);
+      // a lifted edge is a drawn edge light: the full step where the surface turns toward the sun or the sky, a share of it (READ.edge.shade)
+      // on the side turned away, so it reads as light on the body and not as a ring drawn round it; against ground darker than
+      // READ.edge.dark (a body's own shadow) the side away takes the full step as well, since nothing less shows there
+      // (and a larger step there, READ.edge.darkK times, since the grade presses those darks together hardest)
+      float dk=smoothstep(uFigEdge2.y,uFigEdge2.y*.5,lb), lw=sg>0.?mix(uFigEdge2.x,1.,max(smoothstep(-.2,.6,dot(nrm(vUv).xy,normalize(uSun+vec2(0.,.6)))),dk))*mix(1.,uFigEdge2.w,dk):1.;
+      float wt=want*lw;
+      if(onB>.5&&abs(Gm-Gb)<wt){
+        // no edge light on a part thinner than about two pixels (READ.edge.thin): a thin rod or a ring broken up into pixels would
+        // come out as a scatter of light dots and not as a line. Thin is where, in three or four of the four directions across, both
+        // sides lie off the body a pixel or so out.
+        float tr=uFigEdge2.z*max(uPx,1.), nt=0.;
+        for(int i=0;i<4;i++){ float a=float(i)*.7854+.39; vec2 dv=vec2(cos(a),sin(a))*tr/uRes; nt+=step(.5,texture2D(tN,vUv+dv).a)*step(.5,texture2D(tN,vUv-dv).a); }
+        float thin=uFigEdge2.z>0.?1.-smoothstep(2.,3.,nt):1.;
+        float lt=clamp(ungrd(clamp(Gb+sg*wt,0.,1.)),.04,.95), k=lt/max(lm,.02); vec3 c2;
+        // (a far body's darkened edge keeps at least READ.edge.keep of its own colour: at forty to sixty metres the band is most of the body)
+        if(sg<0.) c2=col*max(k,uFigKeep.x*kf);
+        else { c2=min(col*min(k,4.),vec3(1.)); float l2=lm*min(k,4.);
+          // a body too dark to lift by scaling goes toward a light tint of its own colour, never toward white
+          if(l2<lt){ vec3 hb=col/max(max(col.r,max(col.g,col.b)),.004), hl=mix(hb,vec3(1.),.12); float lh=dot(hl,vec3(.3,.59,.11)); c2=mix(c2,hl,clamp((lt-l2)/max(lh-l2,.02),0.,1.)); } }
+        // the band is full out to its width (one look of the eight across the outline is enough), so it is a line of even width and not a fade
+        col=mix(col,c2,smoothstep(0.,1.,ou)*on*(sg>0.?thin:1.)); } } }
   col=mix(col,vec3(.05,.045,.075),min(1.,edge*.95));
   // Lights spill: lamps, visors, fire and crystals glow into the air round them, tightly and then in a wide soft halo.
   if(uGlow>0.){ vec3 gl=(texture2D(tB,vUv).rgb*1.15+texture2D(tB2,vUv).rgb*1.25+texture2D(tB3,vUv).rgb*1.25)*uGlow;
@@ -650,13 +814,17 @@ export class Pipeline {
   flashShown() {
     const dt = this.flashAt < 0 ? 0 : Math.max(0, Math.min(.1, this.time - this.flashAt)); this.flashAt = this.time;
     this.flashTired = Math.min(1, Math.max(0, this.flashTired - dt * .4) + this.flash * dt * 2.4);
-    return this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired);
+    return (this.flash >= .99 ? this.flash : Math.min(.4, this.flash) * (1 - .8 * this.flashTired)) * this.flashOpt;
   }
 
+  /** Options: Screen flash, 0 to 1 (src/options.ts flashK). Scales the white flash drawn; the game's own flash value is unchanged. */
+  flashOpt = 1;
   renderer: THREE.WebGLRenderer;
   w = 1; h = 1; px = 1;
   private rtC: THREE.WebGLRenderTarget; private rtN: THREE.WebGLRenderTarget; private rtS: THREE.WebGLRenderTarget;
-  private normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+  /** The normal picture the ink is found from. Its alpha says what is a body (0) and what is not (1), for the ink rules (POST_FS edgeAt).
+   *  Made in the constructor, so only a real browser ever makes it. */
+  private normalMat: THREE.ShaderMaterial;
   private depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   private rtG: THREE.WebGLRenderTarget[] = []; private rtW: THREE.WebGLRenderTarget[] = []; private rtX: THREE.WebGLRenderTarget[] = []; private rtR: THREE.WebGLRenderTarget[] = []; private glowMat: THREE.ShaderMaterial; private blurMat: THREE.ShaderMaterial; private pickMat: THREE.ShaderMaterial; private rayMat: THREE.ShaderMaterial; private fsq: THREE.Mesh;
   private postMat: THREE.ShaderMaterial; private postScene = new THREE.Scene(); private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -664,6 +832,9 @@ export class Pipeline {
   sat = 1; static = 0; time = 0; flash = 0; private aaNow = -1;
   /** Redraw the shadow map every Nth frame. Low picture quality uses 3. */
   shadowEvery = 1; private frameN = 0;
+  /** True while picture-taking work draws (src/main.ts studio: portraits and map pictures). Each such draw is read back at once, so a test
+   *  that holds frames back to one per turn (test/page.mjs oneDrawPerTurn) lets these through; holding them back made every map picture black. */
+  studio = false;
   /** Samples per pixel when drawing the colour picture, so slanted edges come out clean rather than stepped. 0 turns it off. */
   aa = 4;
   /** How much heavier the outside line of a thing is than the lines inside it, close up. 0 is one pen for everything. */
@@ -690,14 +861,23 @@ export class Pipeline {
     makeTextures(); makeMaterials();
     // What is hard and polished takes a sharp streak of shine; painted plate and leather a duller one; cloth, rock and skin stay matt.
     for (const k in M) { const u = (M[k] as THREE.ShaderMaterial).uniforms; if (!u || !u.uShine) continue; u.uShine.value = /^(gun|steel|tank|drill|lens|vis|bS|bD|pS|nS|nD|helm|hard|chest|shield|rib$)/.test(k) ? .62 : /^(lea|glove|sole|[pbcn][A-Z]$|haz|wall|door)/.test(k) ? .36 : /^(fab|straw|post|sign|wood|rock|mesa|ground|skin|stache|vest|conc|dust|soot|g[A-Z])/.test(k) ? .08 : u.uShine.value; }
-    const S = 2048;
-    this.rtS = new THREE.WebGLRenderTarget(S, S, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.rtS.depthTexture = new THREE.DepthTexture(S, S); this.rtS.depthTexture.type = THREE.UnsignedIntType;
-    this.rtS.depthTexture.minFilter = this.rtS.depthTexture.magFilter = THREE.NearestFilter;
-    SHARED.uShadow.value = this.rtS.depthTexture; SHARED.uShadowTex.value = 1 / S;
+    this.rtS = this.shadowTarget(2048);
     this.rtC = new THREE.WebGLRenderTarget(4, 4); this.rtN = new THREE.WebGLRenderTarget(4, 4);
+    const nm = this.normalMat = new THREE.ShaderMaterial({ uniforms: { uFig: { value: 0 } }, side: THREE.DoubleSide,
+      vertexShader: `#include <common>
+varying vec3 vNrm;
+void main(){
+#include <beginnormal_vertex>
+#include <defaultnormal_vertex>
+vNrm=normalize(transformedNormal);
+#include <begin_vertex>
+#include <project_vertex>
+}`,
+      fragmentShader: `uniform float uFig; varying vec3 vNrm; void main(){ vec3 n=normalize(vNrm)*(gl_FrontFacing?1.:-1.); gl_FragColor=vec4(n*.5+.5,1.-uFig); }` });
+    // the same material draws every mesh of the normal pass, so the flag is set mesh by mesh just before each is drawn
+    (nm as any).onBeforeRender = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, o: THREE.Object3D) => { const m = (o as THREE.Mesh).material as THREE.Material, f = m && !Array.isArray(m) && m.userData && m.userData.fig ? 1 : 0; if (nm.uniforms.uFig.value !== f) { nm.uniforms.uFig.value = f; nm.uniformsNeedUpdate = true; } };
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
+      uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: .06 }, uFar: { value: 4000 }, uOrtho: { value: 0 }, uPx: SHARED.uPx, uSat: { value: 1 }, uFlash: { value: 0 }, uNight: { value: 0 }, uStatic: { value: 0 }, uTime: { value: 0 }, uBold: { value: 1 }, uProj: { value: 1 }, uFigInk: { value: new THREE.Vector4(.75, 1.05, .9, 0) }, uFigEdge: { value: new THREE.Vector4(0, .2, 3, 14) }, uFigEdge2: { value: new THREE.Vector4(.5, 0, 0, 0) }, uFigKeep: { value: new THREE.Vector3(0, 25, 45) }, uFigCrease: { value: new THREE.Vector2(15, 40) }, uAO: { value: 1 }, uGrit: SHARED.uGrit, uGlow: { value: 1 }, tB3: { value: null }, uPunch: { value: 1 }, uFlare: { value: 0 }, uAsp: { value: 1 }, uSunUV: { value: new THREE.Vector2(.5, .5) }, uSun: { value: new THREE.Vector2(-.6, .8) }, tB: { value: null }, tB2: { value: null }, tS: { value: null }, uShaft: { value: 0 }, uVig: { value: .2 }, uFarInk: { value: 0 }, uShaftC: { value: V3(1, 1, 1) }, uTint: { value: V3(1, 1, 1) }, uLift: { value: V3() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: POST_FS, depthTest: false, depthWrite: false,
     });
     this.postScene.add(this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
@@ -708,6 +888,18 @@ export class Pipeline {
     setLight(12); this.light();
   }
 
+  /** How far the normal pass draws, in metres (0: as far as the camera). */
+  normFar = 0;
+  /** The shadow map's size in texels a side (stage 10: Low picture quality uses 1024, the others 2048). */
+  shadowSize = 2048;
+  private shadowTarget(S: number) {
+    const t = new THREE.WebGLRenderTarget(S, S, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    t.depthTexture = new THREE.DepthTexture(S, S); t.depthTexture.type = THREE.UnsignedIntType;
+    t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.NearestFilter;
+    SHARED.uShadow.value = t.depthTexture; SHARED.uShadowTex.value = 1 / S; this.shadowSize = S; return t;
+  }
+  /** Changes the shadow map's size; the next frame draws it afresh. */
+  setShadowSize(S: number) { if (S === this.shadowSize) return; this.rtS.depthTexture?.dispose(); this.rtS.dispose(); this.rtS = this.shadowTarget(S); this.frameN = 0; }
   /** `w` by `h` is the size of one view. `cw` by `ch` is the whole canvas, when that is bigger because the screen is split. */
   resize(w: number, h: number, cw = w, ch = h) {
     w = Math.max(2, Math.floor(w)); h = Math.max(2, Math.floor(h)); cw = Math.max(2, Math.floor(cw)); ch = Math.max(2, Math.floor(ch));
@@ -749,11 +941,16 @@ export class Pipeline {
     this.glowMat.uniforms.uHot.value = e.hot / (Math.max(1, e.fogK * .75) * (1 + e.mist * 30));   // thick air is bright all over, and must not all glow
     // by night the ringed planet is what lights the land, so it shines
     if (M.planet) (M.planet as THREE.ShaderMaterial).uniforms.uEmis.value = e.stars * .2;
+    const R = READ; S.uFigFar.value.set(R.far.start, R.far.end, R.far.amt, R.far.hatch); S.uFigBias.value = R.far.bias; S.uFigFar2.value.set(R.far2.start, R.far2.end, R.far2.bias, R.far2.amt); S.uFigRim.value.set(R.rim.near, R.rim.far, R.rim.d0, R.rim.d1); S.uFigShade.value.set(R.shade.near, R.shade.far, R.shade.d0, R.shade.d1); S.uFigShadeC.value = R.shade.tint;
+    S.uGndBand.value.set(R.ground.from, R.ground.full, R.ground.to, R.ground.amt); for (let i = 0; i < 3; i++) { const b = R.band[i], a = R.accent[i]; FIG_BAND[i].value.set(b.l, b.k, b.sat, b.lift); FIG_ACC[i].c.value.set(a.c[0], a.c[1], a.c[2], a.k); FIG_ACC[i].g.value = a.glow; }
+    u.uFigInk.value.set(R.ink.min, R.ink.max, R.ink.keep * R.ink.on + (1 - R.ink.on) * -1, 0); u.uFigCrease.value.set(R.ink.crease0, R.ink.crease1); u.uFigEdge.value.set(R.edge.amt, R.edge.dl, R.edge.px, R.edge.full); u.uFigEdge2.value.set(R.edge.shade, R.edge.dark, R.edge.thin, R.edge.darkK); u.uFigKeep.value.set(R.edge.keep, R.edge.keep0, R.edge.keep1);
   }
   /** Renders the scene with shadows centred on `focus`, covering `span` metres. */
   draw(scene: THREE.Scene, cam: THREE.PerspectiveCamera | THREE.OrthographicCamera, focus: THREE.Vector3, span: number, shadows = false) {
     const r = this.renderer, sun = this.sun;
     for (const f of PRE_DRAW) f(scene, cam, this.rect ? this.rect[3] : this.h);
+    // the read rules (READ) are for first person: from high up or in the map view the bodies and the ground are drawn as before
+    { const fp = (1 - (this.farInk >= 0 ? this.farInk : farInkOf(cam))) * ((cam as any).isOrthographicCamera ? 0 : 1), R = READ; SHARED.uGndBand.value.w = R.ground.amt * fp; SHARED.uFigFar.value.z = R.far.amt * fp; SHARED.uFigRim.value.x = R.rim.near * fp; SHARED.uFigRim.value.y = R.rim.far * fp; SHARED.uFigShade.value.x = R.shade.near * fp; SHARED.uFigShade.value.y = R.shade.far * fp; SHARED.uFigFog.value = 1 - (1 - R.fog.fig) * fp; }
     // the dust in the air is placed round this view's camera before anything is drawn
     { const dt = Math.min(.1, Math.max(0, this.time - this.lastT)), wd = ENV.wind, m = MOTEU, ortho = !!(cam as any).isOrthographicCamera; this.lastT = this.time; this.gust.x += dt * wd * 1.5; this.gust.z += dt * wd * .5; this.gust.y -= dt * (.04 + wd * .02);
       m.uCam.value.copy(cam.position); m.uDrift.value.copy(this.gust); m.uPxH.value = this.h * cam.projectionMatrix.elements[5] * .5; m.uKey.value = ENV.key; m.uAmt.value = ortho || this.shafts <= 0 ? 0 : Math.min(.9, .42 + ENV.motes * .07);
@@ -772,7 +969,11 @@ export class Pipeline {
     cam.layers.set(0); cam.layers.enable(L_FX); cam.layers.enable(L_VM);
     r.setRenderTarget(this.rtC); r.setClearColor(0xffdc94, 1); r.clear(); r.render(scene, cam);
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
+    // The normal picture (for the ink lines inside a shape) can stop short of the colour picture's far end (normFar metres; 0 is no limit):
+    // past it, things are culled from this pass and the edges come from depth alone. Low picture quality uses this (stage 10).
+    const far0 = cam.far, nf = this.normFar > 0 && !(cam as any).isOrthographicCamera && this.normFar < far0; if (nf) { cam.far = this.normFar; cam.updateProjectionMatrix(); }
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
+    if (nf) { cam.far = far0; cam.updateProjectionMatrix(); }
 
     const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();

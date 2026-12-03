@@ -59,7 +59,11 @@ export function drawSheet(o: SheetIn): HTMLCanvasElement {
       if (r > 5) { c.strokeStyle = 'rgba(29,18,14,.4)'; c.lineWidth = .35; blob(c, x - r * .06, y - r * .08, r * .58, sd + 4, .2); c.stroke(); }
     }
     // loose rocks and scrub: pen dots, only where there is room to see them
-    if (k > .5) for (const p of o.props) { if (!p.alive || p.solid || p.r * k < .35) continue; c.fillStyle = p.kind === 'plant' ? 'rgba(52,62,34,.55)' : 'rgba(29,18,14,.5)'; c.beginPath(); c.arc(X(p.x), Z(p.z), Math.max(.35, p.r * k * .7), 0, 7); c.fill(); }
+    if (k > .5) for (const p of o.props) { if (!p.alive || p.solid || p.cover || p.r * k < .35) continue; c.fillStyle = p.kind === 'plant' ? 'rgba(52,62,34,.55)' : 'rgba(29,18,14,.5)'; c.beginPath(); c.arc(X(p.x), Z(p.z), Math.max(.35, p.r * k * .7), 0, 7); c.fill(); }
+    // the cover kit (src/cover.ts): each piece a small dark block, drawn to its real footprint and never smaller than a pen stroke
+    for (const p of o.props) { if (!p.alive || !p.cover) continue; const pc = p.cover, cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const u = a * Math.max(pc.hu, .9 / k), v = b * Math.max(pc.hv, .55 / k); return [X(pc.x + u * pc.c - v * pc.s), Z(pc.z + u * pc.s + v * pc.c)]; });
+      c.fillStyle = pc.kind === 'perch' ? '#2a2420' : '#1d120e'; c.beginPath(); cs.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fill();
+      if (pc.kind === 'perch') { c.strokeStyle = CHALK; c.lineWidth = .35; c.stroke(); } }
   }
   return cv;
 }

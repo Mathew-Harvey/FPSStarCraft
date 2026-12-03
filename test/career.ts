@@ -19,7 +19,7 @@ const run = (g: Game, secs: number) => { for (let i = 0; i < secs * 30 && g.phas
 const ctx = (over: Partial<Ctx> = {}): Ctx => ({ side: 0, foe: 1, map: 0, diff: 1, vars: [], ...over }), stat = (c: ReturnType<typeof closeMatch>, label: string) => c.you.find(s => s.label.startsWith(label))!;
 
 check(CHALLENGES.length === 30 && new Set(CHALLENGES.map(c => c.id)).size === 30 && [0, 1, 2].every(s => CHALLENGES.filter(c => c.side === s).length === 10), 'thirty challenges, ten for each side');
-check(VARIANTS.length === 5, 'five match variants');
+check(VARIANTS.length === 6 && VARIANTS.some(v => v.id === 'cover'), 'six match variants, Cover among them');
 
 // The count: kills, damage, streak, deaths, buildings lost and time.
 { const { g, H, O } = match(0, 1, [0]); const me = g.spawn(FACTION[H].lead, H, 62, 7); g.possess(me, true); run(g, 2); (g as any).safeT = 0;

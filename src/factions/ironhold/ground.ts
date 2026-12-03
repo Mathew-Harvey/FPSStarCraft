@@ -2,6 +2,7 @@
 // Kick Start, the Pile Driver and its anchored form, the Haul Drone, Riggers repairing machines, and the Linesman's Overtime, the Breacher's
 // Hobble Shells and the Patch's Painkiller. Each ability goes through the shared ability system (src/core/ability.ts), so a player's key,
 // the command card and the bot all use the same checks.
+import { drivenW } from '../../loot/gunkit';
 import type * as THREE from 'three';
 import { V3, R, M, tracerMat } from '../../gfx';
 import { sfx } from '../../audio';
@@ -111,7 +112,7 @@ function spout(g: Game, u: Unit, yaw = u.yaw, pitch = 0) {
     g.damage(o, (TUNE.flame.dmg + (hot && hasTag(o, 'soft') ? TUNE.flame.hotDmg : 0)) * mul * (isUnit(o) ? 1 : .6), u); n++;
   }
   for (let i = 1; i <= 4; i++) { const k = i / 4 * r; g.puff(TMP.set(u.pos.x + sx * k, .9 + pitch * k, u.pos.z + sz * k), 1, .35 + k * .08, i < 3 ? M.fire : M.fireD, 1.4, .6, .5); }
-  if (g.vol(u.pos) > .15) sfx.blast(g.vol(u.pos) * .3);
+  if (g.vol(u.pos, 120) > .15) sfx.blast(g.vol(u.pos, 120) * .3);
   return n;
 }
 defineAbilities('dustbike', [{
@@ -184,7 +185,7 @@ function drivePileSet(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, d
   const t = aimTarget(g, eye, dir, look, 20), d = Math.hypot(t.x - me.pos.x, t.z - me.pos.z);
   if (d < TUNE.pile.min || d > TUNE.pile.max) { if (P.has('Mouse0')) { sfx.deny(); g.hud.damage(V3(me.pos.x + dir.x * 3, eye.y, me.pos.z + dir.z * 3), d < TUNE.pile.min ? 'TOO CLOSE' : 'TOO FAR', 'kobad'); } return; }
   g.fireCd = w.cd; g.ammo--; g.recoil = 1; g.shake = 1; g.kick += .03; sfx.cannon(); sfx.boom(.4);
-  const end = V3(t.x, .3, t.z); g.tracer(V3(me.pos.x + dir.x, eye.y - .2, me.pos.z + dir.z), end, tracerMat, .18); g.warn(t.x, t.z, TUNE.pile.splash, .3);
+  const end = V3(t.x, .3, t.z); g.tracer(V3(me.pos.x + dir.x, eye.y - .2, me.pos.z + dir.z), end, tracerMat, drivenW('piledriverset') || .18); g.warn(t.x, t.z, TUNE.pile.splash, .3);
   const tgt = t.id ? (g.units.find(x => x.id === t.id) || g.buildings.find(x => x.id === t.id)) : null, mul = mulOf(g, me);
   if (tgt && isEnemy(me.team, tgt.team)) g.damage(tgt, PILESET.hit(g, me, tgt) * mul, me);
   g.burst(end, TUNE.pile.setDmg * .5 * mul, TUNE.pile.splash, me, tgt || null); g.scorchAt(end, 2);

@@ -54,7 +54,7 @@ export function gloamBuilding(g: Game, b: Building, dt: number) {
 /** The nearest enemy on the ground this building can see (a lash cannot reach a flier or a body dug in unseen). */
 function nearestFoe(g: Game, b: Building, r: number) { return nearestFoeAt(g, b.team, b.pos.x, b.pos.z, r, o => !o.air); }
 function lash(g: Game, b: Building, t: Unit, dmg: number, y: number) {
-  const a = V3(b.pos.x, y, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY, t.pos.z); g.tracer(a, e, spitMat, .14); g.puff(e, 2, .5, M.gS, .6); sfx.spit(g.vol(b.pos) * .7); g.damage(t, dmg, b);
+  const a = V3(b.pos.x, y, b.pos.z), e = V3(t.pos.x, UNIT[t.kind].bodyY, t.pos.z); g.tracer(a, e, spitMat, .14); g.puff(e, 2, .5, M.gS, .6); sfx.spit(g.vol(b.pos, 120) * .7); g.damage(t, dmg, b);
 }
 
 // ---------------------------------------------------------------- the bots
@@ -108,7 +108,7 @@ function aiQuill(g: Game, u: Unit, dt: number) {
       u.cd = 1.05 + R(0, .2); u.swing = 1; u.flashT = .08;
       const from = V3(u.pos.x + Math.sin(u.yaw) * 1.2, 1.7, u.pos.z + Math.cos(u.yaw) * 1.2), ty = isUnit(t) ? UNIT[t.kind].bodyY : Math.min(t.h * .5, 3), v = V3(t.pos.x - from.x, ty - from.y, t.pos.z - from.z).normalize().multiplyScalar(36);
       const dmg = G_TUNE.quill.dmg * gMul(g, u.team, 'quillback') * (g.upOf(u.team).gquill ? 1.15 : 1);
-      if (t.alt) spitAt(g, u, t, dmg, quillMat, 1.7); else g.shoot(from, v, u.team, dmg, false, u); sfx.spit(g.vol(u.pos));
+      if (t.alt) spitAt(g, u, t, dmg, quillMat, 1.7); else g.shoot(from, v, u.team, dmg, false, u); sfx.spit(g.vol(u.pos, 120));
     }
     return;
   }
@@ -163,7 +163,7 @@ export function charge(g: Game, u: Unit, dt: number, by: Unit | null = u) {
   u.dashT -= dt; const v = G_TUNE.charge.v * dt; u.pos.x += u.windX * v; u.pos.z += u.windZ * v; u.moving = true; g.collide(u, u.pos.x, u.pos.z);
   const hit: Set<number> = (u as any).hitSet || ((u as any).hitSet = new Set<number>());
   for (const o of g.units) { if (!o.alive || !isEnemy(o.team, u.team) || hit.has(o.id)) continue; const dx = o.pos.x - u.pos.x, dz = o.pos.z - u.pos.z, d = Math.hypot(dx, dz); if (d > 2.4 + UNIT[o.kind].rad) continue; hit.add(o.id); g.damage(o, G_TUNE.charge.dmg * gMul(g, u.team), by); if (!g.net) { const s = d > .1 ? 1 / d : 0; o.kx += (dx * s + u.windX) * 9; o.kz += (dz * s + u.windZ) * 9; } sfx.clang(); }
-  for (const b of g.buildings) { if (!b.alive || !isEnemy(b.team, u.team) || hit.has(b.id) || g.distToBox(b, u.pos.x, u.pos.z) > 1.8) continue; hit.add(b.id); g.damage(b, G_TUNE.charge.dmg * gMul(g, u.team), by); u.dashT = 0; g.shake = Math.max(g.shake, g.vol(u.pos) * .6); sfx.boom(g.vol(u.pos) * .6); }
+  for (const b of g.buildings) { if (!b.alive || !isEnemy(b.team, u.team) || hit.has(b.id) || g.distToBox(b, u.pos.x, u.pos.z) > 1.8) continue; hit.add(b.id); g.damage(b, G_TUNE.charge.dmg * gMul(g, u.team), by); u.dashT = 0; g.shake = Math.max(g.shake, g.vol(u.pos) * .6); sfx.boom(g.vol(u.pos, 220) * .6); }
   if (u.dashT <= 0) { u.dashT = 0; (u as any).hitSet = null; }
   if (Math.random() < .5) g.puff(TMP.set(u.pos.x, .2, u.pos.z), 1, .8, M.dust, .4, 1);
 }

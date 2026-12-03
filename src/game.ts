@@ -4,7 +4,7 @@ import { DEATHS, playFxLook } from './net-look';
 import * as THREE from 'three';
 import { Pipeline, ViewPipe, V3, M, G, R, mk, setLayer, L_FX, L_SELF, holoOK, holoBad, ringMat, tracerMat, makeSky, heldMaterial, makeCone, CONEU, SHARED } from './gfx';
 import * as MD from './models';
-import { sfx, drillSound, setMood, setTheme, babble, heardAt } from './audio';
+import { sfx, drillSound, setMood, setTheme, babble, heardAt, stopReload } from './audio';
 import { tickSound } from './sound-abilities';
 import { tickOpening } from './opening';
 import { tickContest, newContest } from './contest';
@@ -22,7 +22,8 @@ import { Director } from './director';
 import { ENV, hourOf, matchHour, matchWeather, lampsBegin, lamp, flashLamp, lampsCommit, flicker, LAMP_ON } from './light';
 import type { Mission } from './campaign';
 import type { Net } from './net';
-import { HitFx, Surface } from './hitfx';
+import { HitFx, Surface, FREEZE } from './hitfx';
+import { logHit, onDeath, noteMine, tickFeel, ownStep, meleeKind, lostStatic, deathCam } from './feel';
 import { unitRule, bldRule, factionRule, DEFAULTS, HIT_FILTERS, type Hit } from './core/registry';
 import './factions';
 import { plainBody } from './core/plain';
@@ -65,6 +66,27 @@ const YARD_SEAMS = [[17, -15, 9, 1.2], [21, -10, 7, 1.0], [23, -18, 8, 1.3], [15
 export const beamMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, depthWrite: false });
 // Lamp colours, and where each kind of building and body carries its lamps.
 import { WARM, HEAD, FLOOD, FIRE, TEAL, ROSE, SICK, ORE, MUZZLE } from './core/lamps';
+import { hitBody } from './weak';
+import { CROUCH_K, moveBody, eyeOf, resetMove } from './moveplay';
+import { viewTime, remoteLift, remoteSquash, remotePose } from './netmove';
+import { camLift, fovAdd, fitView, startPitch, seatCam, turnCap, flyMove, resetSeat } from './seats';
+import { arcStep, NADE_G, NADE_FLOOR } from './arc';
+import { type CoverState, coverCollide, coverGoal, coverBlock, coverRay, coverStops, coverAt, blastK, coverDmg, coverHurt, coverBreak, coverBlast, coverOnSite, squashOf, standY, tickCover } from './cover';
+import { adsStep, aimInput, aimTick, vmTick, vmPose, camKick, eyeDip, vfov, resetGun, vmFit } from './gunplay';
+import { OPT, MOUSE_RAD, aimedK, shakeK } from './options';
+import { sideDrive, resetSide } from './sides/drive';
+import { sideView, sideFrame, contactCam } from './sides/show';
+import { KINDS, STYLE } from './sides/table';
+import { lootShape, lootHit, lootKill, lootTick, lootPossess, lootRate, heldItem, heldGun, heldCode, heldZoom, viewKind, type LootState } from './loot/play';
+import { driveFound } from './loot/fire';
+import { lootInput, rackHint } from './loot/input';
+import { kitEarly, kitKeys, kitTick, kitFeed, kitSwap, kitPace, pidOf, useWins, KIT_TAB } from './kitplay';
+import { kitView } from './kitshow';
+import { KIT, NEW } from './kit';
+import { fixedKeys, useId } from './keys';
+import { flowDamage, flowKill, flowBuilding, flowOre, flowTick, flowPing, bestKill, bestRecord, bestShot, bestMark, wheelInput, wheelOf, swapInput, holding } from './flow';
+import { bestFrame } from './flowshow';
+import { lootShow, foundView } from './loot/show';
 /** The cage lamps hung on the Ironhold sheds, in each building's own space: x, y, z and how far the light reaches. */
 /** Bodies that carry a light: its height, how far ahead of the body it sits, its reach, colour and strength. */
 const bubbleMat = new THREE.MeshBasicMaterial({ color: 0x6dfff0, transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -115,7 +137,19 @@ export class Game {
   // the player
   me: Unit | null = null; lastBody: Unit | null = null; yaw = 0; pitch = 0; jumpCd = 0; seenKinds = new Set<string>(); cardT = 0; staticT = 0;
   tool = 1; buildSel = 0; buildRot = false; placeOK = false; placePos = V3(); ghost: Record<string, THREE.Group> = {}; ghostBad: Record<string, THREE.Group> = {};
+  /** The driven body's feet above the ground (a jump or a climb) and how far it is crouched, 0 to 1 (src/moveplay.ts). */ footY = 0; crouchK = 0;
+  /** The cover kit laid on this match (src/cover.ts), or null: only a match a person plays in has any. */ cover: CoverState | null = null;
+  /** Options: the field of view across a 16:9 screen (degrees) and what the mouse speed is multiplied by when fully aimed (src/gunplay.ts). */ fovH = 100; adsSens = 1;
+  // ---- slim HUD (stage 7): the view model's own field of view
+  /** Options: how big the view model is drawn (0 small, 1 normal, 2 large; VMFOV in src/gunplay.ts). In a match a person plays, the view models are
+   *  moved into `vmBox` on the camera, which is stretched each frame so they are drawn as if by a camera with the view model's own field of view.
+   *  The box is made only then (src/gunplay.ts vmFit): making a three.js object draws from Math.random, which tools/sim.ts seeds. */
+  vmSize = 1; vmBox: THREE.Group | null = null;
+  // ---- end slim HUD
   ammo = 24; reloadT = 0; fireCd = 0; recoil = 0; ads = 0; brace = false; nadeCd = 0; bashCd = 0; bashT = 0; mineT = 0; bob = 0; prompt = ''; swayX = 0; swayY = 0; sens = 1;
+  /** How long Tab has been held (Fixed keys: a tap is the last body). */ tabHeld = 0;
+  /** Charged moves switched off for this match (a versus host's rule, Rules.charged). */ kitOff = false;
+  /** Set while a charged move's or a new ability's area hit lands (src/kitplay.ts hurtAround): it hits what the body's gun could not. */ kitHit = false;
   tab = false; tabSel = 0; tabList: { label: string; task: string; unit: Unit; hp: number; alert: boolean }[] = [];
   keys = new Set<string>(); pressed = new Set<string>(); mdx = 0; mdy = 0; lmb = false; rmb = false; /** The middle button is held: it slides the camera in the command view. */ mmb = false; wheel = 0;
   /** The command view and the map: the camera above the yard, what is picked, and the orders given from up there. */
@@ -136,7 +170,7 @@ export class Game {
   fx!: HitFx; stance!: Stance;
   /** What each side has seen of the other (see scout.ts). */
   intel!: Intel; /** Pins the build plan a bot side picks on a hidden map (an index into DOCTRINES), for tests and pictures. */ docFix?: number;
-  introT = 0; menuPos = V3(); menuQuat = new THREE.Quaternion(); hitStop = 0; streak = 0; streakT = 0; kick = 0; stepPhase = 0; dustT = 0; hopT = 0; hopCd = 0; hopX = 0; hopZ = 0; endT = 0; endWon = false;
+  introT = 0; menuPos = V3(); menuQuat = new THREE.Quaternion(); streak = 0; streakT = 0; kick = 0; stepPhase = 0; dustT = 0; hopT = 0; hopCd = 0; hopX = 0; hopZ = 0; endT = 0; endWon = false;
 
   constructor(public pipe: Pipeline | ViewPipe, public hud: Hud, public diff: Difficulty = DIFFS[1], public mapI = 0, public mission: Mission | null = null, public net: Net | null = null, /** The Veyl run a real economy (Tenders, building, training) instead of breeding raids for free. On whenever somebody plays the Veyl. */ public eco = false) {
     // Only the classic match (Ironhold at home, the Veyl at the outpost) can run the Veyl as a free raid factory. The Gloam, the mirrors and
@@ -224,6 +258,8 @@ export class Game {
   /** Multiplayer server: things clients need to see or hear, queued until the next snapshot. */
   uById = new Map<number, Unit>(); bById = new Map<number, Building>();
   evq: any[] | null = null; coop = 1; applying = false; names: Record<number, string> = {}; feedTo = 0; score: Record<number, number[]> = {}; myTeam = SIDE.home; teams: Record<number, number> = {}; vWind = 0; vX = 0; vZ = 0; pings: { x: number; z: number; t: number; pid: number }[] = [];
+  /** A body's model with nothing behind it, for show (the best moment replay, src/flowshow.ts): never added to the match. */
+  ghostFigure(kind: string, team: number): THREE.Object3D { const md = unitRule(kind as Kind).figure?.() ?? figureOf(kind as Kind); tintMirror(md.obj, team); md.obj.userData.rig = md.rig; return md.obj; }
   spawn(kind: Kind, team: number, x: number, z: number, id = 0): Unit {
     const md = unitRule(kind).figure?.() ?? figureOf(kind); tintMirror(md.obj, team); const st = UNIT[kind], hp = st.hp * (fac(team) === 0 || this.eco ? this.armorMul(team, catOf(kind)) : 1), sh = st.shield * (fac(team) && this.eco ? this.armorMul(team, catOf(kind)) : 1);
     const rs = st.rad * 3.6, ring = mk(G.ringG, ringMat, [0, .08, 0], [rs, rs, 1], [-Math.PI / 2, 0, 0], md.obj); ring.layers.set(L_FX); ring.visible = false;
@@ -320,7 +356,7 @@ export class Game {
   /** What a Veyl body's hit is worth: the shift on a bot side, and the songs the Chorus has learned. */
   vMul(team: number) { return this.foeK(team) * (this.eco ? this.gunMul(team) * this.vBoost.dmg : 1); }
   /** How much faster research makes this body walk. */
-  pace(u: Unit) { const k = (factionRule(u.team).pace?.(this, u) ?? 1); return u.status ? k * statusPace(u) : k; }
+  pace(u: Unit) { let k = (factionRule(u.team).pace?.(this, u) ?? 1); if ((u as any).kit) k *= kitPace(this, u); return u.status ? k * statusPace(u) : k; }
   /** The buildings still missing before this one can be staked out. */
   missing(k: BKind, team = 0) { return (BLD[k].needs || []).filter(n => !this.ownB(n, true, team).length); }
   ms: Record<string, number> = {};
@@ -365,14 +401,16 @@ export class Game {
         else { p.z += Math.sign(dz || 1) * pz; if (ai) p.x += (Math.abs(gx - b.pos.x) < ex && (gz - b.pos.z) * dz < 0 ? Math.sign(dx || 1) : Math.sign(gx - p.x || 1)) * .07; }
       }
     }
-    for (const s of this.spires) { const dx = p.x - s.x, dz = p.z - s.z, m = s.r + r; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = Math.hypot(dx, dz); if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); if (ai) { const tx = -dz / d, tz = dx / d, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } } }
+    for (const s of this.spires) { if (!ai && p.y + this.footY >= s.h) continue; /* the driven body jumping over it (src/moveplay.ts) */ const dx = p.x - s.x, dz = p.z - s.z, m = s.r + r; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = Math.hypot(dx, dz); if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); if (ai) { const tx = -dz / d, tz = dx / d, sg = Math.sign(tx * (gx - p.x) + tz * (gz - p.z)) || 1; p.x += tx * sg * .08; p.z += tz * sg * .08; } } }
+    if (this.cover) coverCollide(this, u, gx, gz, ai);   // the cover kit (src/cover.ts): walls, blocks, perches and screens
     for (const o of this.ores) { if (o.amount <= 0) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz), m = 1.7; if (d < m && d > .001) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); } }
     // The edge of the world: a circle around the middle of the map, inside the ring of mesas. It moves with the map, so the far end of Glass Flats stays reachable.
     const [ox, oz] = MAP.mid!, cx = p.x - ox, cz = p.z - oz, cd = Math.hypot(cx, cz), lim = MAP.rad!; if (cd > lim) { p.x = ox + cx / cd * lim; p.z = oz + cz / cd * lim; }
-    T.block(p, gx, gz, ai);   // terrain (J): no walking up or off a cliff, only up and down ramps
+    if (this.cover) coverBlock(this, u, gx, gz, ai); else T.block(p, gx, gz, ai);   // terrain (J): no walking up or off a cliff, only up and down ramps (and with cover, up onto a perch)
   }
   moveTo(u: Unit, x: number, z: number, dt: number, stop = .4, mul = 1) {
     const w = T.via(u, x, z); if (w) { x = w[0]; z = w[1]; stop = 0; }   // terrain (J): to another level by way of a ramp; never 'arrived' on the way
+    if (this.cover && !w && u !== this.me && !u.pilot) { const c = coverGoal(this, u, x, z); if (c) { x = c[0]; z = c[1]; if (c[2]) stop = 0; } }   // the cover kit: off a piece, and round one in the way
     const dx = x - u.pos.x, dz = z - u.pos.z, d = Math.hypot(dx, dz); if (d < stop) return true;
     // Standing exactly on a ramp waypoint (stop is 0 then) used to divide by zero: the body's position went NaN, and every body that steered by it
     // (a Listener follows its army's middle) followed it into NaN. A winning army lost most of its bodies that way and matches ran to the time limit.
@@ -384,7 +422,10 @@ export class Game {
     const o = u.order; if (o.waitT && o.waitT > 0) { o.waitT -= dt; return false; } if (o.path && o.path.length) { if (this.moveTo(u, o.path[0][0], o.path[0][1], dt, 6, mul)) o.path.shift(); return false; }
     return this.moveTo(u, o.x, o.z, dt, stop, mul);
   }
-  vol(p: THREE.Vector3) { heardAt(p.x, p.z); const d = this.me ? p.distanceTo(this.me.pos) : 50; return Math.max(0, 1 - d / 90) ** 2; }
+  /** How loud a sound from `p` is for the player, 0 to 1, and the mark on where the next world sound comes from (src/audio.ts heardAt).
+   *  `reach` is how far it carries (90 m unless the caller says, as gunshots and explosions do: stage 8b). With no player it is the same
+   *  number as ever, so a match nobody plays in runs exactly as before. */
+  vol(p: THREE.Vector3, reach = 90) { const d = this.me ? p.distanceTo(this.me.pos) : 50, v = Math.max(0, 1 - d / (this.me ? reach : 90)) ** 2; heardAt(p.x, p.z, p.y + .8, v); return v; }
   /** A line in the message feed. `team` keeps a side's own talk (its brain, its hints, its chatter) to the players on that side. */
   /** Fewer lines on the radio (fun audit: 68 lines in a 12 minute skirmish, and the ones that mattered were hard to pick out). Outside the
    *  story, a plain line is dropped when the same speaker said the same words to the same side in the last five minutes or any plain line in the last 45 seconds, and idle squad
@@ -404,9 +445,9 @@ export class Game {
   tracer(a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material = tracerMat, w = .07) {
     if (this.evq) { this.evq.push(['tr', r1(a.x), r1(a.y), r1(a.z), r1(b.x), r1(b.y), r1(b.z), mat === tracerMat ? 0 : 1, w]); return; }
     if (this.net && !this.applying) this.net.cmd('tr', r1(a.x), r1(a.y), r1(a.z), r1(b.x), r1(b.y), r1(b.z), mat === tracerMat ? 0 : 1, w);
+    // a short warm light on the gun and the ground round it (the renderer's lamp list, no real light), then the streak itself (src/shotfx.ts)
     flashLamp(a.x, a.y, a.z, 7 + w * 26, mat === tracerMat ? MUZZLE : mat === beamMat ? TEAL : ROSE, .11);
-    const tr = this.tracers.find(t => t.t <= 0); if (!tr) return; const d = TMP.copy(b).sub(a), len = d.length(); if (len < .1) return;
-    tr.m.material = mat; tr.m.scale.set(w * 1.7, len, w * 1.7); tr.m.position.copy(a).addScaledVector(d, .5); tr.m.quaternion.setFromUnitVectors(UP, d.normalize()); tr.m.visible = true; tr.t = mat === tracerMat ? .06 : .16;
+    this.fx.shot.tracer(a, b, mat, w); bestShot(this, a, b, mat, w);   // kept for the best moment replay (src/flow.ts)
   }
   puff(p: THREE.Vector3, n: number, size: number, mat: THREE.Material = M.dust, up = 1.2, spread = 1, life = 1) {
     if (this.evq) return;
@@ -425,26 +466,31 @@ export class Game {
   explode(p: THREE.Vector3, team: number, dmg: number, radius: number, from: Unit | null, mode: boolean | number = false) {
     const veyl = !!mode, acid = mode === 2; this.fx.blastAt(p, radius);
     if (this.evq) this.evq.push(['ex', r1(p.x), r1(p.y), r1(p.z), radius, +mode]);
-    for (const u of this.units) { if (!u.alive || !isEnemy(u.team, team)) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad) continue; const k = 1 - .6 * Math.min(1, d / radius); this.damage(u, dmg * k, from); if (d > .1) { u.kx += (u.pos.x - p.x) / d * 9 * k; u.kz += (u.pos.z - p.z) / d * 9 * k; } }
+    for (const u of this.units) { if (!u.alive || !isEnemy(u.team, team)) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad) continue; const k = (1 - .6 * Math.min(1, d / radius)) * (this.cover ? blastK(this, p, u) : 1); this.blastD++; this.damage(u, dmg * k, from); this.blastD--; if (d > .1) { u.kx += (u.pos.x - p.x) / d * 9 * k; u.kz += (u.pos.z - p.z) / d * 9 * k; } }
     for (const b of this.buildings) { if (!b.alive || !isEnemy(b.team, team)) continue; if (this.distToBox(b, p.x, p.z) < radius * .7) this.damage(b, dmg * 1.4, from); }
     this.blastProps(p, radius, dmg, from); this.shove(p, radius * 1.6, 9);
     const g = V3(p.x, .6, p.z); this.puff(g, 5, radius * .62, acid ? M.gS : veyl ? M.teal : M.fire, 2.2, 1.5); this.puff(g, 3, radius * .5, acid ? M.gGlow : veyl ? M.cyan : M.fireD, 1.6, 2); this.puff(TMP2.set(p.x, 1.1, p.z), 5, radius * .7, acid ? M.gGlow : veyl ? M.indigoL : M.soot, 1.5, 1.7, 2.3); this.debris(g, 8, .3, acid ? M.gH : veyl ? M.crys : M.rock, 7); this.pow(g, radius * 1.5, acid ? 2 : veyl ? 1 : 0); this.scorchAt(p, radius * 1.5); if (radius >= 3.5) this.crater(p, radius * .55);
-    const v = this.vol(p); this.shake = Math.max(this.shake, v * 1.1); if (!veyl) this.pipe.flash = Math.max(this.pipe.flash, v * .5); sfx.boom(v);
+    const v = this.vol(p); this.shake = Math.max(this.shake, v * 1.1); if (!veyl) this.pipe.flash = Math.max(this.pipe.flash, v * .5); sfx.boom(this.vol(p, 220));   // the sound carries further than the shake (src/audio.ts HEAR)
     flashLamp(p.x, 1.4, p.z, radius * 4 + 10, acid ? SICK : veyl ? TEAL : FIRE, .6);
     if (!this.cmd.on && (v > .3 || from === this.me)) this.hud.damage(V3(p.x, 2.2, p.z), acid ? 'SPLORCH!' : veyl ? 'WHUMM!' : 'BOOM!', team === this.myTeam || (team < 0 && !veyl) ? 'ko' : 'kobad');
   }
 
   damage(t: Unit | Building, amt: number, from: Unit | Building | null, crit = false) {
+    // The cover kit (src/cover.ts): a bot's shot at a body with every part of it behind a piece hits the piece instead. Blasts and bolts that
+    // reached their target (blastD), swings and the shots of driven bodies (they cast their own ray) are left alone.
+    if (this.cover && !this.net && !this.blastD && from && isUnit(t) && from.alive && (isUnit(from) ? from.target === t && !this.driven(from) : true)) { const c = coverStops(this, from, t); if (c) { this.damageProp(c, amt, isUnit(from) ? from : null); return; } }
     // With more than two sides, a shot or a blast never hurts a friend's bodies or buildings (its own side's, as ever, it can).
     if (from && from.team !== t.team && multi() && !isEnemy(from.team, t.team)) return;
+    // The found gun in the player's hands shapes the hit and sets off its tricks (src/loot/play.ts). Nothing at all in a match without loot.
+    if (this.loot && from && from === this.me && t.alive && amt > 0) { amt = lootShape(this, t, amt, crit); lootHit(this, t, amt); }
     if (this.net) {   // multiplayer client: only the server changes health. Report what this player hit and show the number now.
       if (from !== this.me || !this.me || !t.alive || amt <= 0) return;
-      this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); }
+      { const lc = this.loot ? this.loot.claim || heldCode(this) : 0; const vt = viewTime(this); /* the host time this screen draws others at, for a rewound check (src/rewind.ts); none from an older server */ if (isFinite(vt)) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc || 0, Math.round(vt * 1000) / 1000); else if (lc) this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0, lc); else this.net.cmd('dm', t.id, Math.round(amt * 10) / 10, crit ? 1 : 0); } this.tally.dealt += Math.min(amt, t.hp + (isUnit(t) ? t.shield : 0)); if (isUnit(t)) { noteMine(this, t); if (meleeKind(this)) this.fx.freeze(t, FREEZE.melee); t.pop = 1; this.fx.hit(t, amt, from, crit, t.shield > 0); } logHit(this, true, t, amt, crit);   /* the death card's record (src/feel.ts) */
       if (!this.quiet) this.hud.damage(V3(t.pos.x, isUnit(t) ? UNIT[t.kind].headY + .4 : t.h * .7, t.pos.z), (crit ? 'CRIT ' : '') + Math.max(1, Math.round(amt)), crit ? 'crit' : isUnit(t) && t.shield > 0 ? 'shield' : '');
       return;
     }
     if (t === this.me && this.safeT > 0) return;
-    if (!t.alive || amt <= 0) return; if (from && !canHit(from, t)) return; for (const f of HIT_FILTERS) { amt = f(this, t, amt, from); if (amt <= 0) return; } t.lastHit = this.time; if (from && from.team !== t.team) (t as any).lastBy = from.team;
+    if (!t.alive || amt <= 0) return; if (from && !canHit(from, t) && !this.kitHit) return; for (const f of HIT_FILTERS) { amt = f(this, t, amt, from); if (amt <= 0) return; } t.lastHit = this.time; if (from && from.team !== t.team) (t as any).lastBy = from.team;
     const u = isUnit(t) ? t : null, me = this.me;
     if (!u) amt *= 1 + this.overtime(); else if (from && !isUnit(from)) amt /= 1 + this.overtime();
     // A unit sheltering behind scenery: shots from the far side by anything but a player mostly chew up the scenery instead.
@@ -462,14 +508,17 @@ export class Game {
     // value and was weaker than the same kind under a bot. Its hits go through vMul the same way (stream C).
     let lost = dealt; if (u && fac(u.team) === 1 && this.eco && !isWorker(u.kind)) { amt /= this.vBoost.hp; lost = dealt / this.vBoost.hp; }   // `lost` is what the number over its head says: what the hit really took off (fun audit: it read 6 while 4 came off)
     if (u && u.status) amt = soak(u, amt);
+    if (u && from === me && me) { noteMine(this, u); if (meleeKind(this)) this.fx.freeze(u, FREEZE.melee); }   // stage 8b: watched for its guard giving way, and a landed blade, slam, bite or tusk holds the frame
     let dealtSh = 0; if (u) { u.pop = 1; this.fx.hit(u, dealt, from, crit, shielded); if (u.shield > 0) { const a = Math.min(u.shield, amt); u.shield -= a; amt -= a; dealtSh = a; this.bubble(u); } }
     // A hit from a body somebody is driving lands with weight: the target is shoved back and loses a beat.
     if (u && !unitRule(u.kind).steady && !u.pilot && from && isUnit(from) && from.team !== u.team && (from === me || from.pilot) && dealt >= 5) { const sx = u.pos.x - from.pos.x, sz = u.pos.z - from.pos.z, sd = Math.hypot(sx, sz) || 1, k = unitRule(from.kind).shove ?? Math.min(10, dealt * .16); u.kx += sx / sd * k; u.kz += sz / sd * k; u.cd = Math.max(u.cd, Math.min(.5, dealt * .012)); }
-    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } }
-    t.hp -= amt;
-    if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z)]);
+    { const took = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); if (from && from.team !== t.team) { if (isOwn(from.team, this.myTeam)) this.tally.side += took; if (from === me && me) this.tally.dealt += took; } flowDamage(this, t, took, from); if (took > 0 && !this.evq) bestMark(this, t, false);   /* the scoreboard's tallies and the replay's hit marks (src/flow.ts) */ }
+    const kitTook = Math.min(amt, Math.max(0, t.hp)) + (dealtSh || 0); t.hp -= amt;
+    if ((me && (from === me || t === me)) || (from && isUnit(from) && from.pilot) || (u && u.pilot)) kitFeed(this, t, kitTook, from);   // the charged-move meter (src/kitplay.ts)
+    if (this.evq && u && u.pilot && from) this.evq.push(['ht', u.id, r1(from.pos.x), r1(from.pos.z), r1(Math.min(amt, t.hp + amt) + dealtSh), from.id, crit ? 1 : 0, from.kind]);   // what the hit took, who and what did it (the death card, stage 8b)
     const head = V3(t.pos.x, u ? UNIT[u.kind].headY + .4 : (t as Building).h * .7, t.pos.z);
     if (from === me && me && !this.quiet) this.hud.damage(head, (crit ? 'CRIT ' : '') + Math.max(1, Math.round(lost)), crit ? 'crit' : shielded ? 'shield' : '');
+    if (from === me && me) logHit(this, true, t, lost, crit); else if (t === me && me) logHit(this, false, from, Math.min(amt, t.hp + amt) + dealtSh, crit);   // the death card's record (src/feel.ts)
     if (t === me && me) { this.shake = Math.min(1, this.shake + .45); let ang = 0; if (from) { const a = Math.atan2(from.pos.x - me.pos.x, from.pos.z - me.pos.z) - this.yaw; ang = Math.atan2(Math.sin(a), Math.cos(a)); } this.hud.hurt(from ? ang : null); sfx.hurt(); }
     if (u && from && isUnit(from) && u !== me && !u.target && !isWorker(u.kind) && canHit(u, from)) u.target = from;   // only at what it can hit (K): a Bloater shot from the ground hung over its shooter
     if (!u && from && isUnit(from) && t.team === SIDE.out && !this.eco) this.dir.alarm(from);
@@ -484,7 +533,7 @@ export class Game {
         for (const c of this.units) if (c.alive && c.team === t.team && !c.pilot && isFighter(c) && !c.inside && Math.hypot(c.pos.x - t.pos.x, c.pos.z - t.pos.z) < HUNT.r && canHit(c, from)) { c.target = from; c.order = { type: 'amove', x: from.pos.x, z: from.pos.z }; c.leashed = false; } } }
     if (!u && from && (this.eco || t.team === SIDE.home)) { const home = t.team === SIDE.home; if (this.time > (home ? this.alertT : this.vAlertT)) { if (home) this.alertT = this.time + 20; else this.vAlertT = this.time + 20; const f = fac(t.team); this.feed(f === 2 ? 'Rootwatch' : f ? 'Watcher' : 'Lookout', f === 0 ? `They're chewing on the ${BLD[(t as Building).kind].name}! Get back here.` : f === 2 ? `The ${BLD[(t as Building).kind].name} is bleeding sap. Something is chewing it.` : `The ${BLD[(t as Building).kind].name} is cracking. Come and sing it whole.`, 'al', t.team); if (f === 0 && t.team === this.myTeam) sfx.alarm(); } }
     if (!u && t.hp > 0) { const b = t as Building, st = b.hp < b.maxHp * .33 ? 2 : b.hp < b.maxHp * .66 ? 1 : 0; if (b.built && st > b.stage) this.crack(b, st); }
-    if (t.hp <= 0) u ? this.killUnit(u, from) : this.killBuilding(t as Building);
+    if (t.hp <= 0) { if (!u) flowBuilding(this, t as Building, from); u ? this.killUnit(u, from) : this.killBuilding(t as Building); }
   }
   quiet = false; vAlertT = 0; huntT: Record<number, number> = {};
   /** True for a body the game is driving that has one of its own side's players on the ground within reach. */
@@ -495,14 +544,21 @@ export class Game {
   ledCount() { const me = this.me; if (!me || !me.alive || this.cmd.on) return 0; let n = 0; for (const u of this.units) if (u.alive && u !== me && u.team === me.team && !u.pilot && isFighter(u) && Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) < LEAD.reach) n++; return n; }
   /** Counts down while a freshly taken body brings its weapon up into view. */
   drawT = 0;
+  /** Guns that drop from kills (src/loot/play.ts): made the first time a person's hands make a kill, so a match nobody plays in has none. */
+  loot: LootState | null = null;
+  /** The seed the drops are hashed from (the match's own seed online; set by whoever starts the match). */
+  lootSeed = 0;
+  /** What racked guns may do in this match (src/loot/play.ts GunRule): 'bring' offline and in co-op, set by the match for online versus and ranked. */
+  lootRule: import('./loot/play').GunRule = 'bring';
   /** How far sustained fire has opened the crosshair, 0 to 1. The first shot after a pause is the accurate one. */
   bloom = 0;
   /** Damage a Breacher has soaked on the shield, 0 to 1. It comes back out with the next blast. */
-  payback = 0; salvoCd = 0;
+  payback = 0; salvoCd = 0; nadeHold = false; salvoHold = false;   /* the grenade key or salvo button is held with the weapon ready: the arc guide shows, and letting go throws (src/factions/ironhold/rules.ts) */
   /** Veyl player: cooldown on the body's second move and the Cantor's rising combo. */
   vCd = 0; combo = 0; comboT = 0;
   killUnit(u: Unit, from: Unit | Building | null) {
     if (this.evq) { const e = ['ku', u.id, from ? from.id : 0]; this.evq.push(e); DEATHS.set(e, u);   /* its looks are added when it is sent (K, src/net-look.ts) */ const kp = from && (from as Unit).pilot; if (kp && u.team !== from!.team && this.score[kp]) this.score[kp][0]++; }
+    if (u.alive) { lootKill(this, u, from); flowKill(this, u, from); if (!this.evq) bestMark(this, u, true); }   // the scoreboard's tallies (src/flow.ts)
     if (u.alive) unitRule(u.kind).dying?.(this, u, from);
     if (u.cargo?.length) spill(this, u, from); if (u.inside) { const c = u.inside; c.cargo = (c.cargo || []).filter(x => x !== u); u.inside = null; }
     if (u.alive) this.loseV(u, from); u.alive = false; const away = u.team !== SIDE.home, v = this.vol(u.pos), st = UNIT[u.kind];
@@ -512,12 +568,12 @@ export class Game {
     u.ring.visible = false; if (u.rig.flash) u.rig.flash.visible = false; this.bodyLayer(u, false);
     R(-1, 1); R(-1, 1);   // two draws the old fall used: kept so the match's seeded random numbers run exactly as before
     this.fx.kill(u, from);
-    if (u.team !== this.myTeam && from === this.me && this.me) { sfx.kill(); this.hud.hitmark(false, true); this.hitStop = unitRule(u.kind).koStop || unitRule(this.me.kind).killStop || .06; this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; this.tally.kills++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); sfx.streak(this.streak); } }
+    if (u.team !== this.myTeam && from === this.me && this.me) { const weak = this.fx.lastCrit(u); this.streak = this.time < this.streakT ? this.streak + 1 : 1; this.streakT = this.time + 4; sfx.confirm(this.streak, weak, fac(this.me.team)); /* the kill ladder: a step up for each kill within 4 s (stage 8b) */ this.hud.hitmark(weak, true, st.name, Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z)); this.fx.freeze(u, unitRule(u.kind).koStop || unitRule(this.me.kind).killStop ? FREEZE.big : weak ? FREEZE.weak : FREEZE.kill); this.tally.kills++; bestKill(this, u, weak); if (weak) this.tally.weak++; this.tally.streak = Math.max(this.tally.streak, this.streak); if (this.streak >= 2) { this.hud.streak(['', '', 'DOUBLE KO!', 'TRIPLE!', 'OVERTIME!', 'RAMPAGE!'][Math.min(5, this.streak)]); } }
     if (away) { const kk = from ? from.kind : 'other'; this.stats.lostToV[kk] = (this.stats.lostToV[kk] || 0) + 1; }
     if (away) { this.stats.kills++; if (unitRule(u.kind).downed?.(this, u, v)) { /* the kind said its own line */ } else if (from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); if (this.eco && u !== this.me && isFighter(u) && Math.random() < .3) this.dir.bark(u, 'down'); }
     else { this.stats.lost++; { const kk = from ? from.kind : 'other'; this.stats.lostTo[kk] = (this.stats.lostTo[kk] || 0) + 1; } if (u !== this.me && isFighter(u) && Math.random() < .35) this.dir.bark(u, 'down'); if (this.eco && from && isUnit(from) && from.team !== u.team && from !== this.me && Math.random() < .12) this.dir.bark(from, 'kill'); }
     if (u.site) u.site.builder = null;
-    if (u === this.me) { this.tally.deaths++; this.staticT = 1.9; this.feed('Signal', 'Body lost. Finding you a new one.', 'al'); sfx.deny(); drillSound(false, false); }
+    if (u === this.me) { onDeath(this, u, from); this.tally.deaths++; this.staticT = 1.9; this.feed('Signal', 'Body lost. Finding you a new one.', 'al'); sfx.deny(); drillSound(false, false); }
   }
   bldMat(b: Building, i: number) { const f = fac(b.team); return f === 2 ? (i % 3 ? M.gH : i % 2 ? M.gB : M.gS) : f === 1 ? (i % 3 ? M.indigo : i % 2 ? M.crys : M.indigoL) : (i % 3 === 0 ? M.rust : i % 3 === 1 ? M.steel : M.steelD); }
   /** A building passes a damage state: it sheds pieces, sags and leans a little more. */
@@ -606,12 +662,12 @@ export class Game {
     let best = max, hit: Hit | null = null;
     const sphere = (cx: number, cy: number, cz: number, r: number) => { const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz; const b = ox * d.x + oy * d.y + oz * d.z, c = ox * ox + oy * oy + oz * oz - r * r, disc = b * b - c; if (disc < 0) return -1; const t = -b - Math.sqrt(disc); return t > 0 ? t : -1; };
     for (const u of this.units) {
-      if (!u.alive || u === skip || (team >= 0 && u.team !== team) || u.inside) continue; const st = UNIT[u.kind], k = st.rad / .66, al = u.alt || 0;
+      if (!u.alive || u === skip || (team >= 0 && u.team !== team) || u.inside) continue; const al = u.alt || 0;
       if (u.status || UNIT[u.kind].cloak) { if (!seenBy(this, this.myTeam, u)) continue; }
       const ox = u.pos.x - o.x, oz = u.pos.z - o.z, along = ox * d.x + oz * d.z; if (along < -3 || along > best + 3) continue;
-      let t = sphere(u.pos.x, st.headY + al + u.pos.y, u.pos.z, .46 * k); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t, head: true }; }
-      t = sphere(u.pos.x, st.bodyY + al + u.pos.y, u.pos.z, st.rad); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t }; }
-      t = sphere(u.pos.x, st.bodyY * .35 + al + u.pos.y, u.pos.z, st.rad * .7); if (t > 0 && t < best) { best = t; hit = { unit: u, dist: t }; }
+      // weak point, chest and legs (src/weak.ts); the driven body's own shapes rise with its jump and sink with its crouch
+      const me = u === this.me, hb = hitBody(o, d, u.kind, { x: u.pos.x, z: u.pos.z, yaw: me ? this.yaw : u.yaw, lift: al + u.pos.y + (me ? this.footY : remoteLift(u)), squash: me ? (this.cover ? squashOf(this, u) : 1 - CROUCH_K * this.crouchK) : remoteSquash(u) });   /* another player's jump and crouch, as their snapshots tell (src/netmove.ts) */
+      if (hb && hb.t < best) { best = hb.t; hit = hb.part === 'weak' ? { unit: u, dist: hb.t, head: true, part: 'weak' } : { unit: u, dist: hb.t, part: hb.part }; }
     }
     for (const b of this.buildings) {
       if (!b.alive || (team >= 0 && b.team !== team)) continue;
@@ -620,11 +676,12 @@ export class Game {
       if (ok && t0 > 0 && t0 < best) { best = t0; hit = { b, dist: t0 }; }
     }
     for (const p of this.props) {
-      if (!p.alive) continue; const ox = o.x - p.x, oz = o.z - p.z, a = d.x * d.x + d.z * d.z; if (a < 1e-6) continue;
+      if (!p.alive || p.cover) continue; const ox = o.x - p.x, oz = o.z - p.z, a = d.x * d.x + d.z * d.z; if (a < 1e-6) continue;
       const bb = ox * d.x + oz * d.z, c = ox * ox + oz * oz - p.r * p.r, disc = bb * bb - a * c; if (disc < 0) continue;
       const t = (-bb - Math.sqrt(disc)) / a; if (t <= 0 || t >= best) continue; const y = o.y + d.y * t; if (y < p.y0 || y > p.h) continue;
       best = t; hit = { prop: p, dist: t };
     }
+    if (this.cover) { const c = coverRay(this, o, d, best); if (c) { best = c.t; hit = { prop: c.p, dist: c.t }; } }   // the cover kit's own boxes
     if (team < 0) for (const n of this.ores) { if (n.amount <= 0) continue; const t = sphere(n.pos.x, 1, n.pos.z, 2.1); if (t > 0 && t < best) { best = t; hit = { ore: n, dist: t }; } }
     return hit;
   }
@@ -639,9 +696,10 @@ export class Game {
   possess(u: Unit, force = false) {
     if (!u.alive || (u === this.me && !force)) return; if (!force && this.jumpCd > 0) { sfx.deny(); return; }
     if (this.net) { if (u.pilot && u.pilot !== this.net.id) { sfx.deny(); this.feed('Signal', `${this.names[u.pilot] || 'Someone'} is already in that body.`, 'al'); return; } this.net.cmd('bd', u.id); u.pilot = this.net.id; this.possT = this.time; if (this.me && this.me !== u) this.me.pilot = 0; }
-    const old = this.me; if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
-    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = 0; this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0;
-    this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0;
+    const old = this.me; if (old && old.alive && old !== u && !force) kitSwap(this, pidOf(this, old));   // a quarter of the charged-move meter goes on a swap
+    if (old && old.alive && old !== u) { this.bodyLayer(old, false); if (isWorker(old.kind)) { old.state = old.carrying > 0 ? 'toHQ' : 'idle'; old.site = null; if (old.rig.pack) old.rig.pack.visible = old.carrying > 0; } old.target = null; this.lastBody = old; if (isSoldier(old) && !this.net) this.dir.enlist(old); }
+    this.me = u; this.bodyLayer(u, true); this.yaw = u.yaw; this.pitch = startPitch(u.kind); this.jumpCd = force ? 0 : 3; this.tool = 1; this.reloadT = 0; this.ads = 0; this.brace = false; this.recoil = 0; u.target = null; u.wind = 0; resetMove(this); resetGun(this); resetSide(this); resetSeat(this);
+    this.ammo = unitRule(u.kind).gun ? unitRule(u.kind).gun.mag : 0; if (this.loot) lootPossess(this);
     if (u.site) { u.site.builder = null; u.site = null; } u.state = 'idle';
     // Ore a worker is carrying stays in its pack until it is walked to a base. Banking it on the jump let a player drill a pack full, hop out and
     // back in, and bank 15 ore every few seconds from a far seam (the hand-drilling exploit again). Online the replica cannot see the amount.
@@ -656,7 +714,7 @@ export class Game {
     if (hot) list.push({ label: UNIT[hot.kind].name + ' under attack', task: 'Jump in and save them', unit: hot, hp: hot.hp / hot.maxHp, alert: true });
     // One line for each kind, in the order the faction lists them (TRAINS order when it gives none): the nearest body of that kind and what it is doing.
     const kinds = F.tab || ([...new Set(Object.values(TRAINS).flat())] as Kind[]).filter(k => UNIT[k].team === fac(this.myTeam));
-    for (const k of kinds) { const all = this.mine(k), x = all.filter(u => u !== me && !u.pilot && u !== hot).sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0]; if (x) list.push({ label: `${UNIT[k].name} ×${all.length}`, task: unitRule(k).task?.(this, x) ?? F.task?.(this, x) ?? t, unit: x, hp: x.hp / x.maxHp, alert: false }); }
+    for (const k of kinds) { const all = this.mine(k), x = all.filter(u => u !== me && !u.pilot && u !== hot).sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0]; if (x) list.push({ label: `${UNIT[k].name} ×${all.length}${KIT[k] ? ' · ' + KIT[k].role : ''}`, task: unitRule(k).task?.(this, x) ?? F.task?.(this, x) ?? t, unit: x, hp: x.hp / x.maxHp, alert: false }); }
     if (this.lastBody && this.lastBody.alive && this.lastBody !== me && !list.some(e => e.unit === this.lastBody)) list.push({ label: 'Last body · ' + UNIT[this.lastBody.kind].name, task: 'Where you just were', unit: this.lastBody, hp: this.lastBody.hp / this.lastBody.maxHp, alert: false });
     this.tabList = list.slice(0, 5); if (this.tabSel >= this.tabList.length) this.tabSel = 0;
   }
@@ -669,27 +727,38 @@ export class Game {
     this.pipe.time += dtReal;
     if (this.phase === 'card') { this.cardT -= dtReal; if (this.cardT <= 0) { this.phase = 'play'; this.hud.titleCard('', '', ''); } }
     if (this.phase === 'play') {
+      // the 3-2-1 at the start of a person's match (src/flow.ts holdMatch): nothing ticks, the screen is drawn
+      // The camera's flight in from the menu (introT) runs during the count (stage 15): it was held too, so the whole count was drawn from
+      // where the menu's camera had stopped (in a test, near the ground at the middle of the map: a flat pale band over half the screen).
+      // It stops just short of 0, since 0 means the intro was skipped, which ends the hold.
+      if (holding(this, dtReal)) { this.introT = Math.max(1e-3, this.introT - dtReal); if (!this.noRender) this.render(dtReal); P.clear(); this.mdx = this.mdy = 0; this.wheel = 0; return; }
       this.cmd.update(dtReal, P);
-      const tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
+      let tabNow = this.keys.has('Tab') && !!this.me?.alive && this.staticT <= 0 && !this.cmd.on;
+      // Fixed keys: a tap of Tab is the last body; the wheel opens once Tab has been held for KIT_TAB seconds (src/keys.ts)
+      if (fixedKeys() && !this.tab) { if (tabNow) { this.tabHeld += dtReal; if (this.tabHeld < KIT_TAB) tabNow = false; } else { if (this.tabHeld > 0 && this.tabHeld < KIT_TAB && this.lastBody?.alive && this.me?.alive && !this.cmd.on) this.possess(this.lastBody); this.tabHeld = 0; } } else if (!tabNow) this.tabHeld = 0;
       if (tabNow && !this.tab) { this.tabSel = 0; this.refreshTab(); sfx.open(); drillSound(false, false); }
       if (!tabNow && this.tab) { const e = this.tabList[this.tabSel]; if (e && e.unit.alive) this.possess(e.unit); }
       this.tab = tabNow;
       if (this.tab) { for (let i = 0; i < this.tabList.length; i++) if (P.has('Digit' + (i + 1))) { this.tabSel = i; sfx.tick(); } if (this.wheel) { this.tabSel = (this.tabSel + (this.wheel > 0 ? 1 : this.tabList.length - 1)) % Math.max(1, this.tabList.length); sfx.tick(); } }
-      this.hitStop = Math.max(0, this.hitStop - dtReal); this.introT = Math.max(0, this.introT - dtReal);
+      this.introT = Math.max(0, this.introT - dtReal);
       if (this.endT > 0) { this.endT -= dtReal; this.shake = Math.max(this.shake, .5 * this.endT / 2.4); if (this.endT <= 0) { this.end(this.endWon); P.clear(); return; } }
-      const dt = this.net ? dtReal * this.net.speed /* lobby rules (K) */ : dtReal * (this.endT > 0 ? .22 : this.tab ? .25 : this.hitStop > 0 ? .12 : 1);
+      const dt = this.net ? dtReal * this.net.speed /* lobby rules (K) */ : dtReal * (this.endT > 0 ? .22 : this.tab ? .25 : 1);   // a kill no longer slows the match: the kill freeze is for show only (src/hitfx.ts FREEZE)
       this.time += dt; if (this.me) { if (this.cmd.on) this.tally.aboveT += dt; else this.tally.bodyT += dt; } this.safeT = Math.max(0, this.safeT - dt); this.jumpCd = Math.max(0, this.jumpCd - dtReal);
       if (!this.net && this.fair && OVERTIME.limit > 0 && this.time >= OVERTIME.limit && this.endT <= 0 && this.phase === 'play') this.pointsWin();
       if (!this.net && !this.otSaid && this.overtime() > 0) { this.otSaid = true; this.feed('Signal', `Overtime. From here every building takes ${Math.round(OVERTIME.perMin * 100)}% more damage for each minute that passes, and every tower does that much less.`, 'al'); }
-      if (this.staticT > 0) { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); }
+      // the call-out wheel (stage 13, src/flow.ts): held, the mouse picks a line instead of turning the view
+      if (this.me && !this.evq) { wheelInput(this, this.keys.has('Digit5') && this.me.alive && this.staticT <= 0 && !this.cmd.on && !this.tab, this.mdx, this.mdy, dtReal); if (wheelOf(this).open) this.mdx = this.mdy = 0; }
+      // the body lost: the death card's "Swap to" pick is taken at once with the use key or Space (stage 13), else the nearest comes when the static clears
+      if (this.staticT > 0) { const pick = this.me && !this.cmd.on ? swapInput(this, P, useId()) : null; if (pick) { this.staticT = 0; this.jumpCd = 0; this.safeT = Math.max(this.safeT, DRIVE.safe); this.possess(pick, true); sfx.jump(); this.pipe.flash = .4; } else if (this.me && !this.me.alive && !this.cmd.on && (P.has('Space') || P.has(useId()))) { this.staticT = 0; this.respawn(); /* the death view skipped with nobody to swap to: the nearest body now */ } else { this.staticT -= dtReal; if (this.staticT <= 0) this.respawn(); } }
       else if (this.me?.alive && !this.tab && !this.cmd.on) this.updatePlayer(dt, P);
       // Who is leading from the ground this tick: this screen's own body offline, every driven body on a server.
       { const L = this.leads; L.length = 0; const me = this.me; if (LEAD.dmg !== 1 || LEAD.guard !== 1) { if (me && me.alive && !this.net && !this.cmd.on && this.staticT <= 0 && this.human[me.team]) L.push(me); for (const u of this.units) if (u.alive && u.pilot && !u.aloft && u !== me) L.push(u); } }
       // Each faction's own per-frame systems (the Gloam's Bloom and Buds), for every faction in the match at either end.
       for (const f of new Set([fac(SIDE.home), fac(SIDE.out), ...MATCH.teams.map(fac)])) factionRule(f).fx?.(this, dt);
+      if (this.loot) lootTick(this, dt);
       if (this.net) { netTick(this, dt); this.intel.update(dt); this.poseUnits(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.updateFx(dt); } else {
       if (this.mission && this.endT <= 0) { this.mission.tick?.(this, this.ms, dt); if (this.ms.lose) { this.endT = 2.4; this.endWon = false; this.pipe.flash = 1; } else if (this.mission.objectives.every(o => o.done(this))) { this.endT = 2.4; this.endWon = true; this.pipe.flash = 1; } }
-      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); tickContest(this, dt);
+      this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); this.dir.update(dt); this.intel.update(dt); tickOpening(this); if (this.cover) tickCover(this); tickContest(this, dt); flowTick(this);
       this.updateFx(dt); }
     } else if (this.phase === 'cut') { const dt = Math.min(dtReal, .05); this.time += dt; if (this.cutSim) { this.updateUnits(dt); this.updateBuildings(dt); this.updateProjs(dt); this.updateChunks(dt); this.updateWrecks(dt); } this.updateFx(dt); }
     else { const live = !!this.net && (this.phase === 'paused' || this.phase === 'card'); /* an online match does not stop for a pause screen or a title card */ if (live) { netTick(this, dtReal); this.poseUnits(dtReal); this.updateProjs(dtReal); this.updateChunks(dtReal); this.updateWrecks(dtReal); } this.updateFx(this.phase === 'menu' || live ? dtReal : 0); }
@@ -717,7 +786,7 @@ export class Game {
   /** Puts a driven Rigger's pack on the books. Online the server does this and the replica only empties its own pack. */
   bank(u: Unit) {
     const n = u.carrying; u.carrying = 0; if (u.rig.pack) u.rig.pack.visible = false; if (n <= 0) return;
-    if (!this.net) { this.purse[u.team] += n * this.oreK(u.team); if (!atHome(u.team)) this.stats.minedV += n; else this.stats.mined += n; this.stats.bySide[u.team] = (this.stats.bySide[u.team] || 0) + n; if (u.pilot && this.score[u.pilot]) this.score[u.pilot][1] += n; }
+    if (!this.net) { this.purse[u.team] += n * this.oreK(u.team); if (!atHome(u.team)) this.stats.minedV += n; else this.stats.mined += n; this.stats.bySide[u.team] = (this.stats.bySide[u.team] || 0) + n; if (u.pilot && this.score[u.pilot]) this.score[u.pilot][1] += n; flowOre(this, u, n); }
     if (u === this.me) { sfx.bank(); this.hud.damage(V3(u.pos.x, 2.2, u.pos.z), `+${n} banked`, 'ore'); }
   }
   /** What this side has found of the map. */
@@ -739,42 +808,58 @@ export class Game {
 
   // ------------------------------------------------------------ the player
   updatePlayer(dt: number, P: Set<string>) {
-    const me = this.me!, K = this.keys, gun = unitRule(me.kind).gun;
+    const me = this.me!, K = this.keys, gun = heldGun(this), found = this.loot ? heldItem(this) : null;
     // A job that locks weapons: the trigger, the grenade or ability key and the ability wheel do nothing. Walking and dashing still work.
     if (this.story?.noFire && !isWorker(me.kind)) { if (this.lmb && P.has('Mouse0')) this.feed(fac(this.myTeam) ? FACTION[this.myTeam].voice : 'Quartermaster', 'Weapons are locked for this job. Walk.', 'al'); this.lmb = false; P.delete('Mouse0'); P.delete('KeyC'); K.delete('KeyC'); }
-    const aiming = !!gun && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming;
-    this.ads += ((aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
-    const sens = .0023 * this.sens * (1 - this.ads * (unitRule(me.kind).shot?.sens ?? .2));
-    this.yaw -= this.mdx * sens; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens));
+    // a driven Veyl or Gloam fighter whose right mouse focuses or braces (src/sides/table.ts) aims like a gun; one whose right mouse lunges or pounces does not
+    const arm = !isWorker(me.kind) && !(found && found.kind === 'gun') && KINDS[me.kind] ? STYLE[KINDS[me.kind].style] : null;
+    kitEarly(this, P, dt);   // Fixed keys: Left Alt for a body whose movement is not the dash, a flier's boost (src/kitplay.ts)
+    const kr = fixedKeys() ? KIT[me.kind] : null, peer = !!kr?.second.kit && NEW[kr.second.kit].verb === 'look';   // a body with nothing on right mouse looks further with it
+    const aiming = (!!gun || peer || (!!arm && (arm.rmb === 'focus' || arm.rmb === 'brace'))) && this.rmb && this.reloadT <= 0; this.brace = !!unitRule(me.kind).brace && aiming && !found;
+    adsStep(this, aiming, dt);   // the gun comes up at its own pace (src/gunplay.ts)
+    // Aimed, a count of mouse movement turns by aimedK less (src/options.ts): the same share of the screen per centimetre as unaimed, times the Aimed sensitivity option.
+    const hipV = vfov(this.fovH + fovAdd(me.kind)), zoomV = heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6, sens = MOUSE_RAD * this.sens * (1 + (aimedK(hipV, hipV - zoomV, this.adsSens) - 1) * this.ads);
+    { const p0 = this.pitch, y0 = this.yaw; this.yaw -= turnCap(this, this.mdx * sens, dt) /* a heavy seat turns slowly (src/seats.ts) */; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - this.mdy * sens * OPT.vmul * (OPT.invY ? -1 : 1))); aimInput(this, this.pitch - p0, this.yaw - y0); }
     this.swayX += (-this.mdx * .0006 - this.swayX) * Math.min(1, dt * 10); this.swayY += (this.mdy * .0006 - this.swayY) * Math.min(1, dt * 10);
     let fx = 0, fz = 0; if (K.has('KeyW')) fz += 1; if (K.has('KeyS')) fz -= 1; if (K.has('KeyD')) fx += 1; if (K.has('KeyA')) fx -= 1;
-    const sprint = K.has('ShiftLeft') && fz > 0 && !aiming; me.moving = false;
-    if (fx || fz) { const l = Math.hypot(fx, fz), sp = me.speed * this.pace(me) * (sprint ? 1.5 : aiming ? .55 : 1) * dt / l, s = Math.sin(this.yaw), c = Math.cos(this.yaw); me.pos.x += (s * fz - c * fx) * sp; me.pos.z += (c * fz + s * fx) * sp; me.moving = true; this.bob += dt * (sprint ? 13 : 9.5); this.collide(me, me.pos.x, me.pos.z); }
+    const sprint = K.has('ShiftLeft') && fz > 0 && !aiming; me.moving = false; if (sprint && this.reloadT > 0) this.cancelReload();
+    // on foot: speed that builds and dies away, jump, crouch, slide and climb (src/moveplay.ts); a flier moves as it always has
+    if (!me.air) moveBody(this, me, fx, fz, sprint, aiming, P, K, dt); else flyMove(this, me, fx, fz, sprint, aiming, dt);   /* a flier keeps some way on, up to the same top speed (src/seats.ts) */
     if (me.hp < me.maxHp && this.time - me.lastHit > 6) me.hp = Math.min(me.maxHp, me.hp + me.maxHp * .05 * dt);
     if (this.kick > 0) { const r = Math.min(this.kick, dt * (.05 + this.kick * 4)); this.kick -= r; this.pitch -= r; }
-    if (me.moving) { const ph = Math.floor(this.bob / Math.PI); if (ph !== this.stepPhase) { this.stepPhase = ph; const stepK = unitRule(me.kind).step ?? 1; sfx.step(stepK > 0, stepK > 1); if (stepK > 1) this.shake = Math.max(this.shake, .22); if (sprint) this.puff(TMP.set(me.pos.x, .1, me.pos.z), 1, .35, M.dust, .3, .6); } }
+    if (me.moving) { const ph = Math.floor(this.bob / Math.PI); if (ph !== this.stepPhase) { this.stepPhase = ph; const stepK = unitRule(me.kind).step ?? 1; if (!me.air) ownStep(this, me, this.crouchK > .5 ? 2 : sprint ? 1 : 0);   /* the side's own steps (src/feel.ts) */ if (stepK > 1) this.shake = Math.max(this.shake, .22); if (sprint) this.puff(TMP.set(me.pos.x, .1, me.pos.z), 1, .35, M.dust, .3, .6); } }
     this.hopCd = Math.max(0, this.hopCd - dt);
     if (me.air) flyKeys(this, me, K, dt);
-    else if (P.has('Space') && this.hopCd <= 0 && !this.brace) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(fx, fz); let dx = s, dz = c; if (l) { dx = (s * fz - c * fx) / l; dz = (c * fz + s * fx) / l; } this.hopX = dx; this.hopZ = dz; this.hopT = .17; this.hopCd = 1.4; sfx.dash(.8); this.puff(TMP.set(me.pos.x, .15, me.pos.z), 3, .5, M.dust, .3, 1); }
+    else if (P.has('AltLeft') && this.hopCd <= 0 && !this.brace) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(fx, fz); let dx = s, dz = c; if (l) { dx = (s * fz - c * fx) / l; dz = (c * fz + s * fx) / l; } this.hopX = dx; this.hopZ = dz; this.hopT = .17; this.hopCd = 1.4; sfx.dash(.8); this.puff(TMP.set(me.pos.x, .15, me.pos.z), 3, .5, M.dust, .3, 1); }
     if (this.hopT > 0) { this.hopT -= dt; const v = (unitRule(me.kind).hop ?? 19) * dt; me.pos.x += this.hopX * v; me.pos.z += this.hopZ * v; me.moving = true; this.collide(me, me.pos.x, me.pos.z); }
     me.yaw = this.yaw; me.pitch = this.pitch;
     if (this.net && me.carrying > 0) { const hq = this.nearHQ(me.pos.x, me.pos.z, me.team); if (hq && this.distToBox(hq, me.pos.x, me.pos.z) < 2.6) this.bank(me); }
     this.bloom = Math.max(0, this.bloom - dt * (this.fireCd > -.12 ? .25 : 3.2)); this.salvoCd = Math.max(0, this.salvoCd - dt);
-    this.fireCd -= dt; this.recoil = Math.max(0, this.recoil - dt * 6); this.nadeCd = Math.max(0, this.nadeCd - dt); this.bashCd = Math.max(0, this.bashCd - dt); this.bashT = Math.max(0, this.bashT - dt);
-    const eye = V3(me.pos.x, UNIT[me.kind].eye + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
+    aimTick(this, dt); this.fireCd -= dt; this.recoil = Math.max(0, this.recoil - dt * 6); this.nadeCd = Math.max(0, this.nadeCd - dt); this.bashCd = Math.max(0, this.bashCd - dt); this.bashT = Math.max(0, this.bashT - dt);
+    const eye = V3(me.pos.x, eyeOf(this, me) /* crouch and jump */ + (me.alt || 0) + me.pos.y /* terrain (J) */, me.pos.z), dir = this.lookDir(V3());
     this.prompt = '';
-    if (this.net && P.has('KeyB')) { const pp = V3(); if (!this.groundPoint(pp, 400)) pp.set(me.pos.x + dir.x * 40, 0, me.pos.z + dir.z * 40); this.net.cmd('pg', Math.round(pp.x), Math.round(pp.z)); }
-    if (P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }
+    if (P.has('KeyB')) flowPing(this, eye, dir);   // a ping: what is under the crosshair, for the side (stage 13, src/flow.ts)
+    if (!fixedKeys() && P.has('KeyQ') && this.lastBody?.alive) { this.possess(this.lastBody); return; }   // Fixed keys: Q is the charged move, the last body a tap of Tab
     const look = this.ray(eye, dir, 70, -1, me);
-    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { this.prompt = `<b>F</b> Jump into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF')) { this.possess(look.unit); return; } }
+    if (look?.unit && look.unit.team === this.myTeam && look.unit.pilot) this.prompt = `${this.names[look.unit.pilot] || 'A crewmate'} is driving this one`; else if (look?.unit && look.unit.team === this.myTeam) { const bw = fixedKeys() && useWins(this, me, eye, dir); this.prompt = bw ? '' : `<b>F</b> Swap into ${UNIT[look.unit.kind].name}`; if (P.has('KeyF') && !bw) { this.possess(look.unit); return; } }   // Fixed keys: F is also the use key, and a pick-up or the rack in reach comes first
     this.dir.playerOrders(P, eye, dir, look ? look.dist : -1);
     // production buildings
     const side = me.team, voice = FACTION[side].voice, lb = look?.b && look.b.team === side && look.b.built && look.dist < 10 ? look.b : null;
-    if (lb && (TRAINS[lb.kind] || UPGRADES.some(u => u.at === lb.kind && (u.team || 0) === fac(side)))) {
+    const lootUi = lootInput(this, P, eye, dir);   // a gun on the ground, the found-gun slots and the rack at the barracks (src/loot/input.ts)
+    if (!lootUi && lb && (TRAINS[lb.kind] || UPGRADES.some(u => u.at === lb.kind && (u.team || 0) === fac(side)))) {
       this.prompt = this.shopAt(lb, P);
     }
-    if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} · <b>${Math.ceil(q.hp / q.maxHp * 100)}%</b>`; }
-    if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look); else (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null);
+    { const rh = rackHint(this); if (rh) this.prompt = this.prompt ? this.prompt + '<br>' + rh : rh; }
+    if (!this.prompt && look?.prop && !isWorker(me.kind) && look.dist < 60) { const q = look.prop.owner || look.prop; if (q.hp < q.maxHp) this.prompt = `${q.name} damaged <i>· ${Math.min(99, Math.ceil(q.hp / q.maxHp * 100))}% left</i>`; }   // a damaged prop under the crosshair: said in words and drawn plain, not in a key box (<b>), so it never reads as a key to press
+    kitKeys(this, P, this.keys, eye, dir, look);   // the charged move's key; Fixed keys: the C and E slots, the radial, the movement hand-over (src/kitplay.ts)
+    if (isWorker(me.kind)) this.updateRigger(dt, P, eye, dir, look);
+    else if (found && found.kind === 'gun') driveFound(this, dt, P, eye, dir, look, found);
+    else if (arm) {
+      // the Veyl or Gloam weapon (src/sides/drive.ts), then the kind's own drive for its other keys, with the mouse buttons kept from it
+      const P2 = sideDrive(this, dt, P, eye, dir, look), l = this.lmb, r = this.rmb; this.lmb = false; if (arm.rmb !== 'charge') this.rmb = false;
+      try { (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P2, eye, dir, look, gun || null); } finally { this.lmb = l; this.rmb = r; }
+    }
+    else { const before = this.fireCd; (unitRule(me.kind).drive || factionRule(me.team).drive || DEFAULTS.drive)?.(this, dt, P, eye, dir, look, gun || null); if (found) lootRate(this, before); }
   }
   /** Does this building train anything or sell research? */
   sells(b: Building) { return !!(TRAINS[b.kind] || UPGRADES.some(u => u.at === b.kind && (u.team || 0) === fac(b.team))); }
@@ -783,7 +868,7 @@ export class Game {
   shopAt(lb: Building, P: Set<string>): string {
     const side = lb.team, voice = FACTION[side].voice;
     // One key per thing on offer: units first, then the research this building sells that has not been bought.
-    const keys = 'ETYU', rows: string[] = [], notes: string[] = []; let i = 0;
+    const keys = (useId() === 'KeyF' ? 'F' : 'E') + 'TYU', rows: string[] = [], notes: string[] = []; let i = 0;
     for (const k of TRAINS[lb.kind] || []) {
       const nb = UNIT_NEEDS[k], gate = this.gated(side, k) || bldRule(lb.kind).trains?.(this, lb, k) || '', ok = (!nb || this.ownB(nb, true, side).length > 0) && !gate, key = keys[i++], two = !!unitRule(k).pair;
       if (ok) rows.push(`<b>${key}</b> ${UNIT[k].name}${two ? ' ×2' : ''} · ${UNIT[k].cost * (two ? 2 : 1)}`); else if (gate) { if (!notes.some(n => n.includes(gate))) notes.push(`<i>${UNIT[k].name} needs ${gate}</i>`); } else if (!notes.some(n => n.includes(BLD[nb!].name))) notes.push(`<i>${BLD[nb!].name} unlocks ${(TRAINS[lb.kind] || []).filter(x => UNIT_NEEDS[x] === nb).map(x => UNIT[x].name).join(' and ')}</i>`);
@@ -841,6 +926,7 @@ export class Game {
     for (const b of this.buildings) if (b.alive && Math.abs(x - b.pos.x) < hx + b.hx + 1.6 && Math.abs(z - b.pos.z) < hz + b.hz + 1.6) return false;
     for (const o of this.ores) if (o.amount > 0 && Math.abs(x - o.pos.x) < hx + 2.4 && Math.abs(z - o.pos.z) < hz + 2.4) return false;
     for (const s of this.spires) if (Math.abs(x - s.x) < hx + s.r && Math.abs(z - s.z) < hz + s.r) return false;
+    if (this.cover && coverOnSite(this, x, z, hx, hz)) return false;   // not on a piece of cover (src/cover.ts)
     if (!T.flat(x, z, hx + .6, hz + .6, true)) return false;   // terrain (J): on one level, off the ramps (the vents are checked below)
     // A tap goes square on a vent nobody has tapped; nothing else may cover a vent.
     if (bldRule(k).tap) { const v = ventAt(this, x, z, 1.01); if (!v || (v.tap && v.tap.alive)) return false; }
@@ -906,17 +992,19 @@ export class Game {
   private touch(r: Prop['ranges'][0]) { const a = r.attr as any; if (a.addUpdateRange) a.addUpdateRange(r.start * 3, r.count * 3); a.needsUpdate = true; }
   propMat(p: Prop) { return p.kind === 'metal' ? (p.id % 2 ? M.rust : M.steelD) : p.kind === 'barrel' ? M.rust : p.kind === 'crystal' ? M.crys : p.kind === 'veyl' ? M.indigo : p.kind === 'plant' ? M.cloth : M.rock; }
   blastProps(p: THREE.Vector3, radius: number, dmg: number, from: Unit | Building | null, skip: any = null) {
-    for (const q of this.props) { if (!q.alive || q.owner) continue; const d = Math.hypot(q.x - p.x, q.z - p.z) - q.r; if (d > radius || p.y > q.h + radius || p.y < q.y0 - radius) continue; this.damageProp(q, dmg * (1 - .6 * Math.max(0, Math.min(1, d / radius))) * (q.kind === 'barrel' ? 3 : 1), from); }
+    for (const q of this.props) { if (!q.alive || q.owner) continue; if (q.cover) { coverBlast(this, q, p, radius, dmg, from); continue; } const d = Math.hypot(q.x - p.x, q.z - p.z) - q.r; if (d > radius || p.y > q.h + radius || p.y < q.y0 - radius) continue; this.damageProp(q, dmg * (1 - .6 * Math.max(0, Math.min(1, d / radius))) * (q.kind === 'barrel' ? 3 : 1), from); }
   }
-  damageProp(q: Prop, amt: number, from: Unit | Building | null, at?: THREE.Vector3) {
+  damageProp(q: Prop, amt: number, from: Unit | Building | null, at?: THREE.Vector3, blast = false) {
     const p = q.owner || q; if (!p.alive || amt <= 0) return; const mat = this.propMat(p);
     if (this.net && !this.applying) {   // multiplayer client: show the hit, let the server decide what breaks
       if (from === this.me && this.me) { this.net.cmd('dp', p.id, Math.round(amt * 10) / 10); if (at) { this.puff(at, 1, .35, p.kind === 'crystal' || p.kind === 'veyl' ? M.teal : M.dust, .6); if (p.kind !== 'plant' && Math.random() < .5) this.debris(at, 1, .09, mat, 3); } }
       return;
     }
+    if (p.cover && !this.applying) amt = coverDmg(amt, blast);   // blasts and heavy guns break cover quickly, rifles slowly (src/cover.ts)
     p.hp -= amt; if (this.evq) this.evq.push(['pr', p.id, Math.max(0, Math.round(p.hp))]);
     if (at) { this.puff(at, 1, .35, p.kind === 'crystal' || p.kind === 'veyl' ? M.teal : M.dust, .6); if (p.kind !== 'plant' && Math.random() < .5) this.debris(at, 1, .09, mat, 3); if (p.kind === 'metal' || p.kind === 'barrel') this.debris(at, 1, .04, M.spark, 4); }
     if (p.hp <= 0) { this.killProp(p); return; }
+    if (p.cover) { coverHurt(this, p); return; }
     // big things come apart in stages: each one sheds rubble and leaves a shorter, narrower stump
     if (p.stages && p.hp / p.maxHp < 1 - (p.stage + 1) / (p.stages + 1)) {
       p.stage++; const topY = p.h;
@@ -931,6 +1019,7 @@ export class Game {
     if (!p.alive) return; p.alive = false; const i = this.spires.indexOf(p); if (i >= 0) this.spires.splice(i, 1);
     for (const r of p.ranges) { const a = r.attr.array as Float32Array; for (let k = r.start * 3, e = (r.start + r.count) * 3; k < e; k += 3) { a[k] = p.x; a[k + 1] = -80; a[k + 2] = p.z; } this.touch(r); }
     if (p.obj) this.scene.remove(p.obj);
+    if (p.cover) { coverBreak(this, p); return; }   // the cover kit breaks into its own blocks; a body on it falls (src/cover.ts)
     if (!p.owner) {
       const mat = this.propMat(p), hh = Math.min(p.h - p.y0, 14), c = V3(p.x, p.y0, p.z), v = this.vol(c), big = p.maxHp >= 800;
       if (p.kind === 'plant') this.puff(TMP.set(p.x, .6, p.z), 3, .5, p.dress ? M.dust : M.violet, 1, .6);
@@ -1000,37 +1089,39 @@ export class Game {
   }
   /** A small shell burst: splash damage without the full explosion fanfare. */
   burst(p: THREE.Vector3, dmg: number, radius: number, from: Unit | null, skip: Unit | Building | null = null) {
-    const foe = from ? foeOf(from.team) : SIDE.out, many = multi() && !!from; for (const u of this.units) { if (!u.alive || (many ? !isEnemy(from!.team, u.team) : u.team !== foe) || u === skip) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad || Math.abs(p.y - UNIT[u.kind].bodyY) > radius + 1.5) continue; const k = 1 - .6 * Math.min(1, d / radius); this.damage(u, dmg * k, from); if (d > .1 && !unitRule(u.kind).heavy) { u.kx += (u.pos.x - p.x) / d * 4 * k; u.kz += (u.pos.z - p.z) / d * 4 * k; } }
+    const foe = from ? foeOf(from.team) : SIDE.out, many = multi() && !!from; for (const u of this.units) { if (!u.alive || (many ? !isEnemy(from!.team, u.team) : u.team !== foe) || u === skip) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z); if (d > radius + UNIT[u.kind].rad || Math.abs(p.y - UNIT[u.kind].bodyY) > radius + 1.5) continue; const k = (1 - .6 * Math.min(1, d / radius)) * (this.cover ? blastK(this, p, u) : 1); this.blastD++; this.damage(u, dmg * k, from); this.blastD--; if (d > .1 && !unitRule(u.kind).heavy) { u.kx += (u.pos.x - p.x) / d * 4 * k; u.kz += (u.pos.z - p.z) / d * 4 * k; } }
     this.blastProps(p, radius, dmg, from, skip); this.shove(p, radius * 1.5, 5);
     this.puff(p, 3, radius * .3, M.fire, 1.4, 1.2); this.puff(p, 2, radius * .32, M.smoke, 1, 1.6); this.debris(p, 3, .14, M.rock, 5); if (p.y < .6) this.scorchAt(p, radius * .7);
     const v = this.vol(p); this.shake = Math.max(this.shake, v * .35); sfx.boom(v * .45);
   }
   side = 1;
+  /** Above 0 while a blast or a bolt that has already reached its target hands out its damage (cover does not stop it again). */ blastD = 0;
   impact(eye: THREE.Vector3, d: THREE.Vector3, hit: Hit | null, end: THREE.Vector3, dmg = 7) {
     if (hit?.prop) { this.fx.surface(end, d, this.surfOf(hit.prop)); this.damageProp(hit.prop, dmg, this.me, end); return; }
     if (!hit && d.y < 0) { const t = -eye.y / d.y; if (t < 150) end.copy(eye).addScaledVector(d, t); else return; } else if (!hit) return;
     this.fx.surface(end, d, !hit ? 'dirt' : hit.ore ? 'rock' : hit.b ? this.surfOf(hit.b) : 'metal');
   }
   /** What a bullet finds when it lands on a building or a piece of scenery. */
-  surfOf(x: Building | Prop): Surface { if ('ranges' in x) { const k = (x.owner || x).kind; return k === 'metal' || k === 'barrel' ? 'metal' : k === 'crystal' || k === 'veyl' ? 'crystal' : k === 'plant' ? 'plant' : 'rock'; } const f = fac(x.team); return f === 2 ? 'flesh' : f === 1 ? 'crystal' : 'metal'; }
+  surfOf(x: Building | Prop): Surface { if ('ranges' in x) { const k = (x.owner || x).kind; const nm = (x.owner || x).name; if (nm === 'Seep pool') return 'ooze'; if (/Crate|Fence|stake|sign|marker/.test(nm)) return 'wood'; return k === 'metal' || k === 'barrel' ? 'metal' : k === 'crystal' || k === 'veyl' ? 'crystal' : k === 'plant' ? 'plant' : 'rock'; } const f = fac(x.team); return f === 2 ? 'flesh' : f === 1 ? 'crystal' : 'metal'; }
   shoot(pos: THREE.Vector3, vel: THREE.Vector3, team: number, dmg: number, nade: boolean, from: Unit | null, ghost = 0) {
     const pk = () => [r1(pos.x), r1(pos.y), r1(pos.z), r1(vel.x), r1(vel.y), r1(vel.z), team, nade ? 1 : 0];
-    if (this.evq && !ghost) this.evq.push(['pj', ...pk(), 1]); else if (this.net && !this.applying) this.net.cmd('pj', ...pk());
+    if (this.evq && !ghost) this.evq.push(['pj', ...pk(), 1]); else if (this.net && !this.applying) { const vt = viewTime(this); if (isFinite(vt)) this.net.cmd('pj', ...pk(), Math.round(vt * 1000) / 1000); else this.net.cmd('pj', ...pk()); }   // with the view time, so the host moves it on to where it is now (stage 14)
     const obj = (nade ? this.nadeProto : this.boltProto).clone(true); obj.position.copy(pos); this.scene.add(obj);
     this.projs.push({ obj, pos: pos.clone(), vel: vel.clone(), team, dmg, nade, life: nade ? 4 : 2.2, from, ghost });
   }
   updateProjs(dt: number) {
     for (let i = this.projs.length - 1; i >= 0; i--) {
-      const p = this.projs[i]; p.life -= dt; if (p.nade) p.vel.y -= 20 * dt; p.pos.addScaledVector(p.vel, dt); p.obj.position.copy(p.pos);
+      const p = this.projs[i]; p.life -= dt; if (p.nade) arcStep(p.pos, p.vel, NADE_G, dt); /* the same step as the arc guide (src/arc.ts) */ else p.pos.addScaledVector(p.vel, dt); p.obj.position.copy(p.pos);
       if (p.nade) { p.obj.rotation.x += dt * 9; p.obj.rotation.z += dt * 5; } else { p.obj.lookAt(TMP.copy(p.pos).add(p.vel)); p.obj.rotateZ(this.time * 12); }
-      let hit = p.life <= 0 || p.pos.y <= .12, tgt: Unit | Building | null = null;
+      let hit = p.life <= 0 || p.pos.y <= NADE_FLOOR, tgt: Unit | Building | null = null;
       if (!hit) for (const u of this.units) { if (!u.alive || !isEnemy(u.team, p.team)) continue; const st = UNIT[u.kind]; if (Math.abs(u.pos.x - p.pos.x) > 3) continue; if (Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < st.rad + .3 && p.pos.y < st.headY + .5) { hit = true; tgt = u; break; } }
       if (!hit) for (const b of this.buildings) { if (!b.alive || (isOwn(b.team, p.team) && !p.nade)) continue; if (Math.abs(p.pos.x - b.pos.x) < b.hx && Math.abs(p.pos.z - b.pos.z) < b.hz && p.pos.y < b.h) { hit = true; if (isEnemy(b.team, p.team)) tgt = b; break; } }
       if (!hit) for (const s of this.spires) if (Math.abs(p.pos.x - s.x) < s.r && Math.abs(p.pos.z - s.z) < s.r && p.pos.y < s.h) { hit = true; if (!p.nade) this.damageProp(s, p.dmg, p.from); break; }
+      if (!hit && this.cover) { const c = coverAt(this, p.pos.x, p.pos.y, p.pos.z); if (c) { hit = true; if (!p.nade && p.ghost !== 1) this.damageProp(c, p.dmg, p.from); } }
       if (!hit) continue;
       if (p.ghost === 1) { /* the server's own shot: it sends the result */ if (!p.nade) this.puff(p.pos, 3, .5, M.cyan, .8); }
       else if (p.nade) this.explode(p.pos, p.team, p.ghost ? 0 : p.dmg, 5.5, p.from);
-      else { if (tgt) this.damage(tgt, p.dmg, p.from); this.puff(p.pos, 3, .5, M.cyan, .8); this.debris(p.pos, 2, .1, M.crys, 4); sfx.zap(this.vol(p.pos) * .6); }
+      else { if (tgt) { this.blastD++; this.damage(tgt, p.dmg, p.from); this.blastD--; } this.puff(p.pos, 3, .5, M.cyan, .8); this.debris(p.pos, 2, .1, M.crys, 4); sfx.zap(this.vol(p.pos) * .6); }
       this.scene.remove(p.obj); this.projs.splice(i, 1);
     }
   }
@@ -1060,7 +1151,7 @@ export class Game {
     this.poseUnits(dt);
   }
   /** The engine's shared systems for one frame (host): effects, energy and casts, fliers, ripening, riders. */
-  coreTick(dt: number) { if (this.net) { tickAbilities(this, dt); tickAir(this, dt); return; } tickStatus(this, dt); tickAbilities(this, dt); tickAir(this, dt); tickMorph(this, dt); tickCargo(this); }
+  coreTick(dt: number) { if (this.net) { tickAbilities(this, dt); tickAir(this, dt); kitTick(this, dt); return; } tickStatus(this, dt); tickAbilities(this, dt); kitTick(this, dt); tickAir(this, dt); tickMorph(this, dt); tickCargo(this); }
   /** Turns each unit's state into a pose: legs, arms, bob and muzzle flash. */
   poseUnits(dt: number) {
     const us = this.units, t = this.time; this.fx.pre(); this.stance.pre();
@@ -1091,7 +1182,7 @@ export class Game {
         if (big && r.armL && r.armR) { const k = u.wind > 0 ? Math.min(1, (1 - u.wind / .9) * 1.4) : 0; const a = u.wind > 0 ? -2.4 * k : u.swing * .9; r.armL.rotation.x += (a - r.armL.rotation.x) * Math.min(1, dt * 18); r.armR.rotation.x = r.armL.rotation.x; }
       }
     }
-    for (const u of us) if (u.alive) { if (this.net) u.pos.y = T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); }   // terrain (J): stand on the ground's height
+    for (const u of us) if (u.alive) { if (this.net) u.pos.y = this.cover ? standY(this, u.pos.x, u.pos.z) : T.h(u.pos.x, u.pos.z); u.obj.position.y += u.pos.y + (u.alt || 0); if (this.net) remotePose(this, u); }   // terrain (J): stand on the ground's height; online, another player's jump, crouch, slide or dash (src/netmove.ts)
     drawShimmer(this);
     this.stance.post(dt); this.fx.post(dt);
   }
@@ -1139,6 +1230,7 @@ export class Game {
     for (const o of this.units) {
       if (!o.alive || !isEnemy(o.team, u.team) || o.inside) continue; const dx = o.pos.x - u.pos.x, dz = o.pos.z - u.pos.z; if (dx > range || dx < -range || dz > range || dz < -range) continue; const d = Math.hypot(dx, dz); if (d >= range) continue;
       if (!T.sees(u.team, u.pos.y, o.pos.x, o.pos.z, o.pos.y)) continue;   // terrain (J): nobody shoots at what is up a cliff out of sight
+      if (this.cover && coverStops(this, u, o)) continue;   // nor at a body wholly behind cover (src/cover.ts)
       if ((o.air || o.status || UNIT[o.kind].cloak || UNIT[u.kind].hits === 'air') && (!canHit(u, o) || !seenBy(this, u.team, o))) continue;
       const w = (unitRule(o.kind).threat ?? 1) * (o.hp < o.maxHp * .4 ? .75 : 1) * (o === u.target ? .85 : 1);
       const sc = (d + 4) * w; if (sc < bs) { bs = sc; bd = d; best = o; }
@@ -1195,13 +1287,13 @@ export class Game {
     const me = this.me, cam = this.cam, pipe = this.pipe, vm = this.vm; this.drawT = Math.max(0, this.drawT - dt);
     cam.aspect = pipe.w / pipe.h; this.lampDt = dt;
     { const fix = this.duskFix ?? this.story?.dusk, hour = this.hourFix ?? (fix !== undefined ? hourOf(fix) : matchHour(MAP.dusk, this.time)), wx: [string, number] = this.wxFix ? [this.wxFix, 1] : fix !== undefined || this.hourFix !== undefined ? ['clear', 0] : matchWeather(this.wxSalt, this.time, hour); pipe.setSky(hour, wx[0], wx[1]); }
-    tickSound(this, this.phase === 'play' || this.phase === 'cut');
+    tickSound(this, this.phase === 'play' || this.phase === 'cut'); tickFeel(this); kitView(this, dt);   // the ear, steps, state cues and low health (src/feel.ts)
     const build = this.phase !== 'menu' && this.tool === 2 && !!me && isWorker(me.kind) && me.alive && !this.tab && this.staticT <= 0, blist = FACTION[me?.team || 0].builds;
     for (const k in this.ghost) { const on = build && blist[this.buildSel] === k; this.ghost[k].visible = on && this.placeOK; this.ghostBad[k].visible = on && !this.placeOK; if (on) { const g = this.placeOK ? this.ghost[k] : this.ghostBad[k]; g.position.copy(this.placePos); g.rotation.y = this.buildRot ? Math.PI / 2 : 0; } }
     holoOK.opacity = .2 + Math.sin(pipe.time * 3) * .05; warnMat.opacity = .6 + Math.sin(pipe.time * 30) * .3;
     const near = !this.tab && !this.cmd.on && this.phase !== 'menu' && me ? me : null, picked = this.cmd.on ? this.cmd.sel : null;
     for (const u of this.units) { u.ring.visible = picked ? picked.has(u) : this.tab && u.team === this.myTeam; u.obj.visible = !u.inside && (u.obj.userData.shim ?? 1) > 0 && !(near && u !== near && u.team === this.myTeam && Math.hypot(u.pos.x - near.pos.x, u.pos.z - near.pos.z) < 1.05); }
-    pipe.static = this.staticT > 0 && !this.cmd.on ? .85 : 0; pipe.sat = this.tab ? .8 : 1; if (this.phase === 'menu' || this.phase === 'cut' || this.tab) this.cmd.veil(false, dt);
+    pipe.static = this.staticT > 0 && !this.cmd.on ? lostStatic(this) : 0;   /* after a death the noise lasts DEATH.noise s (src/feel.ts) */ pipe.sat = this.tab ? .8 : 1; if (this.phase === 'menu' || this.phase === 'cut' || this.tab) this.cmd.veil(false, dt);
     for (const k in vm) vm[k].visible = false;
     if (this.phase === 'menu') {
       const a = pipe.time * .07; cam.fov = 46; cam.position.set(Math.sin(a) * 36 + 4, 8 + Math.sin(a * 2) * 2, Math.cos(a) * 36); cam.lookAt(2, 5.5, 0); if (me) this.bodyLayer(me, false);
@@ -1212,6 +1304,7 @@ export class Game {
       pipe.sat = this.cutSat; const sh = this.shake * .05; cam.fov = this.shot.fov; cam.position.copy(this.shot.pos).add(TMP2.set(R(-sh, sh), R(-sh, sh), R(-sh, sh))); cam.lookAt(this.shot.look); if (me) this.bodyLayer(me, false);
       cam.near = .06; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(cam.position); pipe.draw(this.scene, cam, this.shot.look, 130); return;
     }
+    if (this.phase === 'over' && bestFrame(this, dt)) return;   // the best moment replay at the end (stage 13, src/flowshow.ts)
     if (this.tab && me) {
       const iso = this.iso, h = 30, w = h * pipe.w / pipe.h; iso.left = -w; iso.right = w; iso.top = h; iso.bottom = -h; iso.updateProjectionMatrix();
       const shift = w * .28; iso.position.set(me.pos.x + shift, 150, me.pos.z + 120); iso.lookAt(me.pos.x + shift, 0, me.pos.z); iso.updateMatrixWorld();
@@ -1219,27 +1312,31 @@ export class Game {
     }
     if (me) {
       if (me.alive) this.bodyLayer(me, true);
-      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3, fovT = (this.hopT > 0 ? 82 : sprint ? 75 : 68) - this.ads * (unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
-      const bobY = me.moving ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03;
-      cam.position.set(me.pos.x + R(-sh, sh), UNIT[me.kind].eye + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + this.recoil * .012, this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt);
-      const intro = this.introT > 0 ? 1 - this.introT / 1.8 : 1;
-      if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (68 - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
+      const sprint = this.keys.has('ShiftLeft') && me.moving && this.ads < .3 && this.crouchK < .5, fv = vfov(this.fovH + fovAdd(me.kind)) /* a low body sees wider (src/seats.ts) */, fovT = (this.hopT > 0 ? fv + 14 : sprint ? fv + 7 : fv) - this.ads * (heldZoom(this) >= 0 ? heldZoom(this) : unitRule(me.kind).shot?.zoom ?? 6) + this.recoil * 1.5 * (1 - this.ads); cam.fov += (this.fitFov(fovT) - cam.fov) * Math.min(1, dt * 10);
+      const bobY = me.moving && !OPT.calm ? Math.sin(this.bob) * .035 * (1 - this.ads * .7) : 0, sh = this.shake * .03 * shakeK();   /* Options: camera shake, and Reduce motion turns off head bob (src/options.ts) */
+      if (!this.evq) vmTick(this, dt);   // the view model's and camera's springs (src/gunplay.ts), for show
+      cam.position.set(me.pos.x + R(-sh, sh), eyeOf(this, me) /* crouch and jump */ + camLift(me.kind) /* a low body's view is drawn higher, src/seats.ts */ + (me.alt || 0) + me.pos.y /* terrain (J) */ + bobY - (OPT.calm ? 0 : eyeDip(this)) + R(-sh, sh), me.pos.z + R(-sh, sh)); cam.rotation.set(this.pitch + camKick(this), this.yaw + Math.PI, Math.sin(this.bob * .5) * (me.moving && !OPT.calm ? .004 : 0) - this.swayX * .6, 'YXZ'); this.fx.view(cam, dt); contactCam(this, cam); seatCam(this, cam, dt); if (!me.alive) deathCam(this, cam);   /* after a death: the turn to face the killer (src/feel.ts) */   /* a close-fighting hit's push (src/sides/show.ts); a seat's lean and a flier's pitch (src/seats.ts) */
+      const intro = this.introT > 0 && this.menuPos.y > 2 ? 1 - this.introT / 1.8 : 1;   // no flight in from a menu camera that never stood anywhere (still at the ground in the middle of the map)
+      if (intro < 1) { const k = intro * intro * (3 - 2 * intro), q = cam.quaternion.clone(); TMP2.copy(cam.position); cam.position.lerpVectors(this.menuPos, TMP2, k); cam.quaternion.slerpQuaternions(this.menuQuat, q, k); cam.fov = 46 + (fv - 46) * k; if (me.alive) this.bodyLayer(me, k > .9); }
       if (me.alive && this.staticT <= 0 && intro > .92 && this.cmd.z < .015) {
-        const pose = (g: THREE.Group, k: number, kick: number, dip: number) => {
-          const a = g.userData.rest, b = g.userData.ads || a, mv = me.moving ? 1 - k * .8 : 0; g.visible = true;
-          g.position.set(a[0] + (b[0] - a[0]) * k + Math.cos(this.bob) * .008 * mv + this.swayX, a[1] + (b[1] - a[1]) * k + Math.sin(this.bob * 2) * .006 * mv - dip - this.drawT * .9 + this.swayY, a[2] + (b[2] - a[2]) * k + kick);
-          g.rotation.set(a[3] + (b[3] - a[3]) * k + kick * 1.6 - dip * 2.4 - this.drawT * 1.6 + this.swayY * 2, a[4] + (b[4] - a[4]) * k - this.swayX * 2, a[5] + (b[5] - a[5]) * k + dip * 1.2);
-        };
-        const gun = unitRule(me.kind).gun, rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0;
-        (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
+        const pose = vmPose(this);   // rest and aimed poses, bob, sway and the springs (src/gunplay.ts)
+        const gun = heldGun(this), rl = this.reloadT > 0 && gun ? Math.sin(Math.min(1, this.reloadT / gun.reload) * Math.PI) : 0, found = this.loot ? heldItem(this) : null;
+        if (found && found.kind === 'gun') foundView(this, pose, rl, found); else (unitRule(me.kind).view || factionRule(me.team).view)?.(this, pose, rl, gun || null);
+        fitView(this);   // the view model kept out of the middle of the screen (src/seats.ts)
+        if (KINDS[me.kind] && !(found && found.kind === 'gun')) sideView(this, dt);   // the Veyl and Gloam weapon's own motion and glow (src/sides/show.ts)
       }
+      if (!this.evq) vmFit(this, cam, fv);   // slim HUD (stage 7): the view model drawn with its own field of view, for show
     }
+    sideFrame(this, dt);   // thrown globs in the air and the brace's arc guide (src/sides/show.ts), for show
+    if (this.loot) lootShow(this, dt);   // drops on the ground, the pick-up card, the slots and the rack panel (src/loot/show.ts)
     // The zoom: the camera is carried from the body's eyes up to the view from above, and what the crew cannot see is hidden on the way.
     const C = this.cmd, up = (!!me || C.caster) && (C.z > 0 || C.zt > 0), above = up && C.z >= ZOOM.lift * .5; let span = 110;
     if (up) { span = C.view(cam); SHARED.uFogD.value *= C.fogK; if (C.z > .015 && me && me.alive) this.bodyLayer(me, false); } else cam.near = .06;
     C.veil(above, dt);
+    const held = !up && me ? this.fx.holdApply(cam) : null;   // the kill freeze: the held pose is drawn, then this frame's put back (src/hitfx.ts)
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.lamps(above ? C.focus : cam.position);
-    LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span);
+    LOD.myTeam = this.myTeam; pipe.draw(this.scene, cam, above ? C.focus : me ? me.pos : V3(), span); held?.();
+    if (!up) bestRecord(this, cam);   // the best moment's record of the camera and the bodies near (stage 13, src/flow.ts)
     this.hud.update(this, cam);
     // music follows how hot things are around the player
     if (me) { let hot = this.time - me.lastHit < 6 ? 1 : 0; if (!hot) for (const u of this.units) if (u.team !== this.myTeam && u.alive && Math.abs(u.pos.x - me.pos.x) < 45 && Math.abs(u.pos.z - me.pos.z) < 45) { hot = 1; break; } this.mood += (hot - this.mood) * Math.min(1, dt * (hot ? 2 : .4)); setTheme(fac(this.myTeam)); setMood(this.phase === 'play' ? .25 + this.mood * .75 : .15); }
@@ -1275,6 +1372,9 @@ export class Game {
   }
   /** Split screen halves are very wide or very tall. This keeps the view from stretching in the first and from feeling boxed in in the second. */
   fitFov(fov: number) { const a = this.pipe.w / this.pipe.h; return a > 2.6 ? 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 2.6 / a) * 180 / Math.PI : a < 1.2 ? fov + 9 : fov; }
-  weapon() { const me = this.me; return me && unitRule(me.kind).gun ? unitRule(me.kind).gun : null; }
+  /** Stops a reload part way (sprinting does, and a weapon swap will): the magazine keeps what it had. */
+  cancelReload() { if (this.reloadT > 0 && !this.evq) stopReload(); this.reloadT = 0; }
+  /** The gun in the hands: the drawn found gun's numbers (src/loot/play.ts), else the body's own. */
+  weapon() { return heldGun(this); }
 }
 export { UNIT, BLD, BUILDABLE, OUTPOST };

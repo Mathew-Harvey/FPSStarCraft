@@ -42,11 +42,11 @@ try {
   // A slow runner draws a frame in a few hundred milliseconds and the match clock only moves a tenth of a second a frame, so a wind-up can take seconds of wall time: keep pressing for up to fifteen.
   const kinds = await V.evaluate(async () => {
     const g = __ore.game, out = [], sleep = ms => new Promise(r => setTimeout(r, ms)); g.noRender = false;
-    for (const k of ['tender', 'cantor', 'lancer', 'warden']) { const u = g.units.find(u => u.alive && u.team === 1 && u.kind === k && u !== g.me && !u.pilot); if (!u) continue; if (u !== g.me) { g.jumpCd = 0; g.possess(u); await sleep(600); if (g.phase === 'card') await sleep(1400); } g.lmb = true; await sleep(2600); g.lmb = false; await sleep(300); g.vCd = 0; for (let i = 0; i < 150 && g.vCd <= 0; i++) { if (g.phase === 'card') g.phase = 'play'; g.pressed.add('Mouse2'); await sleep(100); } out.push(k + (g.me === u ? '' : '?') + (g.vCd > 0 ? '+' : '!')); }
+    for (const k of ['tender', 'cantor', 'lancer', 'warden']) { const u = g.units.find(u => u.alive && u.team === 1 && u.kind === k && u !== g.me && !u.pilot); if (!u) continue; if (u !== g.me) { g.jumpCd = 0; g.possess(u); await sleep(600); if (g.phase === 'card') await sleep(1400); } g.lmb = true; await sleep(2600); g.lmb = false; await sleep(300); g.vCd = 0; for (let i = 0; i < 150 && g.vCd <= 0; i++) { if (g.phase === 'card') g.phase = 'play'; g.pressed.add('KeyC'); await sleep(100); } out.push(k + (g.me === u ? '' : '?') + (g.vCd > 0 ? '+' : '!')); }
     g.keys.add('Tab'); await sleep(500); const tabs = g.tabList.length; g.keys.delete('Tab'); await sleep(300); g.noRender = true; return out.join(' ') + ' tab=' + tabs;
   });
   check(/tender/.test(kinds) && !/\?/.test(kinds), 'Vex jumps between Veyl bodies and uses each one: ' + kinds);
-  check(!/(cantor|lancer|warden)!/.test(kinds), 'every Veyl fighter has its second move on right click');
+  check(!/(cantor|lancer|warden)!/.test(kinds), 'every Veyl fighter has its second move on C, ability one in the Fixed keys (it was T; right click is lunge or focus)');
   if (SHOTS) { await V.evaluate(() => { const g = __ore.game; g.noRender = false; g.pitch = 0; }); await sleep(2500); await V.screenshot({ path: `${SHOTS}/versus-vex.jpg`, type: 'jpeg', quality: 88 }); await V.evaluate(() => { __ore.game.noRender = true; }); }
   // each side hurts the other through the server
   // Letting go of Tab above jumps Vex into the listed body, and on a slow runner that jump can land after this point,

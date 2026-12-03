@@ -62,7 +62,7 @@ export interface Gun { range: number; cd: number; hit(g: Game, u: Unit, t: Tgt):
 export function fireAt(g: Game, u: Unit, t: Tgt, gun: Gun) {
   u.cd = gun.cd * (.9 + Math.random() * .2); u.swing = 1; u.flashT = .07; g.aimAt(u, t, UNIT[u.kind].bodyY);
   const a = muzzle(u), b = aimPt(t), hit = !isUnit(t) || Math.random() < (gun.acc ?? .8); if (!hit) b.add(V3(R(-1.4, 1.4), R(-.4, 1.2), R(-1.4, 1.4)));
-  g.tracer(a, b, tracerMat, gun.w ?? .08); (gun.snd || ((v: number) => sfx.shot(v)))(g.vol(u.pos) * .5);
+  g.tracer(a, b, tracerMat, gun.w ?? .08); (gun.snd || ((v: number) => sfx.shot(v)))(g.vol(u.pos, 120) * .5);   // gunshots carry to 120 m (src/audio.ts HEAR)
   if (!hit) return; const dm = gun.hit(g, u, t) * mulOf(g, u);
   if (gun.splash) { b.y = Math.max(.3, b.y); g.damage(t, dm, u); g.burst(b, dm * .5, gun.splash, u, t); } else g.damage(t, dm, u);
 }
@@ -93,6 +93,8 @@ export function aiGun(g: Game, u: Unit, dt: number, gun: Gun, look = gun.range +
 // ---------------------------------------------------------------- first person
 import { abilitiesOf, whyNot, useAbility, type Target } from '../../core/ability';
 import type { Hit, Weapon } from '../../core/registry';
+import { noteCone } from '../../gunplay';
+import { drivenW, DRIVEN_HOOK } from '../../loot/gunkit';
 /** Where the crosshair points for an ability: the body or building under it, else the ground, else a spot `far` metres ahead. */
 export function aimTarget(g: Game, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null, far = 30): Target {
   const t = look?.unit || look?.b; if (t && look!.dist < 80) return { x: t.pos.x, z: t.pos.z, id: t.id };
@@ -116,13 +118,13 @@ export function abilityKeys(g: Game, P: Set<string>, eye: THREE.Vector3, dir: TH
 /** A player firing a kind's gun: magazine and reload as the rifles have, one ray per shot (or `pellets`), damage from the same `hit` the bot uses. */
 export function driveGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, look: Hit | null, weapon: Weapon | null, gun: Gun, o: { spread?: number; pellets?: number; kick?: number; shake?: number; tracer?: number } = {}) {
   const me = g.me!; abilityKeys(g, P, eye, dir, look);
-  if (!weapon) return;
+  if (!weapon) return; noteCone(g, (o.spread ?? .012) * (1 + g.bloom));   // for the crosshair (src/gunplay.ts)
   if (g.reloadT > 0) { g.reloadT -= dt; if (g.reloadT <= 0) g.ammo = weapon.mag; return; }
   if ((P.has('KeyR') && g.ammo < weapon.mag) || (g.ammo <= 0 && g.lmb)) { if (g.ammo <= 0) sfx.dry(); g.reloadT = weapon.reload; sfx.reload(weapon.reload); return; }
   if (!g.lmb || g.fireCd > 0 || g.ammo <= 0) return;
   g.fireCd = weapon.cd; g.ammo--; g.recoil = 1; const k = o.kick ?? .01; g.pitch = Math.min(1.45, g.pitch + k); g.kick += k * .8; g.shake = Math.min(1, g.shake + (o.shake ?? .15)); g.bloom = Math.min(1, g.bloom + .2);
   (gun.snd || ((v: number) => sfx.rifle(v)))(.6);
-  const mul = mulOf(g, me), from = V3(me.pos.x + dir.x * .8, eye.y - .35, me.pos.z + dir.z * .8); let any: Tgt | null = null, total = 0;
+  const mul = mulOf(g, me), from = V3(me.pos.x + dir.x * .8, eye.y - .35, me.pos.z + dir.z * .8); let any: Tgt | null = null, total = 0, weak = false;
   for (let i = 0; i < (o.pellets || 1); i++) {
     const sp = (o.spread ?? .012) * (1 + g.bloom), d = V3().copy(dir); d.x += R(-sp, sp); d.y += R(-sp, sp); d.z += R(-sp, sp); d.normalize();
     // A gun's reach is measured along the ground, the way a bot's is (aiGun). The ray runs from the eye, so a flier looking down, or a
@@ -131,11 +133,12 @@ export function driveGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3
     let hit = g.ray(eye, d, far, -1, me); if (hit && ((hit.unit && !isEnemy(me.team, hit.unit.team)) || (hit.b && !isEnemy(me.team, hit.b.team)))) hit = null;
     if (hit && hit.dist > gun.range) { const t = hit.unit || hit.b; if (!t || gap(g, me, t) - (hit.unit ? UNIT[hit.unit.kind].rad : 0) > gun.range) hit = null; }
     let dl = hit ? hit.dist : gun.range; if (!hit && d.y < 0) dl = Math.min(dl, -eye.y / d.y);
-    const end = V3().copy(eye).addScaledVector(d, dl); if (i % 2 === 0) g.tracer(from, end, tracerMat, o.tracer ?? .08);
+    const end = V3().copy(eye).addScaledVector(d, dl); if (i % 2 === 0) g.tracer(from, end, tracerMat, drivenW(me.kind) || (o.tracer ?? .08));   // each body's own round (src/loot/gunfx.ts)
+    if (i % 2 === 0 && (hit || d.y < 0)) DRIVEN_HOOK.impact?.(g, me.kind, end, d, !hit ? 'dirt' : hit.prop ? g.surfOf(hit.prop) : hit.b ? g.surfOf(hit.b) : hit.unit ? 'flesh' : 'rock');
     const t = hit && (hit.unit || hit.b) || null;
-    if (t && fair(g, me, t)) { const dm = gun.hit(g, me, t) * mul / (o.pellets || 1); g.damage(t, dm, me, !!hit!.head); total += dm; any = t; g.fx.aim(end, d); }
+    if (t && fair(g, me, t)) { const dm = gun.hit(g, me, t) * mul / (o.pellets || 1) * (hit!.head ? weapon.crit ?? 2 : 1); g.damage(t, dm, me, !!hit!.head); total += dm; any = t; weak = weak || !!hit!.head; g.fx.aim(end, d); }
     else if (hit?.prop) g.damageProp(hit.prop, 6 * mul, me, end);
     if (gun.splash && (t || dl < gun.range - .5)) g.burst(V3(end.x, Math.max(.3, end.y), end.z), gun.hit(g, me, t || me) * mul * .5 / (o.pellets || 1), gun.splash, me, t);
   }
-  if (any) { g.hud.hitmark(false); sfx.hit(); }
+  if (any) { g.hud.hitmark(weak); sfx.hit(); }
 }

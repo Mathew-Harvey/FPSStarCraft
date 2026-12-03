@@ -365,19 +365,19 @@ export class Director implements Side {
     const breakAll = multi() ? { text: n > 1 ? `Break every enemy home building (${n} standing)` : 'Break the last enemy home building', done: !n } : MAP.hid && !g.intel.knows(g.myTeam) ? { text: `Find the ${FACTION[foe].short} base (H sends a scout)`, done: false } : { text: nk > 1 ? `${verb} every ${hqName} (${nk} ${MAP.hid ? 'seen' : 'standing'})` : `${verb} the ${hqName}`, done: !n };
     if (fac(g.myTeam) === 2) return [
       { text: 'Chew 30 ore with a Grazer', done: o.drilled >= 30 },
-      { text: 'Jump into another body (Tab or F)', done: o.jumped },
+      { text: 'Swap into another body (Tab or F)', done: o.jumped },
       { text: 'Answer the Swarm Lead when they pitch a swarm', done: o.answered },
       breakAll,
     ];
     if (fac(g.myTeam)) return [
       { text: 'Hum 30 ore with a Tender', done: o.drilled >= 30 },
-      { text: 'Jump into another body (Tab or F)', done: o.jumped },
+      { text: 'Swap into another body (Tab or F)', done: o.jumped },
       { text: 'Answer the Chorus Lead when they pitch a march', done: o.answered },
       breakAll,
     ];
     return [
       { text: 'Drill 30 ore', done: o.drilled >= 30 },
-      { text: 'Jump into another body (Tab or F)', done: o.jumped },
+      { text: 'Swap into another body (Tab or F)', done: o.jumped },
       { text: 'Answer the squad when they pitch a plan', done: o.answered },
       g.eco ? breakAll : { text: `Smash the Choir Stones (${3 - left}/3)`, done: left === 0 },
     ];

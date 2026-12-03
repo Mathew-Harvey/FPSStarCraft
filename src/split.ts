@@ -2,6 +2,8 @@
 // It reuses the online co-op design. A silent copy of the game owns the match, the way the server does,
 // and each player's half of the screen is an ordinary client of it. Nothing leaves the page.
 // A single player on the Veyl side runs the same way, with one seat: the bots run Ironhold.
+import { placeCover } from './cover';
+import { RULES } from './career';
 import { Game } from './game';
 import type { Mission } from './campaign';
 import { Net } from './net';
@@ -31,7 +33,7 @@ export class LocalMatch {
   constructor(public map: number, public diff: number, players = 2, mode: SplitMode | boolean = 'coop', mission: Mission | null = null) {
     audioSeat(0); this.mode = mode === true ? 'versus' : mode === false ? 'coop' : mode;
     const O = this.out, H = this.home, team = (pid: number) => this.mode === 'veyl' ? O : this.mode === 'versus' && pid > 1 ? O : H, eco = this.mode !== 'coop' || O === 2;
-    setMap(map); const g = this.host = new Game(noPipe(), noHud, DIFFS[diff], map, mission, null, eco); g.noRender = true; g.evq = []; g.me = null; g.phase = 'play';
+    setMap(map); const g = this.host = new Game(noPipe(), noHud, DIFFS[diff], map, mission, null, eco); g.noRender = true; g.evq = []; g.me = null; g.phase = 'play'; if (RULES.cover && !mission) placeCover(g);   // the cover kit, laid the same on the host and on each half of the screen (src/cover.ts)
     this.seats = []; for (let i = 0; i < players; i++) this.seats.push(new Seat(i + 1, players === 1 ? 'You' : i ? 'Player two' : 'Player one'));
     for (const s of this.seats) { this.names[s.pid] = s.name; this.teams[s.pid] = team(s.pid); g.score[s.pid] = [0, 0, 0]; }
     g.names = this.names; g.teams = this.teams; g.coop = Math.max(1, this.seats.filter(s => this.teams[s.pid] === H).length); g.human = g.human.map((_, t) => this.seats.some(s => this.teams[s.pid] === t));

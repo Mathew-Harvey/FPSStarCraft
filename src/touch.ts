@@ -1,8 +1,11 @@
 // On-screen controls for phones and tablets. They drive the same keys, buttons and mouse movement
 // the game already reads from the keyboard and mouse, so the game code does not know the difference.
+import { wheelGuns } from './loot/play';
 import type { Game } from './game';
 import { isWorker, fac } from './data';
-import { ck, upKey } from './keys';
+import { ck, upKey, fixedKeys, chargeId } from './keys';
+import { KIT } from './kit';
+import { meterOf, pidOf } from './kitplay';
 
 export type TouchPref = 'auto' | 'on' | 'off';
 
@@ -39,6 +42,8 @@ export class TouchPad {
   private cmdMode: '' | 'order' | 'box' = '';
   /** Frames left before a tap's held left button is let go: the game has to see it down for one update, then up. */
   private relN = 0;
+  /** When the dash button was last tapped (game time): a second tap soon after is the jump. */
+  private dashT = -9;
   /** Two fingers on the ground in the command view: how far apart they were when the zoom last stepped. */
   private pinch = 0;
 
@@ -49,12 +54,12 @@ export class TouchPad {
       <div class="tleft"><button data-b="tool">Build</button><button data-b="back">Back</button></div>
       <div class="tright">
         <button data-b="fire" class="big">Fire</button><button data-b="aim">Aim</button><button data-b="dash">Dash</button>
-        <button data-b="abil">Grenade</button><button data-b="reload">Reload</button><button data-b="jump">Jump</button>
+        <button data-b="abil">Grenade</button><button data-b="abil2" hidden>Two</button><button data-b="charge" hidden>Charged</button><button data-b="reload">Reload</button><button data-b="jump">Swap</button>
         <button data-b="prev" class="sm">◀</button><button data-b="next" class="sm">▶</button>
       </div>`;
     parent.appendChild(r);
     this.stickBase = r.querySelector('.tstick') as HTMLElement; this.stickNub = this.stickBase.firstElementChild as HTMLElement; this.ctx = r.querySelector('.tctx') as HTMLElement;
-    const keys: Record<string, [string, boolean?, boolean?]> = { pause: ['pause'], up: ['up'], cbox: ['cbox'], corder: ['corder'], carmy: ['F2'], cidle: ['F1'], cmap: ['KeyM'], qm: ['KeyG'], squad: ['KeyV'], send: ['Mouse1'], scout: ['KeyH'], ping: ['KeyB'], say: ['say'], tool: ['tool'], back: ['KeyQ'], fire: ['Mouse0', true, true], aim: ['Mouse2', true, true], dash: ['Space'], abil: ['KeyC'], reload: ['KeyR'], jump: ['jump'], prev: ['wheel-'], next: ['wheel+'] };
+    const keys: Record<string, [string, boolean?, boolean?]> = { pause: ['pause'], up: ['up'], cbox: ['cbox'], corder: ['corder'], carmy: ['F2'], cidle: ['F1'], cmap: ['KeyM'], qm: ['KeyG'], squad: ['KeyV'], send: ['Mouse1'], scout: ['KeyH'], ping: ['KeyB'], say: ['say'], tool: ['tool'], back: ['KeyQ'], fire: ['Mouse0', true, true], aim: ['Mouse2', true, true], dash: ['dash'], abil: ['KeyC'], abil2: ['KeyE'], charge: ['charge'], reload: ['KeyR'], jump: ['jump'], prev: ['wheel-'], next: ['wheel+'] };
     r.querySelectorAll('button[data-b]').forEach(e => { const el = e as HTMLButtonElement, id = el.dataset.b!, k = keys[id]; this.btns[id] = { id, el, key: k[0], held: k[1], look: k[2] }; });
     r.addEventListener('pointerdown', e => this.down(e)); r.addEventListener('pointermove', e => this.move(e));
     r.addEventListener('pointerup', e => this.up(e)); r.addEventListener('pointercancel', e => this.up(e)); r.addEventListener('lostpointercapture', e => this.up(e));
@@ -78,8 +83,13 @@ export class TouchPad {
       case 'cbox': this.cmdMode = this.cmdMode === 'box' ? '' : 'box'; return;
       case 'corder': this.cmdMode = this.cmdMode === 'order' ? '' : 'order'; return;
       case 'say': this.act.chat(); return;
-      case 'tool': g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); return;
+      case 'tool': if (g.me && !isWorker(g.me.kind)) { g.wheel = 1; return; } g.pressed.add(g.tool === 2 ? 'Digit1' : 'Digit2'); return;   // a soldier carrying a found gun: the next gun (src/loot)
+      // Dash, and a second tap within 0.3 s is the jump: there is no room on the pad for a button of its own.
+      case 'dash': { const now = g.time; if (g.cmd.on) return; g.pressed.add(now - this.dashT < .3 ? 'Space' : 'AltLeft'); this.dashT = now; return; }
       case 'jump': if (g.tab) { g.keys.delete('Tab'); this.held.delete('Tab'); } else this.hold('Tab', true); return;
+      // the charged move's own key (Q, or the Classic key); with the Fixed keys the last body is a tap of Tab, so Back swaps straight back
+      case 'charge': g.pressed.add(chargeId()); return;
+      case 'KeyQ': if (fixedKeys()) { if (g.lastBody?.alive && g.me?.alive && !g.cmd.on) g.possess(g.lastBody); return; } g.pressed.add('KeyQ'); return;
       case 'wheel-': g.wheel = -1; return;
       case 'wheel+': g.wheel = 1; return;
       default: { const k = g.cmd.on ? upKey(b.key) : b.key; if (k) g.pressed.add(k); }
@@ -189,12 +199,15 @@ export class TouchPad {
     show('fire', true, building ? 'Place' : worker ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : k === 'blister' ? 'Burst' : f === 1 ? 'Sing' : f === 2 ? 'Bite' : 'Fire');
     const alt: Record<string, string> = { breacher: 'Shield', gantry: 'Salvo', longshot: 'Scope', linesman: 'Aim', patch: 'Aim', cantor: 'Whirl', lancer: 'Held', warden: 'Low note', snapper: 'Pounce', quillback: 'Fan', mulcher: 'Charge' };
     show('aim', building || worker || !!alt[k], building ? 'Cancel' : worker ? (f === 2 ? 'Snap' : f ? 'Sharp' : 'Kick') : alt[k]);
-    show('abil', k === 'linesman' || k === 'patch' || k === 'gantry', k === 'patch' ? 'Patch' : k === 'gantry' ? 'Stomp' : 'Grenade');
+    const kit = fixedKeys() ? KIT[k] : null, m = meterOf(g, pidOf(g, me));   // the Fixed keys: the same slots as the keyboard (src/kit.ts)
+    if (kit) { show('abil', true, kit.c.name); show('abil2', true, kit.e.name); } else { show('abil', k === 'linesman' || k === 'patch' || k === 'gantry', k === 'patch' ? 'Patch' : k === 'gantry' ? 'Stomp' : 'Grenade'); show('abil2', false); }
+    show('charge', !g.kitOff && !!KIT[k], m >= 1 ? 'Charged!' : `Charged ${Math.floor(m * 100)}%`); this.btns.charge.el.classList.toggle('on', m >= 1);
     show('reload', building || gun, building ? 'Rotate' : 'Reload');
-    show('tool', worker, building ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : f === 2 ? 'Root' : f ? 'Grow' : 'Build');
-    show('prev', building || g.tab); show('next', building || g.tab);
+    const guns = !worker && wheelGuns(g), rack = !!g.loot?.rackOpen;
+    show('tool', worker || guns, guns ? 'Next gun' : building ? (f === 2 ? 'Chew' : f ? 'Hum' : 'Drill') : f === 2 ? 'Root' : f ? 'Grow' : 'Build');
+    show('prev', building || g.tab || rack); show('next', building || g.tab || rack);
     show('back', !!g.lastBody?.alive && g.lastBody !== me);
-    show('dash', !g.tab); show('jump', true, g.tab ? 'Go' : 'Jump');
+    show('dash', !g.tab, kit ? kit.move.name : 'Dash'); show('jump', true, g.tab ? 'Go' : 'Swap');
     const army = g.army(me.team).some(u => u !== me); show('squad', army, g.dir.following(g.dir.side(me.team)) ? 'Home' : 'Squad'); show('send', army); show('scout', !g.story);
     show('ping', !!g.net); show('say', !!g.net);
     this.btns.jump.el.classList.toggle('on', g.tab);
@@ -210,12 +223,12 @@ export class TouchPad {
 /** Turns keyboard tips ("press F", "hold Tab") into the names of the on-screen buttons. */
 export function touchWords(s: string): string {
   return s
-    .replace(/\(Tab or F\)/g, '(Jump, or look at one and tap Jump into)')
-    .replace(/hold Tab, or look at one and press F/g, 'tap Jump, or look at one and tap Jump into')
-    .replace(/([Hh])old Tab and jump/g, (_m, h) => (h === 'H' ? 'T' : 't') + 'ap Jump and jump')
-    .replace(/, or hold Tab\./g, ', or tap Jump.')
-    .replace(/\bTab into one/g, 'Tap Jump to get into one')
-    .replace(/press F to jump in/g, 'tap Jump into').replace(/press F to/g, 'tap Jump into, to').replace(/press F\b/g, 'tap Jump into')
+    .replace(/\(Tab or F\)/g, '(Swap, or look at one and tap Swap into)')
+    .replace(/hold Tab, or look at one and press F/g, 'tap Swap, or look at one and tap Swap into')
+    .replace(/([Hh])old Tab and jump/g, (_m, h) => (h === 'H' ? 'T' : 't') + 'ap Swap and jump')
+    .replace(/, or hold Tab\./g, ', or tap Swap.')
+    .replace(/\bTab into one/g, 'Tap Swap to get into one')
+    .replace(/press F to jump in/g, 'tap Swap into').replace(/press F to/g, 'tap Swap into, to').replace(/press F\b/g, 'tap Swap into')
     .replace(/\(press 2, then click\)/g, '(tap Build, then Place)')
     .replace(/([Pp])ress 2\b/g, (_m, p) => (p === 'P' ? 'T' : 't') + 'ap Build')
     .replace(/([Pp])ress G\b/g, (_m, p) => (p === 'P' ? 'T' : 't') + 'ap QM')

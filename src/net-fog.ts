@@ -5,6 +5,7 @@
 // What a side sees is what the minimap fog shows (src/fog.ts): a circle round each of its bodies and buildings, in the same 4 m cells.
 // A body a player is driving also sees down the line it is looking along, out to EYE_FAR metres, unless something is in the way:
 // in first person a player can see an enemy across open ground, and the server has to send what the player can see.
+import { standY } from './cover';
 import * as THREE from 'three';
 import type { Game } from './game';
 import { MAP, UNIT, Unit, Building } from './data';
@@ -78,8 +79,11 @@ export class SideView {
 }
 
 /** No scenery between a body's eye and a point on a target. */
-export function clear(g: Game, from: Unit, eyeY: number, x: number, y: number, z: number, target: Unit | Building | null) {
-  O.set(from.pos.x, eyeY, from.pos.z); D.set(x - O.x, y - O.y, z - O.z); const d = D.length(); if (d < 1) return true; D.divideScalar(d);
+export function clear(g: Game, from: Unit, eyeY: number, x: number, y: number, z: number, target: Unit | Building | null, at?: { x: number; z: number }) {
+  // With cover on the map a body may stand on a perch: both ends of the line stand on what they really stand on (the ground, high ground or a piece).
+  // `at` is where the target body stood, when that is not where it stands now (a rewound hit check, src/rewind.ts).
+  const up = g.cover ? standY(g, from.pos.x, from.pos.z) : 0, tu = g.cover && target ? ('kind' in target && (target as Unit).kind in UNIT ? standY(g, at ? at.x : target.pos.x, at ? at.z : target.pos.z) : target.pos.y) : 0;
+  O.set(from.pos.x, eyeY + up, from.pos.z); D.set(x - O.x, y + tu - O.y, z - O.z); const d = D.length(); if (d < 1) return true; D.divideScalar(d);
   const h = g.ray(O, D, d, NOBODY, from);   // a team nobody is on: no body or building counts, only scenery (rocks, buttes, wrecks)
   if (!h) return true;
   if (target && (h.b === target || h.unit === target)) return true;

@@ -8,6 +8,7 @@ import { canAct } from './status';
 import { CASTERS } from '../net-look';
 import { unitRule } from './registry';
 import { castSound } from '../sound-abilities';
+import { viewTime } from '../netmove';
 const dugOK = (u: Unit, a: AbilityDef | null) => !!a?.dug || !!unitRule(u.kind).dugFight;
 
 /** Where an ability is aimed: a spot on the ground, a body or building (id), or the caster itself. */
@@ -41,7 +42,10 @@ const ABS: Record<string, AbilityDef[]> = {};
 /** Adds abilities to a kind of body. A key given again replaces the old one. */
 export function defineAbilities(kind: string, list: AbilityDef[]) { const have = ABS[kind] || []; for (const a of list) { const i = have.findIndex(h => h.key === a.key); if (i >= 0) have[i] = a; else have.push(a); } ABS[kind] = have; }
 export const abilitiesOf = (kind: string): AbilityDef[] => ABS[kind] || [];
-export const abilityOf = (kind: string, key: string) => abilitiesOf(kind).find(a => a.key === key) || null;
+/** Abilities found by key but never listed (src/kitplay.ts: the new driven-only abilities and the charged moves). No bot brain, autocast or
+ *  command card goes through abilitiesOf to them; a cast by key (a player's, or a client's 'ab' on the server) does. */
+export const EXTRA_AB = { of: null as null | ((kind: string, key: string) => AbilityDef | null) };
+export const abilityOf = (kind: string, key: string) => abilitiesOf(kind).find(a => a.key === key) || EXTRA_AB.of?.(kind, key) || null;
 
 /** Energy dials: a second's regrowth, and what a body with energy starts with. */
 export const ENERGY = { regen: .7875, start: 50 };
@@ -67,7 +71,7 @@ export const bodyOf = (g: Game, id?: number): Unit | Building | null => id ? (g.
 /** Uses an ability. On a client it sends the ask and returns true; the server answers. On the host it checks, pays the energy and
  *  starts the wind-up (or casts at once with no wind-up). Returns whether it started. */
 export function useAbility(g: Game, u: Unit, key: string, t: Target = { x: u.pos.x, z: u.pos.z }): boolean {
-  if (g.net) { g.net.cmd('ab', u.id, key, Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, t.id || 0); return true; }
+  if (g.net) { const vt = viewTime(g); if (isFinite(vt)) g.net.cmd('ab', u.id, key, Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, t.id || 0, Math.round(vt * 1000) / 1000); else g.net.cmd('ab', u.id, key, Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, t.id || 0); return true; }   // the view time: the host starts a thrown charge as of then (stage 14)
   if (whyNot(g, u, key, t)) return false;
   const a = abilityOf(u.kind, key)!; u.energy = (u.energy ?? 0) - a.energy; (u.abCd || (u.abCd = {}))[key] = a.cd;
   if (a.target === 'self') { t = { x: u.pos.x, z: u.pos.z }; }

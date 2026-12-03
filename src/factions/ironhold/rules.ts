@@ -1,8 +1,12 @@
 // What Ironhold bodies and buildings do: the gunners' first-person controls, the Gantry's cannon and stomp, the Patch's rivets, and the
 // soldier brain the bots use for every Ironhold fighter. Shared code reaches these through the registry (src/core/registry.ts).
+import { drivenW, DRIVEN_HOOK } from '../../loot/gunkit';
+import { upK } from '../../cover';
+import { nadeThrow, salvoThrow } from '../../arc';
 import * as THREE from 'three';
 import { V3, R, M, ringMat, tracerMat } from '../../gfx';
 import { sfx } from '../../audio';
+import { cone, punch, spreadDir } from '../../gunplay';
 import { sees } from '../../terrain';
 import type { Game } from '../../game';
 import { TMP } from '../../game';
@@ -20,24 +24,35 @@ import './look/yard2';   // stream E's second wave of buildings
 import './show';        // stream E's figures and effects, wired to these rules
 import './arms';
 
-export const GUNS: Record<string, Weapon> = { linesman: { name: 'Rifle', mag: 24, cd: .12, reload: 1.5 }, breacher: { name: 'Scattergun', mag: 6, cd: .78, reload: 2.1 }, gantry: { name: 'Autocannon', mag: 12, cd: .36, reload: 2.4 }, longshot: { name: 'Long Rifle', mag: 5, cd: 1.15, reload: 2.4 }, patch: { name: 'Rivet Pistol', mag: 14, cd: .2, reload: 1.3 } };
+export const GUNS: Record<string, Weapon> = { linesman: { name: 'Rifle', mag: 24, cd: .12, reload: 1.5 }, breacher: { name: 'Scattergun', mag: 6, cd: .78, reload: 2.1, crit: 1.5 }, gantry: { name: 'Autocannon', mag: 12, cd: .36, reload: 2.4, crit: 1.5 }, longshot: { name: 'Long Rifle', mag: 5, cd: 1.15, reload: 2.4 }, patch: { name: 'Rivet Pistol', mag: 14, cd: .2, reload: 1.3 } };
 /** How far a driven gun hits for full damage, and where its shot is spent (stream L, cheese pass). The aimed guns reached 150 m and the
  *  Autocannon 140 m while bot guns reach 10 to 44 m, so a player could stand off and shoot a base to pieces from where nothing could
  *  answer: a driven Linesman won 18 of 18 against bots by doing just that. Full damage out to the first number, none past the second. */
 export const REACH: Record<string, [number, number]> = { linesman: [28, 45], patch: [22, 40], longshot: [50, 80], gantry: [30, 50] };
-export const reachK = (kind: string, dist: number) => { const r = REACH[kind]; return !r || dist <= r[0] ? 1 : dist >= r[1] ? 0 : 1 - (dist - r[0]) / (r[1] - r[0]); };
-/** Tuning for the aimed, single-bullet guns. */
+/** `up` stretches where the shot is spent (the second number): a body standing high over its target reaches further (src/cover.ts upK). */
+export const reachK = (kind: string, dist: number, up = 1) => { const r = REACH[kind]; if (!r) return 1; const e = r[1] * up; return dist <= r[0] ? 1 : dist >= e ? 0 : 1 - (dist - r[0]) / (e - r[0]); };
+/** Tuning for the aimed, single-bullet guns. `crit` multiplies the body damage on a weak-point hit (src/weak.ts), and `head` is that
+ *  product. The spread, recoil pattern and aim-down-sights time are in src/gunplay.ts (AIM); `sp`, `adsK` and `kick` are the old cone and
+ *  climb, kept for anything that still reads them. */
+const shot = (s: Omit<Shot, 'head'>): Shot => ({ ...s, head: +(s.body * s.crit).toFixed(2) });
 export const SHOT: Record<string, Shot> = {
-  linesman: { vm: 'rifle', body: 7, head: 15, bld: 4, sp: .011, adsK: .75, zoom: 24, sens: .45, kick: .007 },
-  longshot: { vm: 'long', body: 58, head: 150, bld: 14, sp: .05, adsK: .995, zoom: 50, sens: .78, kick: .03 },
-  patch: { vm: 'pistol', body: 6, head: 12, bld: 3, sp: .014, adsK: .6, zoom: 10, sens: .25, kick: .006 },
+  linesman: shot({ vm: 'rifle', body: 7, crit: 2.2, bld: 4, sp: .011, adsK: .75, zoom: 24, sens: .45, kick: .007 }),
+  longshot: shot({ vm: 'long', body: 58, crit: 2.6, bld: 14, sp: .05, adsK: .995, zoom: 50, sens: .78, kick: .03 }),
+  patch: shot({ vm: 'pistol', body: 6, crit: 2, bld: 3, sp: .014, adsK: .6, zoom: 10, sens: .25, kick: .006 }),
 };
 
+/** The C key of the gunners: the Linesman's grenade and the Patch's patch-up. A found gun in the hands (src/loot/fire.ts) keeps them. */
+export function gunKeys(g: Game, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3) {
+  const me = g.me!;
+  if (me.kind === 'patch' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).stitch ? 7 : 12; patchUp(g, me); g.net?.cmd('pt'); } else sfx.deny(); }
+  // The grenade: hold C to see where it will land (the arc guide, src/sides/show.ts), let go to throw. A press that is not held (a script's, a quick tap) throws at once.
+  const cDown = g.keys.has('KeyC'), nadeGo = me.kind === 'linesman' && ((g.nadeHold && !cDown) || (P.has('KeyC') && !cDown)); if (me.kind === 'linesman' && P.has('KeyC') && g.nadeCd > 0) sfx.deny(); g.nadeHold = me.kind === 'linesman' && cDown && g.nadeCd <= 0;
+  if (nadeGo) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const [q] = nadeThrow(V3, eye, dir); g.shoot(q.from, q.v, me.team, 75, true, me); sfx.throw(); /* the throw the arc guide shows (src/arc.ts) */ } else sfx.deny(); }
+}
 export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
   const me = g.me!, heavy = me.kind === 'breacher', S = SHOT[me.kind] || SHOT.linesman, vm = heavy ? g.vm.scatter : g.vm[S.vm], flash = vm.userData.flash; flash.visible = false;
-  // grenade (Linesman) and shield bash (Breacher)
-  if (me.kind === 'patch' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).stitch ? 7 : 12; patchUp(g, me); g.net?.cmd('pt'); } else sfx.deny(); }
-  if (me.kind === 'linesman' && P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).frag ? 5 : 9; const v = V3().copy(dir).multiplyScalar(19); v.y += 4.5; g.shoot(V3().copy(eye).addScaledVector(dir, .7), v, me.team, 75, true, me); sfx.throw(); } else sfx.deny(); }
+  // grenade (Linesman), patch-up (Patch) and shield bash (Breacher)
+  gunKeys(g, P, eye, dir);
   if (heavy && g.brace && P.has('Mouse0') && g.bashCd <= 0) {
     g.bashCd = .9; g.bashT = .25; sfx.clang(); g.shake = Math.max(g.shake, .4); let any = false;
     for (const u of g.units) { if (!u.alive || !isFoe(u.team, me.team)) continue; const dx = u.pos.x - me.pos.x, dz = u.pos.z - me.pos.z, d = Math.hypot(dx, dz); if (d > 3.4 + UNIT[u.kind].rad || (dx * dir.x + dz * dir.z) / (d || 1) < .5) continue; g.damage(u, 24, me); const k = u.kind === 'warden' ? 2 : 12; u.kx += dx / (d || 1) * k; u.kz += dz / (d || 1) * k; any = true; }
@@ -49,20 +64,20 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
     g.fireCd = gun.cd / fireRate(g, me); g.ammo--; flash.visible = true; flash.rotation.z = R(0, 3); const mul = mulOf(g, me);
     const muzzle = V3(); flash.getWorldPosition(muzzle);
     if (heavy) {
-      g.recoil = 1; g.pitch = Math.min(1.45, g.pitch + .03); g.kick += .024; g.shake = Math.min(1, g.shake + .35); sfx.scatter(); const pay = g.payback; g.payback = 0; g.bloom = 1; if (pay > .3) { g.shake = 1; sfx.clang(); g.hud.damage(V3().copy(eye).addScaledVector(dir, 3), 'PAYBACK!', 'crit'); } let hits = 0, total = 0, last: Unit | Building | null = null, crit = false;
+      const crit = gun.crit ?? 1.5, c0 = cone(g); g.recoil = 1; punch(g); g.shake = Math.min(1, g.shake + .35); sfx.scatter(); const pay = g.payback; g.payback = 0; g.bloom = 1; if (pay > .3) { g.shake = 1; sfx.clang(); g.hud.damage(V3().copy(eye).addScaledVector(dir, 3), 'PAYBACK!', 'crit'); } let hits = 0, total = 0, last: Unit | Building | null = null, weak = false;
       g.quiet = true;
       for (let i = 0; i < 9; i++) {
-        const d = V3().copy(dir); d.x += R(-.075, .075); d.y += R(-.05, .05); d.z += R(-.075, .075); d.normalize();
+        const d = spreadDir(dir, c0, V3());   // each pellet somewhere in the cone (src/gunplay.ts)
         let hit = g.ray(eye, d, 34, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 3))) hit = g.ray(eye, d, 34, foeOf(me.team), me);
         const dist = hit ? hit.dist : 34, end = V3().copy(eye).addScaledVector(d, dist); if (i % 2 === 0) g.tracer(muzzle, end);
         const fall = dist < 10 ? 1 : Math.max(.3, 1 - (dist - 10) / 24), tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
-        if (tgt) { const dm = (hit!.head ? 9 : 6) * fall * mul * (1 + pay * .8) + tagBonus(tgt, 'plated', 6 / 9) * mul; total += dm; hits++; last = tgt; crit = crit || !!hit!.head; g.fx.aim(end, d); g.damage(tgt, dm, me); hobble(g, me, tgt); if (!isUnit(tgt) && i % 3 === 0) g.fx.surface(end, d, g.surfOf(tgt), .8); } else g.impact(eye, d, hit, end, 6 * fall * mul);
+        if (tgt) { const dm = 6 * (hit!.head ? crit : 1) * fall * mul * (1 + pay * .8) + tagBonus(tgt, 'plated', 6 / 9) * mul; total += dm; hits++; last = tgt; weak = weak || !!hit!.head; g.fx.aim(end, d); g.damage(tgt, dm, me, !!hit!.head); hobble(g, me, tgt); if (!isUnit(tgt) && i % 3 === 0) g.fx.surface(end, d, g.surfOf(tgt), .8); } else g.impact(eye, d, hit, end, 6 * fall * mul);
       }
       g.quiet = false;
-      if (last) { g.hud.hitmark(crit); sfx.hit(); g.hud.damage(V3(last.pos.x, (isUnit(last) ? UNIT[last.kind].headY : last.h * .6) + .4, last.pos.z), String(Math.round(total)), hits >= 7 ? 'crit' : ''); }
+      if (last) { g.hud.hitmark(weak); sfx.hit(); g.hud.damage(V3(last.pos.x, (isUnit(last) ? UNIT[last.kind].headY : last.h * .6) + .4, last.pos.z), String(Math.round(total)), hits >= 7 ? 'crit' : ''); }
     } else {
-      const long = me.kind === 'longshot'; g.recoil = Math.min(1, g.recoil + (long ? 1 : .35)); { const k = S.kick * (1 - g.ads * .5); g.pitch = Math.min(1.45, g.pitch + k); g.kick += k * .8; g.yaw += R(-.0025, .0025); } g.shake = Math.min(1, g.shake + (long ? .4 : .1)); { const low = Math.max(0, 1 - g.ammo / Math.max(1, gun.mag / 4)); long ? sfx.sniper() : me.kind === 'patch' ? sfx.pistol(low) : sfx.rifle(low); }
-      const sp = S.sp * (1 - g.ads * S.adsK) * (me.moving ? 1.6 : 1) * (1 + g.bloom * (long ? 0 : 1.2)), d = V3().copy(dir); g.bloom = Math.min(1, g.bloom + (long ? 1 : me.kind === 'patch' ? .2 : .1)); d.x += R(-sp, sp); d.y += R(-sp, sp); d.z += R(-sp, sp); d.normalize();
+      const long = me.kind === 'longshot'; g.recoil = Math.min(1, g.recoil + (long ? 1 : .35)); const c0 = cone(g); punch(g); /* the shot goes where the gun points now; then the pattern lifts it (src/gunplay.ts) */ g.shake = Math.min(1, g.shake + (long ? .4 : .1)); { const low = Math.max(0, 1 - g.ammo / Math.max(1, gun.mag / 4)); long ? sfx.sniper() : me.kind === 'patch' ? sfx.pistol(low) : sfx.rifle(low); }
+      const d = spreadDir(dir, c0, V3());
       let hit = g.ray(eye, d, 150, -1, me);
       // A Patch's rivets mend whoever they hit on their own side.
       if (me.kind === 'patch' && hit?.unit && isOwn(hit.unit.team, me.team) && hit.dist < 60) {
@@ -73,22 +88,23 @@ export function updateGun(g: Game, dt: number, P: Set<string>, eye: THREE.Vector
       if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 3))) hit = g.ray(eye, d, 150, foeOf(me.team), me);
       const dist = hit ? hit.dist : 150, end = V3().copy(eye).addScaledVector(d, dist);
       // The Long Rifle goes through: up to two more bodies behind the first, each for a little less.
-      if (long && hit?.unit && isFoe(hit.unit.team, me.team)) { let from = hit.unit, at = dist, n = 1, fall = .7; for (let i = 0; i < 2; i++) { const h2 = g.ray(V3().copy(eye).addScaledVector(d, at + .4), d, 60, foeOf(me.team), from); if (!h2?.unit || !isFoe(h2.unit.team, me.team)) break; g.damage(h2.unit, S.body * mul * fall * reachK(me.kind, at + h2.dist), me); at += .4 + h2.dist; from = h2.unit; fall *= .7; n++; } if (n > 1) { end.copy(eye).addScaledVector(d, at); g.hud.streak(n > 2 ? 'TRIPLE THREAD!' : 'THREADED!'); sfx.crit(); } }
+      if (long && hit?.unit && isFoe(hit.unit.team, me.team)) { let from = hit.unit, at = dist, n = 1, fall = .7; for (let i = 0; i < 2; i++) { const h2 = g.ray(V3().copy(eye).addScaledVector(d, at + .4), d, 60, foeOf(me.team), from); if (!h2?.unit || !isFoe(h2.unit.team, me.team)) break; g.damage(h2.unit, S.body * mul * fall * reachK(me.kind, at + h2.dist, upK(g, me, h2.unit.pos.x, h2.unit.pos.z, h2.unit.pos.y)), me); at += .4 + h2.dist; from = h2.unit; fall *= .7; n++; } if (n > 1) { end.copy(eye).addScaledVector(d, at); g.hud.streak(n > 2 ? 'TRIPLE THREAD!' : 'THREADED!'); sfx.crit(); } }
       g.tracer(muzzle, end, tracerMat, long ? .14 : .07);
-      const rk = reachK(me.kind, dist);
+      const rk = reachK(me.kind, dist, upK(g, me, end.x, end.z, hit?.unit ? hit.unit.pos.y : hit?.b ? hit.b.pos.y : undefined));
       if (hit?.unit && isFoe(hit.unit.team, me.team) && rk > 0) { g.fx.aim(end, d); g.damage(hit.unit, (hit.head ? S.head : S.body) * mul * rk, me, !!hit.head); hit.head ? sfx.crit() : sfx.hit(); g.hud.hitmark(!!hit.head); }
       else if (hit?.b && isFoe(hit.b.team, me.team) && rk > 0) { g.damage(hit.b, S.bld * mul * rk, me); g.hud.hitmark(false); g.fx.surface(end, d, g.surfOf(hit.b)); }
       else g.impact(eye, d, hit, end, S.bld * mul);
-      const f = g.bits.find(x => x.t <= 0); if (f) { f.m.material = M.spark; f.m.position.copy(muzzle).addScaledVector(dir, -.5); f.v.set(-Math.cos(g.yaw) * 2.5 + R(-.5, .5), 2.5, Math.sin(g.yaw) * 2.5 + R(-.5, .5)); f.m.scale.set(.03, .03, .07); f.spin = 20; f.t = .8; f.m.visible = true; }
+      R(-.5, .5); R(-.5, .5);   // two draws the old glowing case used (the brass is src/shotfx.ts's now): kept so a recorded shot sequence runs on the same dice
     }
   }
 }
 export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vector3, dir: THREE.Vector3, gun: Weapon) {
   const me = g.me!, vm = g.vm.cannon; abilityKeys(g, P, eye, dir, null); vm.userData.flash.visible = vm.userData.flashL.visible = false;
   if (P.has('KeyC')) { if (g.nadeCd <= 0) { g.nadeCd = g.upOf(me.team).servo ? 6 : 10; stomp(g, me); } else sfx.deny(); }
-  if (P.has('Mouse2')) {
-    // Right click: both barrels lob a shell that bursts where it lands.
-    if (g.salvoCd <= 0) { g.salvoCd = 7; g.recoil = 1; g.kick += .03; g.shake = 1; g.bloom = 1; sfx.cannon(); sfx.boom(.35); const rx = Math.cos(g.yaw), rz = -Math.sin(g.yaw); for (const sd of [-1, 1]) { const v = V3().copy(dir).multiplyScalar(30); v.x += rx * sd * 1.3; v.z += rz * sd * 1.3; v.y += 3.2; g.shoot(V3(eye.x + dir.x * 1.6 + rx * sd * .9, eye.y - .5, eye.z + dir.z * 1.6 + rz * sd * .9), v, me.team, 70, true, me); } vm.userData.flash.visible = vm.userData.flashL.visible = true; }
+  // Right button: held, the arc guide shows where both shells will land; let go and both barrels lob a shell that bursts where it lands. A press that is not held fires at once.
+  const salvoGo = (g.salvoHold && !g.rmb) || (P.has('Mouse2') && !g.rmb); g.salvoHold = g.rmb && g.salvoCd <= 0;
+  if (salvoGo) {
+    if (g.salvoCd <= 0) { g.salvoCd = 7; g.recoil = 1; g.kick += .03; g.shake = 1; g.bloom = 1; sfx.cannon(); sfx.boom(.35); for (const q of salvoThrow(V3, eye, dir, g.yaw)) g.shoot(q.from, q.v, me.team, 70, true, me); /* the shells the arc guide shows (src/arc.ts) */ vm.userData.flash.visible = vm.userData.flashL.visible = true; }
     else sfx.deny();
   }
   if (g.reloadT > 0) { g.reloadT -= dt; if (g.reloadT <= 0) g.ammo = gun.mag; return; }
@@ -96,14 +112,14 @@ export function updateCannon(g: Game, dt: number, P: Set<string>, eye: THREE.Vec
   if (g.lmb && g.fireCd <= 0 && g.ammo > 0) {
     g.fireCd = gun.cd; g.ammo--; g.side = -g.side; const flash = g.side > 0 ? vm.userData.flash : vm.userData.flashL; flash.visible = true; flash.rotation.z = R(0, 3);
     const mul = mulOf(g, me), muzzle = V3(); flash.getWorldPosition(muzzle);
-    g.recoil = 1; g.pitch = Math.min(1.45, g.pitch + .012); g.kick += .01; g.shake = Math.min(1, g.shake + .22); g.bloom = Math.min(1, g.bloom + .3); sfx.cannon();
-    const sp = .012, d = V3().copy(dir); d.x += R(-sp, sp); d.y += R(-sp, sp); d.z += R(-sp, sp); d.normalize();
+    const c0 = cone(g); g.recoil = 1; punch(g); g.shake = Math.min(1, g.shake + .22); g.bloom = Math.min(1, g.bloom + .3); sfx.cannon();
+    const d = spreadDir(dir, c0, V3());
     let hit = g.ray(eye, d, 140, -1, me); if (hit && ((hit.unit && isOwn(hit.unit.team, me.team)) || (hit.b && isOwn(hit.b.team, me.team) && hit.dist < 4))) hit = g.ray(eye, d, 140, foeOf(me.team), me);
     let dist = hit ? hit.dist : 140; if (!hit && d.y < 0) dist = Math.min(dist, -eye.y / d.y);
-    const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, .16);
+    const end = V3().copy(eye).addScaledVector(d, dist); g.tracer(muzzle, end, tracerMat, drivenW('gantry') || .16); if (dist < 139) DRIVEN_HOOK.impact?.(g, 'gantry', end, d, !hit ? 'dirt' : hit.b ? g.surfOf(hit.b) : 'metal');   // the autocannon's own round (src/loot/gunfx.ts)
     const tgt = hit && (hit.unit && isFoe(hit.unit.team, me.team) ? hit.unit : hit.b && isFoe(hit.b.team, me.team) ? hit.b : null);
-    const rk = reachK(me.kind, dist);
-    if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, (hit!.head ? 34 : 22) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }
+    const rk = reachK(me.kind, dist, upK(g, me, end.x, end.z, tgt ? tgt.pos.y : undefined));
+    if (tgt && rk > 0) { g.fx.aim(end, d); g.damage(tgt, 22 * (hit!.head ? gun.crit ?? 1.5 : 1) * mul * rk, me, !!hit!.head); g.hud.hitmark(!!hit!.head); hit!.head ? sfx.crit() : sfx.hit(); }
     if (hit?.prop) g.damageProp(hit.prop, 22 * mul, me, end);
     if (dist < 139) g.burst(end, 14 * mul, 3.2, me, tgt);
   }
@@ -135,15 +151,15 @@ export function aiSoldier(g: Game, u: Unit, dt: number) {
     if (d > range) g.moveTo(u, t.pos.x, t.pos.z, dt, 1, heavy ? 1.15 : 1);
     else if (u.cd <= 0) {
       const mul = mulOf(g, u), a = V3(u.pos.x + Math.sin(u.yaw) * 1.1, 1.0, u.pos.z + Math.cos(u.yaw) * 1.1); u.swing = 1; u.flashT = .07;
-      if (big) { u.cd = .8 + R(0, .15); a.y = 2.3; const b = V3(t.pos.x + R(-.8, .8), isB ? ty : .3, t.pos.z + R(-.8, .8)); g.tracer(a, b, tracerMat, .16); sfx.blast(g.vol(u.pos) * .6); g.damage(t, (isB ? 16 : 12) * mul, u); g.burst(b, 12 * mul, 3.2, u, t); if (g.time > u.dashCd && !isB && d < 6) { u.dashCd = g.time + (up.servo ? 7 : 12); stomp(g, u); } }
-      else if (heavy) { u.cd = 1.05 + R(0, .2); let dm = 0; for (let i = 0; i < 5; i++) { const hit = isB || Math.random() < .7; if (hit) dm += isB ? 4 : 6; if (i % 2 === 0) g.tracer(a, V3(t.pos.x + R(-1, 1), ty + R(-.6, .6), t.pos.z + R(-1, 1))); } sfx.blast(g.vol(u.pos) * .5); g.damage(t, (dm + tagBonus(t, 'plated', 6)) * mul, u); hobble(g, u, t); }
-      else if (long) { u.cd = 1.7 + R(0, .3); const hit = isB || Math.random() < (d < 12 ? .4 : .85), b = V3(t.pos.x, ty + .3, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(0, 1.5), R(-1.5, 1.5))); g.tracer(a, b, tracerMat, .13); sfx.blast(g.vol(u.pos) * .5); if (hit) g.damage(t, (isB ? 18 : 52) * mul * (glass ? 1.15 : 1), u); }
-      else if (doc) { u.cd = .55 + R(0, .1); const hit = isB || Math.random() < .6, b = V3(t.pos.x, ty, t.pos.z); g.tracer(a, b); sfx.shot(g.vol(u.pos) * .35); if (hit) g.damage(t, 5 * mul, u); }
+      if (big) { u.cd = .8 + R(0, .15); a.y = 2.3; const b = V3(t.pos.x + R(-.8, .8), isB ? ty : .3, t.pos.z + R(-.8, .8)); g.tracer(a, b, tracerMat, .16); sfx.blast(g.vol(u.pos, 120) * .6); g.damage(t, (isB ? 16 : 12) * mul, u); g.burst(b, 12 * mul, 3.2, u, t); if (g.time > u.dashCd && !isB && d < 6) { u.dashCd = g.time + (up.servo ? 7 : 12); stomp(g, u); } }
+      else if (heavy) { u.cd = 1.05 + R(0, .2); let dm = 0; for (let i = 0; i < 5; i++) { const hit = isB || Math.random() < .7; if (hit) dm += isB ? 4 : 6; if (i % 2 === 0) g.tracer(a, V3(t.pos.x + R(-1, 1), ty + R(-.6, .6), t.pos.z + R(-1, 1))); } sfx.blast(g.vol(u.pos, 120) * .5); g.damage(t, (dm + tagBonus(t, 'plated', 6)) * mul, u); hobble(g, u, t); }
+      else if (long) { u.cd = 1.7 + R(0, .3); const hit = isB || Math.random() < (d < 12 ? .4 : .85), b = V3(t.pos.x, ty + .3, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(0, 1.5), R(-1.5, 1.5))); g.tracer(a, b, tracerMat, .13); sfx.blast(g.vol(u.pos, 120) * .5); if (hit) g.damage(t, (isB ? 18 : 52) * mul * (glass ? 1.15 : 1), u); }
+      else if (doc) { u.cd = .55 + R(0, .1); const hit = isB || Math.random() < .6, b = V3(t.pos.x, ty, t.pos.z); g.tracer(a, b); sfx.shot(g.vol(u.pos, 120) * .35); if (hit) g.damage(t, 5 * mul, u); }
       else if (!isB && d > 9 && d < 24 && g.time > u.dashCd && g.units.filter(o => o.alive && isEnemy(o.team, u.team) && Math.abs(o.pos.x - t.pos.x) < 4.5 && Math.abs(o.pos.z - t.pos.z) < 4.5).length >= 3) {
         // three or more bunched up: a Linesman lobs a grenade into the middle of them
         u.dashCd = g.time + (up.frag ? 9 : 15); u.cd = .7; const hs = Math.max(8, Math.min(19, d * 1.05)), v = V3((t.pos.x - u.pos.x) / d * hs, 4.5, (t.pos.z - u.pos.z) / d * hs); g.shoot(V3(u.pos.x, 1.5, u.pos.z).addScaledVector(v, .04), v, u.team, 60, true, u); if (g.vol(u.pos) > .3) sfx.throw();
       }
-      else { u.cd = .38 + R(0, .08); const hit = isB || Math.random() < .7, b = V3(t.pos.x, ty, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(-.5, 1.5), R(-1.5, 1.5))); g.tracer(a, b); sfx.shot(g.vol(u.pos) * .5); if (hit) g.damage(t, (isB ? 5 : 8) * mul, u); }
+      else { u.cd = .38 + R(0, .08); const hit = isB || Math.random() < .7, b = V3(t.pos.x, ty, t.pos.z); if (!hit) b.add(TMP.set(R(-1.5, 1.5), R(-.5, 1.5), R(-1.5, 1.5))); g.tracer(a, b); sfx.shot(g.vol(u.pos, 120) * .5); if (hit) g.damage(t, (isB ? 5 : 8) * mul, u); }
       if (boosted(g, u, 'ot')) u.cd /= fireRate(g, u);
     }
     return;
@@ -179,12 +195,12 @@ defineBuildings({
   bunkhouse: { sideDoor: true },
   watchpost: { tick(g, b, dt) {
     b.cd -= dt; let tgt: Unit | null = null, bd = g.upOf(b.team).post ? 42 : 34; for (const o of g.units) { if (!o.alive || !isEnemy(o.team, b.team) || !sees(b.team, b.pos.y, o.pos.x, o.pos.z, o.pos.y) /* terrain (J): not up a cliff out of sight */) continue; const d = o.pos.distanceTo(b.pos); if (d < bd) { bd = d; tgt = o; } }
-    if (tgt) { const gun = b.obj.userData.gun; gun.rotation.y = Math.atan2(tgt.pos.x - b.pos.x, tgt.pos.z - b.pos.z) - b.obj.rotation.y; if (b.cd <= 0) { b.cd = g.upOf(b.team).post ? .3 : .45; const a = V3(b.pos.x, 6, b.pos.z), e = V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z); g.tracer(a, e, tracerMat, .1); sfx.turret(g.vol(b.pos) * .6); g.damage(tgt, 10 * g.gunMul(b.team), b); } }
+    if (tgt) { const gun = b.obj.userData.gun; gun.rotation.y = Math.atan2(tgt.pos.x - b.pos.x, tgt.pos.z - b.pos.z) - b.obj.rotation.y; if (b.cd <= 0) { b.cd = g.upOf(b.team).post ? .3 : .45; const a = V3(b.pos.x, 6, b.pos.z), e = V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z); g.tracer(a, e, tracerMat, .1); sfx.turret(g.vol(b.pos, 120) * .6); g.damage(tgt, 10 * g.gunMul(b.team), b); } }
   } },
   headframe: { tick(g, b, dt) {
     // The night watchman on the Headframe: a slow rivet gun, so two raiders cannot empty the pit while the squad is away.
     b.cd -= dt; if (b.cd <= 0) { b.cd = .8; let tgt: Unit | null = null, bd = 20; for (const o of g.units) { if (!o.alive || !isEnemy(o.team, b.team) || !sees(b.team, b.pos.y, o.pos.x, o.pos.z, o.pos.y) /* terrain (J): not up a cliff out of sight */) continue; const d = o.pos.distanceTo(b.pos); if (d < bd) { bd = d; tgt = o; } }
-      if (tgt) { g.tracer(V3(b.pos.x, b.h + .6, b.pos.z), V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z), tracerMat, .08); sfx.turret(g.vol(b.pos) * .4); g.damage(tgt, 9 * g.gunMul(b.team), b); } else b.cd = .3; }
+      if (tgt) { g.tracer(V3(b.pos.x, b.h + .6, b.pos.z), V3(tgt.pos.x, UNIT[tgt.kind].bodyY, tgt.pos.z), tracerMat, .08); sfx.turret(g.vol(b.pos, 120) * .4); g.damage(tgt, 9 * g.gunMul(b.team), b); } else b.cd = .3; }
   } },
 });
 

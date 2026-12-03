@@ -14,8 +14,12 @@ import { DIFFS, SIDE, setMap, setSidesCode, setTeamGame, fac, validMap, rollMap 
 import { planTeams, multi, isFriend, type TeamPlan } from '../src/core/sides';
 import { WIRE } from '../src/netgame';
 import { dropped } from '../src/net-arms';
+import { REWOUND } from '../src/rewind';
 import { Match, Seat, Replay, playBack, cleanRules, type Rules } from '../src/match';
 import { RankStore, Queue, RANKED_MAPS } from './ranked';
+import { Racks, rackMsg, type Held } from './racks';
+import { pickBring, addItem, takeOff, scrap as scrapItem, gunId } from '../src/loot/rack';
+import type { GunRule } from '../src/loot/play';
 import { usePlan, parsePlan, checkPlan, planMap } from '../src/mapcode';
 void noHud; void noPipe;   // the shim's stand-ins: importing it is what matters, it gives the game a page to call into
 
@@ -41,10 +45,10 @@ const pagePath = [join(here, 'index.html'), join(here, '..', 'dist', 'index.html
 let page = pagePath ? readFileSync(pagePath) : Buffer.from('Ore Else server is running, but the game page was not built. Run npm run build.');
 
 /** A connection. In a lobby `team` is the side they will play, or -1 to watch. */
-interface Player extends Seat { ready: boolean; ws: WebSocket; lobby: Lobby | null; alive: boolean }
+interface Player extends Seat { ready: boolean; ws: WebSocket; lobby: Lobby | null; alive: boolean; /** The delay this connection last said it measured (ms, src/netping.ts). */ ping?: number; /** The rack this connection's name keeps on the server (server/racks.ts), once its key checked out. */ held?: Held | null }
 /** A ranked lobby: made by the queue for two players, started at once, rated at the end. */
 interface RankedGame { home: string; out: string; keys: Record<string, string>; done: boolean; /** Players whose connection dropped, by name: when they lose the match if they have not come back (ms). */ away: Record<string, number> }
-interface Lobby { /** Custom-game rules (start ore and Flux, speed), or null for the usual. */ rules: Rules | null; /** Ticks owed to a match running faster than normal. */ carry: number; ranked?: RankedGame; /** A made map's code (mapcode.ts), or '' for the map as it comes. */ plan: string; /** A team game or free-for-all (see TeamPlan); unset for a one-on-one. */ mt?: TeamPlan | null; code: string; host: number; map: number; diff: number; /** Who holds each end, as a match code: yard faction * 3 + outpost faction (see setSidesCode). 1 and 2 are Ironhold against the Veyl or the Gloam. */ out: number; players: Player[]; match: Match | null; /** Sides of players who dropped out of the running match, by name, so a Veyl player who reconnects sings for the Veyl again. */ gone: Record<string, number> }
+interface Lobby { /** Custom-game rules (start ore and Flux, speed), or null for the usual. */ rules: Rules | null; /** Brought guns: in an unranked versus match, whether players bring two from their racks (the host's switch, off unless set). */ guns?: boolean; /** Ticks owed to a match running faster than normal. */ carry: number; ranked?: RankedGame; /** A made map's code (mapcode.ts), or '' for the map as it comes. */ plan: string; /** A team game or free-for-all (see TeamPlan); unset for a one-on-one. */ mt?: TeamPlan | null; code: string; host: number; map: number; diff: number; /** Who holds each end, as a match code: yard faction * 3 + outpost faction (see setSidesCode). 1 and 2 are Ironhold against the Veyl or the Gloam. */ out: number; players: Player[]; match: Match | null; /** Sides of players who dropped out of the running match, by name, so a Veyl player who reconnects sings for the Veyl again. */ gone: Record<string, number> }
 const lobbies = new Map<string, Lobby>(); let nextPid = 1;
 const send = (p: Player, o: any) => { if (p.ws.readyState === 1) p.ws.send(typeof o === 'string' ? o : JSON.stringify(o)); };
 const say = (s: Seat, o: any) => send(s as Player, o);
@@ -53,7 +57,7 @@ const playing = (l: Lobby) => l.players.filter(p => p.team >= 0), watching = (l:
 /** Puts this lobby's map, ends and sides into the shared rules (one server runs many matches; a running match does this itself, see Match.run). */
 function use(l: Lobby) { usePlan(l.plan || null); setMap(l.map); setSidesCode(l.out); setTeamGame(l.mt || null); }
 function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; for (;;) { let c = ''; for (let i = 0; i < 5; i++) c += A[Math.floor(Math.random() * A.length)]; if (!lobbies.has(c)) return c; } }
-function tell(l: Lobby) { for (const p of l.players) send(p, { t: 'lobby', code: l.code, you: p.id, host: l.host, map: l.map, diff: l.diff, out: l.out, plan: l.plan, mt: l.mt || null, rules: l.rules, ranked: l.ranked ? 1 : 0, state: l.match ? 'play' : 'lobby', players: l.players.map(x => ({ id: x.id, name: x.name, ready: x.ready, team: x.team })) }); }
+function tell(l: Lobby) { for (const p of l.players) send(p, { t: 'lobby', code: l.code, you: p.id, host: l.host, map: l.map, diff: l.diff, out: l.out, plan: l.plan, mt: l.mt || null, rules: l.rules, guns: l.guns ? 1 : 0, ranked: l.ranked ? 1 : 0, state: l.match ? 'play' : 'lobby', players: l.players.map(x => ({ id: x.id, name: x.name, ready: x.ready, team: x.team })) }); }
 
 // ---------------------------------------------------------------- replays
 // Kept in memory (the last 40), and written to REPLAY_DIR as <id>.json.gz when that is set.
@@ -84,16 +88,31 @@ function leave(p: Player, quit = false) {
   if (l.host === p.id) l.host = playing(l)[0].id;
   tell(l);
 }
+/** What racked guns may do in this lobby's match: none in from the rack in ranked or in a versus match with Brought guns off; two each in
+ *  co-op (every player on one side, or on friendly sides) and in versus with the switch on. Enforced in the match (src/loot/play.ts). */
+function gunRule(l: Lobby): GunRule {
+  if (l.ranked) return 'ranked'; use(l); const P = playing(l); const versus = P.some(a => P.some(b => a.team !== b.team && !isFriend(a.team, b.team)));
+  return versus && !l.guns ? 'off' : 'bring';
+}
+/** The guns a player brings in (their rack's bring list), when the rule lets them. */
+const bringOf = (p: Player, rule: GunRule) => rule === 'bring' && p.held ? p.held.save.rack.bring.map(id => p.held!.save.rack.items.find(x => x.id === id)).filter(Boolean).map(x => ({ id: x!.id, code: x!.code })) : [];
+/** The match's line to the racks the server keeps: what is on a player's rack, and what the rack at the barracks changed. */
+const matchRacks = { list: (s: Seat) => (s as Player).held?.save.rack.items ?? null, changed(s: Seat, op: 'put' | 'take' | 'scrap', code: number, id: string) {
+  const p = s as Player, h = p.held; if (!h) return; const now = Date.now();
+  const res = h.save.change(r => op === 'put' ? (id ? { ok: true, rack: r } as const : addItem(r, { code, id: gunId(code, now, r.items.length, p.id), at: now, from: 'online' }, now)) : op === 'take' ? takeOff(r, id, now) : scrapItem(r, id, now));
+  if (!res.ok) console.warn('rack change refused', op, (res as any).why); send(p, { t: 'rack', rack: rackMsg(h.save.rack) }); } };
 function begin(l: Lobby) {
   l.map = rollMap(l.map);   // a Vast map is turned a new way for every match, so nobody knows where the far base is
   l.gone = {};
   l.carry = 0;
-  l.match = new Match({ map: l.map, plan: l.plan || '', diff: l.diff, out: l.out, mt: l.mt || null, rules: l.rules, seed: (Math.random() * 2 ** 32) >>> 0, clock: Date.now() }, [...l.players], say, BUILD);
+  const guns = gunRule(l); for (const p of l.players) p.bring = p.team >= 0 ? bringOf(p, guns) : [];
+  l.match = new Match({ map: l.map, plan: l.plan || '', diff: l.diff, out: l.out, mt: l.mt || null, rules: l.rules, guns, seed: (Math.random() * 2 ** 32) >>> 0, clock: Date.now(), cover: l.rules?.cover === false ? 0 : 1 }, [...l.players], say, BUILD);
+  l.match.racks = matchRacks;
   if (TEST_TRUCE) l.match.g.truce = true;
   tell(l);
 }
 /** A player arrives while the match is running: a late start, coming back after a dropped connection, or somebody come to watch. */
-function joinLive(l: Lobby, p: Player) { l.players.push(p); p.lobby = l; p.ready = true; l.match!.join(p); tell(l); }
+function joinLive(l: Lobby, p: Player) { l.players.push(p); p.lobby = l; p.ready = true; p.bring = p.team >= 0 ? bringOf(p, l.match!.setup.guns || 'bring') : []; l.match!.join(p); tell(l); }
 function step(l: Lobby) {
   const m = l.match!;
   if (m.step()) {
@@ -116,6 +135,17 @@ setInterval(() => { for (const l of lobbies.values()) { if (l.match) { try { l.c
 // ---------------------------------------------------------------- ranked play
 const AWAY_MS = +(process.env.RANK_AWAY_MS || 30000);
 const store = new RankStore(process.env.RANK_FILE || ''), queue = new Queue<Player>();
+// ---------------------------------------------------------------- the racks (server/racks.ts)
+const racks = new Racks(process.env.RACK_DIR || '');
+/** Opens the rack a name keeps, if the key checks out (the ranked key for a ranked name), and sends it: null when none is kept yet, so the
+ *  browser sends its own once ('rackup'). A wrong key: no rack for this connection, and the browser is told why. */
+async function bindRack(p: Player, name: string, key: unknown) {
+  const k = String(key || '').slice(0, 64), rk = store.get(name) ? store.claim(name, k).ok : undefined;
+  try { const c = await racks.claim(name, k, rk); if (p.name !== name) return;
+    if (!c.ok) { p.held = null; send(p, { t: 'rack', rack: null, err: (c as { why: string }).why }); return; }
+    p.held = c.held; send(p, { t: 'rack', rack: c.held.fresh ? null : rackMsg(c.held.save.rack), fresh: c.held.fresh ? 1 : 0, key: c.key, name });
+  } catch (e) { console.error('could not open a rack', e); }
+}
 /** Starts a ranked match for two players the queue paired. Who holds which end is a coin toss; each plays the faction they asked for. */
 function rankedMatch(a: Player, af: number, ak: string, b: Player, bf: number, bk: string) {
   if (Math.random() < .5) [a, af, ak, b, bf, bk] = [b, bf, bk, a, af, ak];
@@ -138,7 +168,7 @@ function onQueue(p: Player, m: any) {
   if (p.lobby && p.lobby.match && !p.lobby.ranked?.done) { send(p, { t: 'err', msg: 'Finish or leave this match first.' }); return; }
   const name = cleanName(m.name), key = String(m.key || '').slice(0, 64), fac = [0, 1, 2].includes(m.fac) ? m.fac : 0, c = store.claim(name, key);
   if (!c.ok) { send(p, { t: 'err', msg: `Somebody already plays ranked as ${name}. Pick another name, or play from the browser you played ranked on before.` }); return; }
-  p.name = name;
+  p.name = name; void bindRack(p, name, c.key || key);
   // Back from a dropped connection: straight back into the ranked match they were in.
   for (const l of lobbies.values()) if (l.ranked && l.match && !l.ranked.done && l.ranked.away[name] !== undefined && l.ranked.keys[name] === (c.key || key)) {
     delete l.ranked.away[name]; if (p.lobby) leave(p); p.team = name === l.ranked.home ? SIDE.home : SIDE.out; delete l.gone[name]; joinLive(l, p); return;
@@ -168,7 +198,7 @@ const http = createServer((req, res) => {
   const [url, qs] = (req.url || '/').split('?');
   if (url === '/leaderboard') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(boardPage()); return; }
   if (url === '/leaderboard.json') { const name = new URLSearchParams(qs || '').get('name'); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ ...store.info(), top: store.board(100), me: name ? store.me(cleanName(name)) : null, waiting: queue.list.length })); return; }
-  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nbuild ${BUILD}`); return; }
+  if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`ok ${lobbies.size} lobbies\ndropped hit claims: ${JSON.stringify(dropped)}\nrewound hit claims: ${JSON.stringify(REWOUND)}\nbuild ${BUILD}`); return; }
   // Replays: /replays lists them, newest first; /replays/<id> is the file, as gzipped JSON.
   if (url === '/replays') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' }); res.end(JSON.stringify([...replays.values()].map(r => r.info).reverse())); return; }
   { const m = /^\/replays\/([\w-]{1,60})$/.exec(url); if (m) { const r = replays.get(m[1]); if (!r) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('No replay with that name. The server keeps the last 40.'); return; }
@@ -189,11 +219,16 @@ wss.on('connection', ws => {
     let m: any; try { m = JSON.parse(String(raw)); } catch (e) { return; } if (!m || typeof m !== 'object') return;
     const l = p.lobby;
     if (m.t === 'in') { if (l && l.match && p.team >= 0 && p.inbox.length < 30) p.inbox.push(m); return; }
+    // A delay question (src/netping.ts): answered at once with each lobby player's last told delay, outside the match's ticks.
+    if (m.t === 'pi') { const ms = +m.ms; if (isFinite(ms) && ms >= 0) p.ping = Math.min(9999, Math.round(ms)); const pp: Record<number, number> = {}; if (l) for (const x of l.players) if (x.ping !== undefined) pp[x.id] = x.ping; send(p, { t: 'po', n: m.n | 0, pp }); return; }
     if (m.t === 'queue') { onQueue(p, m); return; }
     if (m.t === 'unqueue') { if (queue.drop(p)) send(p, { t: 'queued', off: 1 }); return; }
+    // The rack: a first-time import of the browser's own, and the two guns to bring. Neither touches a running match.
+    if (m.t === 'rackup') { const h = p.held; if (!h) return; void racks.take(h, m.rack).then(why => send(p, why ? { t: 'rack', rack: h.fresh ? null : rackMsg(h.save.rack), refused: why } : { t: 'rack', rack: rackMsg(h.save.rack), took: 1 })); return; }
+    if (m.t === 'bring') { const h = p.held; if (!h || !Array.isArray(m.ids)) return; const res = h.save.change(r => pickBring(r, m.ids.filter((x: any) => typeof x === 'string').slice(0, 8))); send(p, { t: 'rack', rack: rackMsg(h.save.rack), ...(res.ok ? {} : { refused: (res as any).why }) }); return; }
     if (m.t === 'create') {
       if (l) leave(p); if (lobbies.size >= MAX_LOBBIES) { send(p, { t: 'err', msg: 'The server is full. Try again in a few minutes.' }); return; }
-      p.name = cleanName(m.name); p.ready = false; p.team = 0; const nl: Lobby = { code: newCode(), host: p.id, map: 0, plan: '', diff: 1, out: 1, players: [p], match: null, gone: {}, rules: null, carry: 0 }; lobbies.set(nl.code, nl); p.lobby = nl; tell(nl);
+      p.name = cleanName(m.name); void bindRack(p, p.name, m.key); p.ready = false; p.team = 0; const nl: Lobby = { code: newCode(), host: p.id, map: 0, plan: '', diff: 1, out: 1, players: [p], match: null, gone: {}, rules: null, carry: 0 }; lobbies.set(nl.code, nl); p.lobby = nl; tell(nl);
     } else if (m.t === 'join') {
       if (l) leave(p); const jl = lobbies.get(String(m.code || '').toUpperCase().trim());
       if (!jl) { send(p, { t: 'err', msg: 'No lobby with that code. Check the five letters.' }); return; }
@@ -201,7 +236,7 @@ wss.on('connection', ws => {
       if (watch ? watching(jl).length >= MAX_WATCHERS : playing(jl).length >= (jl.mt ? MAX_TEAM_PLAYERS : MAX_PLAYERS)) { send(p, { t: 'err', msg: watch ? 'That lobby has as many people watching as it can take.' : 'That lobby is full. You can still join it to watch.' }); return; }
       // A ranked match takes no new players: only the two it was made for, coming back (with their key), and people watching.
       if (jl.ranked && !watch) { const n = cleanName(m.name); if (!jl.match || jl.ranked.done || jl.ranked.away[n] === undefined || jl.ranked.keys[n] !== String(m.key || '')) { send(p, { t: 'err', msg: 'That is a ranked match. If it is yours, open Ranked and press Find a match to get back in. Anyone can join it to watch.' }); return; } delete jl.ranked.away[n]; }
-      queue.drop(p); p.name = cleanName(m.name); use(jl); p.team = watch ? -1 : SIDE.home;
+      queue.drop(p); p.name = cleanName(m.name); if (p.held?.name !== p.name) void bindRack(p, p.name, m.key); use(jl); p.team = watch ? -1 : SIDE.home;
       if (jl.match) { if (!watch && jl.gone[p.name] !== undefined) p.team = jl.gone[p.name]; delete jl.gone[p.name]; joinLive(jl, p); return; }
       p.ready = false; jl.players.push(p); p.lobby = jl; tell(jl);
     } else if (!l) return;
@@ -219,7 +254,7 @@ wss.on('connection', ws => {
     }
     else if (m.t === 'set' && l.host === p.id && !l.match) { if (m.rules !== undefined) l.rules = m.rules === null ? null : cleanRules(m.rules, l.rules); if (validMap(m.map)) { l.map = m.map % 100; l.plan = ''; }
       // A made map: only one that passes the fairness check is taken. The check lays the map out, so the plan is put away again after.
-      if (typeof m.plan === 'string') { const P = parsePlan(m.plan); if (P && checkPlan(P).ok) { l.plan = m.plan; l.map = planMap(P); } else send(p, { t: 'err', msg: 'That made map did not pass the fairness check.' }); usePlan(null); } if (m.diff >= 0 && m.diff < DIFFS.length) l.diff = m.diff | 0; if (Number.isInteger(m.out) && m.out >= 0 && m.out < 9) { const [, O0] = setSidesCode(l.out); l.out = m.out; const [H1, O1] = setSidesCode(l.out); for (const x of l.players) if (x.team >= 0) x.team = x.team === O0 ? O1 : H1; }
+      if (typeof m.plan === 'string') { const P = parsePlan(m.plan); if (P && checkPlan(P).ok) { l.plan = m.plan; l.map = planMap(P); } else send(p, { t: 'err', msg: 'That made map did not pass the fairness check.' }); usePlan(null); } if (m.diff >= 0 && m.diff < DIFFS.length) l.diff = m.diff | 0; if (typeof m.guns === 'boolean') l.guns = m.guns; if (Number.isInteger(m.out) && m.out >= 0 && m.out < 9) { const [, O0] = setSidesCode(l.out); l.out = m.out; const [H1, O1] = setSidesCode(l.out); for (const x of l.players) if (x.team >= 0) x.team = x.team === O0 ? O1 : H1; }
       // A team game: a plan that holds, or null for a one-on-one again. Anyone whose start went away goes to the yard.
       if (m.mt !== undefined && (m.mt === null || planTeams(m.mt))) { l.mt = m.mt; if (l.mt) { const t = planTeams(l.mt)!; l.out = fac(t.home) * 3 + fac(t.out); } use(l); const ok = l.mt ? planTeams(l.mt)!.teams : [SIDE.home, SIDE.out]; for (const x of l.players) if (x.team >= 0 && !ok.includes(x.team)) x.team = SIDE.home; }
       tell(l); }

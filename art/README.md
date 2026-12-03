@@ -11,7 +11,7 @@ the Blender setup) and saved to `assets/mesh/`. This page is the hand-off betwee
 | `<kind>.bin` | Near model, the full sculpt, drawn under about 40 m | about 18k triangles a man-sized figure |
 | `<kind>.mid.bin` | Middle model, drawn from about 40 to 120 m | about 4k triangles; a building about a quarter of near |
 | `<kind>.far.bin` | Command-view model, drawn past 120 m and in the command view | about 600 triangles; a building about 1k |
-| `<kind>.webp` | A figure's painted picture (`art/kit/bake.py`) | 768 to 1536 px square |
+| `<kind>.webp` | A figure's painted picture (`art/kit/bake.py`, then repainted clean and bright by `art/kit/clean.py`) | 768 to 1536 px square |
 | `<kind>.wear.webp` | A building's wear picture laid over its skins | |
 | `<kind>.top.webp` | Optional: the kind seen straight down, for the full map | 128 px square |
 
@@ -28,6 +28,17 @@ Rules:
   the game renders a top picture from the far model at start. A level you supply wins; a lower-detail rebuild from the cached field
   (`Figure(detail=...)`) looks better than decimation.
 - A kind with a different shape in another state (a dug-in Gloam, a sieged walker) is its own kind: `<kind>dug.bin` and so on.
+
+## Repainting a figure without its sculpt
+
+`art/kit/clean.py` repaints a figure's picture from the shipped files alone, in about six seconds, with numpy, scipy and pillow (no
+Blender, no sculpt caches). It takes each part back to its skin's own colour, keeps the pen strokes and painted markings, turns wide
+pools of baked black into a deep step of the part's colour, and fills the gaps between the pieces of the picture. Run it from `art/`:
+`python -m kit.clean <kind>` (no kinds: every painted figure). Its colours are the `PALETTE` table and its strength the dials at the
+top of the file. `art/kit/peek.py <kind> <picture...> out.jpg` draws the figure wearing each picture at four sizes on sunlit sand and
+on shadow, in half a minute, to judge a repaint before any browser capture. `art/kit/refit.py` is the reader and writer of the model
+files both use. A figure baked new by `bake.py` should have its first paint committed before `clean.py` is run on it (see
+`first_paint` in clean.py), so a later run starts from the same picture.
 
 ## How the page gets them
 

@@ -122,7 +122,7 @@ void main(){ vUv=uv*uRep;
   vO=position*length(mm[0].xyz); vOn=normal; vec4 w=mm*vec4(position,1.); vW=w.xyz; vec4 mv=viewMatrix*w; vP=mv.xyz; vWn=normalize(mat3(mm)*normal); vN=normalize(mat3(viewMatrix)*vWn); vL=(viewMatrix*vec4(uL,0.)).xyz; gl_Position=projectionMatrix*mv; }`;
 const TOON_FS = `precision highp float;
 uniform vec3 uColor,uFog; uniform sampler2D uMap,uShadow; uniform mat4 uShadowMat; uniform float uEmis,uOpacity,uHatch,uFogK,uFlat,uPx,uShadowTex,uGrit,uShine,uKey,uFogD,uMist,uCloudK,uCloudTh,uRimK; uniform vec2 uCloudO; uniform vec3 uRimC;
-uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uBody; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
+uniform vec3 uSunT,uAmbT,uFogS; uniform vec4 uBody,uBody2,uSty,uSty2,uStyB; uniform vec4 uPLp[8]; uniform vec3 uPLc[8]; uniform int uPLn;
 varying vec3 vN,vL,vP,vW,vWn,vO,vOn; varying vec2 vUv; varying float vEm,vSh,vCav;
 #ifdef WEAR
 uniform sampler2D uWear; varying vec2 vUv2;
@@ -163,15 +163,17 @@ vec3 groundAt(vec2 p){
   vec3 c=mix(mix(mix(sand,earth,eM),deep,dM),pale,pM); float ink=0.;
   // a pen line round each patch, lifted off the page here and there
   float brk=smoothstep(.36,.5,vnoise(p*.21+9.));
-  ink=max(ink,(1.-smoothstep(.05,.05+fw,abs(n1-.55)/a1*fw))*brk*clamp(.1/fw,0.,1.));
-  ink=max(ink,(1.-smoothstep(.03,.03+fw,abs(dr-.74)/a2*fw))*(1.-brk)*(1.-eM)*.5*clamp(.06/fw,0.,1.));
+  // style: uSty2.z clears the ground of its small marks (strokes, ripples, pebbles, cracks, tread) and keeps the big patches of colour
+  float cln=uSty2.z;
+  ink=max(ink,(1.-smoothstep(.05,.05+fw,abs(n1-.55)/a1*fw))*brk*clamp(.1/fw,0.,1.)*(1.-.45*cln));
+  ink=max(ink,(1.-smoothstep(.03,.03+fw,abs(dr-.74)/a2*fw))*(1.-brk)*(1.-eM)*.5*clamp(.06/fw,0.,1.)*(1.-cln));
   // each darker patch sits a little proud of the sand: a shaded lip inside its edge, scribbled in, and a bleached line outside it
   float dM1=(n1-.55)/a1*fw*1.4, lip=(1.-smoothstep(0.,.5,dM1))*step(0.,dM1)*brk;
-  c=mix(c,deep*.9,lip*.55); c=mix(c,pale,(1.-smoothstep(0.,.1+fw,-dM1))*step(dM1,0.)*(1.-brk)*.5*clamp(.2/fw,0.,1.));
+  c=mix(c,deep*.9,lip*.55*(1.-.6*cln)); c=mix(c,pale,(1.-smoothstep(0.,.1+fw,-dM1))*step(dM1,0.)*(1.-brk)*.5*clamp(.2/fw,0.,1.));
   // dry-brush scribble: bunches of short slanted strokes, as an inker roughs in dirt. Far off they settle into a flat tone.
   { vec2 pw2=p+(vec2(vnoise(p*.7+5.),vnoise(p*.7+25.))-.5)*.5; float hv=(pw2.x+pw2.y*.8)/.2, hu=pw2.x*.8-pw2.y, bun=smoothstep(.6,.66,vnoise(p*.42+41.)+lip*.3), near=clamp((.04-lod)/.02,0.,1.);
     float st=(1.-smoothstep(.06,.06+fw/.2,abs(fract(hv)-.5)))*smoothstep(.52,.6,vnoise(vec2(hu*3.6,floor(hv)*3.7)));
-    ink=max(ink,st*bun*near*.42*clamp(.03/fw,0.,1.)); c*=1.-bun*(1.-near)*.05; }
+    ink=max(ink,st*bun*near*.42*clamp(.03/fw,0.,1.)*(1.-cln)); c*=1.-bun*(1.-near)*.05*(1.-cln); }
   // the road: packed earth, ragged at the edges, two ruts with tread marks
   // (there can be several: the nearest one is the one drawn here)
   vec2 ad=vec2(1.,0.); float along=0., side=0., rd=1e5;
@@ -182,24 +184,24 @@ vec3 groundAt(vec2 p){
   vec3 rc=mix(vec3(.62,.39,.27),vec3(.5,.29,.21),rut*.8); rc=mix(rc,rc*1.12,smoothstep(.5,.7,vnoise(p*vec2(.9,.9)+ad*along*.2)));
   c=mix(c,rc,rm);
   ink*=1.-rm;
-  ink=max(ink,rm*rut*(1.-smoothstep(.03,.03+fw,abs(fract(along/.52+side*.35)-.5)*.52))*.5*smoothstep(.42,.58,vnoise(vec2(along*.5,side*2.)+70.))*clamp((.09-lod)/.05,0.,1.));
+  ink=max(ink,rm*rut*(1.-smoothstep(.03,.03+fw,abs(fract(along/.52+side*.35)-.5)*.52))*.5*smoothstep(.42,.58,vnoise(vec2(along*.5,side*2.)+70.))*clamp((.09-lod)/.05,0.,1.)*(1.-cln));
   ink=max(ink,(1.-smoothstep(.055,.055+fw,abs(rd-re)))*smoothstep(.38,.52,vnoise(p*.3+4.))*clamp(.11/fw,0.,1.)*step(.5,uRoadW));
   // cracked plates inside the darker earth
-  float cm=eM*(1.-rm)*smoothstep(.46,.6,vnoise(p*.07+21.))*clamp((.16-lod)/.08,0.,1.);
+  float cm=eM*(1.-rm)*smoothstep(.46,.6,vnoise(p*.07+21.))*clamp((.16-lod)/.08,0.,1.)*(1.-.8*cln);
   if(cm>.01){ vec2 v=crackle(p*.4+(vnoise(p*.9)-.5)*.5); float d=v.x/.4, cw=.02+.03*v.y;
     c=mix(c,c*(.88+.22*v.y),cm); ink=max(ink,(1.-smoothstep(cw,cw+fw,d))*cm*clamp(cw*2.5/fw,0.,1.)); }
   // wind ripples, pencilled across the open sand in bunches
-  float rf=clamp((.06-lod)/.03,0.,1.)*(1.-eM)*(1.-rm);
+  float rf=clamp((.06-lod)/.03,0.,1.)*(1.-eM)*(1.-rm)*(1.-cln);
   if(rf>.01){ float rv=p.x*.42+p.y*.9+(vnoise(p*.35+13.)-.5)*3.2, rl=abs(fract(rv/1.6)-.5)*1.6;
     ink=max(ink,(1.-smoothstep(.016,.016+fw,rl))*rf*smoothstep(.55,.68,vnoise(p*vec2(.18,.5)+33.))*.45*clamp(.03/fw,0.,1.)); }
   // pebbles
-  float pf=clamp((.07-lod)/.035,0.,1.);
+  float pf=clamp((.07-lod)/.035,0.,1.)*(1.-cln);
   if(pf>.01){ vec2 q=p*1.15, ci=floor(q), hh=h2(ci); float on=step(.66,hash(ci+5.));
     vec2 dd=(fract(q)-(.22+.56*hh))*vec2(1.,1.4+hh.x)/1.15; float r=length(dd), rad=.03+.065*hh.y;
     float sr=length(dd-vec2(.5,-.5)*rad); c=mix(c,deep*.72,(1.-smoothstep(rad*.95-fw*.5,rad*.95+fw*.5,sr))*pf*on*.8);
     c=mix(c,hh.x>.5?pale*1.04:earth*.92,(1.-smoothstep(rad-fw*.5,rad+fw*.5,r))*pf*on);
     ink=max(ink,(1.-smoothstep(.014,.014+fw,abs(r-rad)))*pf*on*clamp(.03/fw,0.,1.)*(.35+.65*smoothstep(-.2,.6,dd.x-dd.y)/1.)); }
-  c*=(.97+.06*vnoise(p*3.1))*(.91+.18*vnoise(p*.011+5.));
+  c*=mix((.97+.06*vnoise(p*3.1)),1.,cln)*(.91+.18*vnoise(p*.011+5.));
   return mix(c,inkc,ink*.78);
 }
 #endif
@@ -215,20 +217,21 @@ vec3 cliffAt(vec3 w, vec3 wn){
   // the line along the top of each bed, lifted here and there, and a finer seam inside it
   float lw=.045+.05*r1, d=min(f,1.-f)*4.2;
   ink=max(ink,(1.-smoothstep(lw,lw+fy,d))*smoothstep(.22,.34,vnoise(vec2(u*.11,id*5.3)))*clamp(lw*3./fy,.25,1.));
-  ink=max(ink,(1.-smoothstep(.022,.022+fy,abs(f-(.3+.4*r2))*4.2))*smoothstep(.5,.6,vnoise(vec2(u*.2,id*3.1+40.)))*.7*clamp(.07/fy,0.,1.));
+  float cln=uSty2.z;   // style: fewer small marks on the rock, the beds and their lines kept
+  ink=max(ink,(1.-smoothstep(.022,.022+fy,abs(f-(.3+.4*r2))*4.2))*smoothstep(.5,.6,vnoise(vec2(u*.2,id*3.1+40.)))*.7*clamp(.07/fy,0.,1.)*(1.-cln));
   // under a ledge: a band of shade with slanted strokes
   float led=smoothstep(.66,.98,f)*step(.42,hash(vec2(id+1.,5.)));
   col*=1.-led*.2;
   { float hv=(u+w.y*.8)/.42, st=(1.-smoothstep(.09,.09+fm/.42,abs(fract(hv)-.5)))*smoothstep(.35,.5,vnoise(vec2((u-w.y)*1.3,floor(hv)*2.3)));
-    ink=max(ink,st*led*.6*clamp(.05/fm,0.,1.)); col*=1.-led*.1*(1.-clamp(.05/fm,0.,1.)); }
+    ink=max(ink,st*led*.6*clamp(.05/fm,0.,1.)*(1.-cln)); col*=1.-led*.1*(1.-clamp(.05/fm,0.,1.)); }
   // cracks that run down through one bed
   { float cu=floor((u+id*2.6)/7.), cx=(hash(vec2(cu,id))*.6+.2)*7., du=abs(mod(u+id*2.6,7.)-cx+(vnoise(vec2(w.y*.7,cu))-.5)*.9);
     float on=step(.5,hash(vec2(cu,id+11.)))*smoothstep(0.,.12,f)*smoothstep(0.,.3,1.-f), cw=.035+.03*r2;
-    ink=max(ink,(1.-smoothstep(cw,cw+fu,du))*on*clamp(cw*3./fu,0.,1.));
+    ink=max(ink,(1.-smoothstep(cw,cw+fu,du))*on*clamp(cw*3./fu,0.,1.)*(1.-.7*cln));
     // a chip of shade on one side of the crack
     col*=1.-on*.14*(1.-smoothstep(0.,.5,mod(u+id*2.6,7.)-cx))*step(cx,mod(u+id*2.6,7.)); }
   // weather: grain, and long stains running down
-  col*=(.93+.14*vnoise(vec2(u*.9,w.y*2.4)))*(.9+.2*vnoise(vec2(u*.45,w.y*.05)+3.));
+  col*=mix((.93+.14*vnoise(vec2(u*.9,w.y*2.4))),1.,cln*.7)*(.9+.2*vnoise(vec2(u*.45,w.y*.05)+3.));
   col=mix(col,vec3(.86,.62,.42)*(.95+.1*vnoise(w.xz*1.3)),smoothstep(.55,.75,wn.y));
   return mix(col,inkc,ink*.85*(.4+.6*far));
 }
@@ -282,6 +285,14 @@ void main(){
 #else
   vec3 base=uColor*texture2D(uMap,vUv).rgb;
 #endif
+#ifdef BODY
+  // sharp: far off, a body's paint settles to its broad colours (a coarser copy of its picture, uBody2.y from uBody2.z to uBody2.w
+  // metres), the way a painter blocks in a distant figure, instead of fine marks shrinking into speckle.
+  { float fl=uBody2.y*smoothstep(uBody2.z,uBody2.w,length(vP)); if(fl>0.) base=mix(base,uColor*texture2D(uMap,vUv,2.5).rgb,fl); }
+  // style: a figure's paint as broad flat colour (uSty.x) and richer colour (uSty.w)
+  if(uSty.x>0.) base=mix(base,uColor*texture2D(uMap,vUv,3.).rgb,uSty.x);
+  { float lu=dot(base,vec3(.3,.59,.11)); base=clamp(mix(vec3(lu),base,1.+uSty.w),0.,1.); }
+#endif
 #ifdef WEAR
   // A building's own picture of wear lies over its tiled skin: mid grey leaves the skin alone. Whatever glows shows through it.
   { vec3 wr=texture2D(uWear,vUv2).rgb*2.-1.; base*=max(vec3(.3),1.+wr*2.6*(1.-min(1.,uEmis+vEm))); }   // the wear is painted gently and laid on firmly
@@ -310,7 +321,9 @@ void main(){
   // it a soldier under a mesa's shadow was a black shape on violet ground. Its drawn hatching and spotted blacks ease off by as much,
   // and past uBody.y metres the hatching goes altogether (uBody.z where it is gone): at that size strokes are only speckle.
   float bdD=length(vP), bdFar=smoothstep(uBody.y,uBody.z,bdD);
-  shc=mix(shc,base*vec3(.6,.57,.74)+vec3(.012,.01,.03),uBody.x); deep*=1.-uBody.x*.85;
+  // uBody2.x warms that fill toward the light thrown up off the sand, so a body in shadow keeps its own colour and does not
+  // take the same violet as the shadowed ground it stands on.
+  shc=mix(shc,base*mix(vec3(.6,.57,.74),vec3(.7,.62,.58),uBody2.x)+vec3(.012,.01,.03),uBody.x); deep*=1.-uBody.x*.85;
 #endif
   vec3 col=mix(shc,base*vec3(.8,.75,.8),lit);
   col=mix(col,base,smoothstep(.3,.36,t)*lit);
@@ -337,7 +350,11 @@ void main(){
     col+=smoothstep(.3,.62,sp)*lit*shn*uGrit*(1.-uFlat)*(base*.45+vec3(.3,.28,.22)); }
   // A sculpted model says where it tucks in and where it stands proud. Tucks take the dark an inker lays into a fold, down to a
   // near-black line at the bottom of the crease, and proud edges catch a little light.
-  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6);
+  float cavK=1.;
+#ifdef BODY
+  cavK=1.-uSty.y*.8;
+#endif
+  col=mix(col,col*vec3(.46,.4,.54)+vec3(.008,.005,.016),smoothstep(.06,.8,vCav)*.82*cavK); col=mix(col,vec3(.05,.04,.075),smoothstep(.72,.97,vCav)*.6);
   col=mix(col,min(base*1.22+vec3(.07,.06,.04),vec3(1.)),smoothstep(.2,.85,-vCav)*.4*lit);
   // Shading strokes are drawn on the thing, not on the screen, so they stay put when it or you move. They are laid out in its own
   // space on whichever side faces most squarely, and step down a size with distance so they stay about nine pixels apart.
@@ -354,18 +371,42 @@ void main(){
   float cst=smoothstep(-.03,.03,t)*(1.-smoothstep(.3,.7,sh))*ky;
   float hatch=term*l1*.62+deep*(l1*.5+l2*.5)+cst*l1*.2;
 #ifdef BODY
-  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch*(1.-uBody.x*.45)*(1.-bdFar));
+  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch*(1.-uBody.x*.45)*(1.-bdFar)*(1.-uSty.y));
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk*(1.-uBody.x));
 #else
-  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch);
+  col=mix(col,col*.4,clamp(hatch,0.,1.)*uHatch*(1.-uStyB.z));
   // and where a form turns right away from the sun the inker fills it in: a pool of near black, as comics spot their blacks
   col=mix(col,col*.34+vec3(.012,.008,.03),(1.-smoothstep(-.86,-.78,t))*uHatch*(1.-uFlat)*dk);
 #endif
   float fres=1.-max(dot(n,normalize(-vP)),0.);
   col=mix(col,min(base*1.22+vec3(.1,.09,.06),vec3(1.)),smoothstep(.7,.78,fres)*lit*.45*(1.-uFlat)*uHatch);
-  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4; col+=rim*vec3(.45,.6,.95);
+  float rim=pow(1.-max(dot(n,normalize(-vP)),0.),3.)*(1.-lit)*.4;
+#ifdef BODY
+  col+=rim*mix(vec3(.45,.6,.95),vec3(.9,.72,.5),uBody2.x*.6);
+#else
+  col+=rim*vec3(.45,.6,.95);
+#endif
   // The hour: whatever the key light reaches takes its colour, and the shade takes the colour of the sky that fills it.
-  { float wl=lit/(lit+.3*(1.-lit)); col*=mix(uAmbT,uSunT,wl); }
+  { float wl=lit/(lit+.3*(1.-lit)); vec3 amb=uAmbT;
+#ifdef BODY
+    amb=mix(amb,vec3(dot(amb,vec3(.3,.59,.11))),uBody2.x*.7);   // sharp: see uBody2.x above
+#endif
+    col*=mix(amb,uSunT,wl); }
+#ifdef BODY
+  // style: clean cel shading (uSty.y): two flat tones split at the shadow line, the shade tone uSty2.x of the paint, one hard glint,
+  // and creases kept as a thin dark line. uSty.z: a bright edge light all round the figure, whatever the sun does.
+  if(uSty.y>0.){ float cl=smoothstep(.45,.55,lit); vec3 ag=mix(uAmbT,vec3(dot(uAmbT,vec3(.3,.59,.11))),.6);
+    vec3 c1=base*uSunT*uSty2.y, c0=base*vec3(1.,.95,1.12)*uSty2.x*ag;
+    float gl=smoothstep(.55,.6,pow(max(dot(n,normalize(normalize(vL)+normalize(-vP))),0.),20.))*cl;
+    vec3 cc=mix(c0,c1,cl)+gl*.22; cc=mix(cc,cc*.3,smoothstep(.7,.95,vCav)*.75);
+    col=mix(col,cc,uSty.y); }
+  col+=uSty.z*smoothstep(.55,.85,fres)*vec3(1.,.95,.86)*(.55+.45*lit);
+#else
+#ifndef VM
+  // style: the world behind the figures steps back: less colour (uStyB.x) and less contrast (uStyB.y), toward a warm middle tone
+  { float lu=dot(col,vec3(.3,.59,.11)); col=mix(col,vec3(lu)*vec3(1.05,1.,.93),uStyB.x); col=mix(col,vec3(.6,.53,.47),uStyB.y); }
+#endif
+#endif
 #if !defined(GROUND)&&!defined(CLIFF)&&!defined(BLOOM)
   // A low sun, or the planet at night, catches the edge of whatever turns toward it: a hard bright line down one side, as a comic backlights a figure.
   { vec3 Lr=normalize(vL); col+=smoothstep(.58,.66,fres)*smoothstep(-.45,.2,dot(n,Lr))*smoothstep(.1,.5,sh)*(1.+1.8*max(0.,dot(normalize(vP),Lr)))*uRimK*uRimC*(base*.5+.32)*(1.-uFlat); }
@@ -387,6 +428,9 @@ void main(){
   float d=length(vP); vec3 fc=mix(uFog,uFogS,pow(max(dot(vP/d,normalize(vL)),0.),3.));
   float e0=exp(-.16*max(cameraPosition.y,0.)), e1=exp(-.16*max(vW.y,0.)), dy=vW.y-cameraPosition.y, hk=abs(dy)<.05?e0:(e0-e1)/(.16*dy);
   float od=isOrthographic?d*uFogK*min(uFogD,1.3):d*(uFogK*uFogD+uMist*hk*step(1e-6,uFogK));
+#ifndef BODY
+  od*=1.+uStyB.w;   // style: more air in front of the world, none in front of the figures
+#endif
   col=mix(col,fc,(1.-exp(-od))*.92*(1.-em*.6));
 #endif
 #ifdef BLOOM
@@ -400,7 +444,9 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 
 // Uniforms shared by every toon material so the shadow map and pixel scale update in one place.
 export const SHARED = { uShadow: { value: WHITE as THREE.Texture }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex: { value: 1 / 2048 }, uPx: { value: 1 }, uL: { value: LIGHT }, uFog: { value: FOG }, uGrit: { value: 1 },
   uCloudK: { value: 0 }, uCloudTh: { value: .55 }, uCloudO: { value: new THREE.Vector2() }, uRimK: { value: 0 }, uRimC: { value: V3(1, 1, 1) }, uFogS: { value: FOGS }, uSunT: { value: V3(1, 1, 1) }, uAmbT: { value: V3(1, 1, 1) }, uKey: { value: 1 }, uFogD: { value: 1 }, uMist: { value: 0 }, uPLp: { value: LAMP_P }, uPLc: { value: LAMP_C }, uPLn: LAMP_N,
-  /** sharp: how bodies are lit (x fill on the shade side, y and z the metres over which their shading strokes go). See SHARP. */ uBody: { value: new THREE.Vector4(.85, 7, 18, .78) } };
+  /** sharp: how bodies are lit (x fill on the shade side, y and z the metres over which their shading strokes go). See SHARP. */ uBody: { value: new THREE.Vector4(.85, 7, 18, .78) },
+  /** sharp: x warms a body's shade, y how far its paint settles to broad colours, between z and w metres. See SHARP. */ uBody2: { value: new THREE.Vector4(0, 0, 20, 40) },
+  uSty: { value: new THREE.Vector4(0, 0, 0, 0) }, uSty2: { value: new THREE.Vector4(.5, .95, 0, 0) }, uStyB: { value: new THREE.Vector4(0, 0, 0, 0) } };
 if (LAMPS !== 8) throw new Error('the toon shader is written for eight lamps');
 export interface ToonOpts { color?: string; emis?: number; hatch?: number; fog?: number; flat?: number; rx?: number; ry?: number; side?: THREE.Side; ground?: boolean; cliff?: boolean; bloom?: boolean; /** 0 is chalk, 1 is polished metal. */ shine?: number }
 export function T(map?: THREE.Texture | null, o: ToonOpts = {}) {
@@ -517,12 +563,12 @@ export function makeCone() {
   const m = new THREE.Mesh(coneGeo, coneMat); m.frustumCulled = true; m.renderOrder = 4; setLayer(m, L_FX); return m;
 }
 /** What the sky reads each frame. The far air is shared with everything else, so the land fades into the sky's own horizon. */
-const SKYU = { uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 } };
+const SKYU = { uClean: { value: 0 }, uSunD: { value: SUNDIR }, uKeyD: { value: KEYDIR }, uTop: { value: V3() }, uMid: { value: V3() }, uCloud: { value: V3(1, 1, 1) }, uDisc: { value: V3(1, 1, 1) }, uStars: { value: 0 }, uCover: { value: .5 }, uTime: { value: 0 } };
 export function makeSky() {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPx: SHARED.uPx, uFog: SHARED.uFog, uFogS: SHARED.uFogS, ...SKYU }, side: THREE.BackSide, depthWrite: false,
     vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform float uPx,uStars,uCover,uTime; ${NOISE}
+    fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uSunD,uKeyD,uTop,uMid,uFog,uFogS,uCloud,uDisc; uniform float uPx,uStars,uCover,uTime,uClean; ${NOISE}
     void main(){ vec3 d=normalize(vD); float h=d.y;
       float t=h+(vnoise(d.xz*5.+d.y*3.)-.5)*.05; t=floor(t*14.)/14.;
       float sd=dot(d,normalize(uSunD)), kd=pow(max(dot(d,normalize(uKeyD)),0.),3.);
@@ -538,7 +584,7 @@ export function makeSky() {
       float disc=smoothstep(.9965,.9972,sd), halo=smoothstep(.985,.9855,sd);
       col=mix(col,uDisc,halo*.35); col=mix(col,min(uDisc*1.08,vec3(1.)),disc);
       vec2 q=gl_FragCoord.xy/uPx/8.; q.x+=mod(floor(q.y),2.)*.5; float dt=length(fract(q)-.5);
-      col=mix(col,col*.84,step(dt,.36*(1.-clamp(h*3.2,0.,1.))));
+      col=mix(col,col*.84,step(dt,.36*(1.-clamp(h*3.2,0.,1.)))*(1.-uClean));   // style: uClean takes the dot screen off
       vec2 sv=vec2(atan(d.z,d.x)*150.,h*240.), sg=floor(sv); float st=hash(sg), sr=length(fract(sv)-.5);
       col=mix(col,vec3(1.,.95,.85),step(.988,st)*(1.-smoothstep(.1+.25*fract(st*77.),.16+.3*fract(st*77.),sr))*uStars*smoothstep(.06,.3,h)*(.6+.4*sin(uTime*(1.5+st*40.)+st*90.))*(1.-smoothstep(th,th+.02,c)*band));
       if(h<0.) col=hor;
@@ -677,8 +723,21 @@ void main(){ vec2 st=(uSunUV-vUv)*uLen/12., p=vUv+st*fract(52.9829189*fract(dot(
  *  sharpen: how hard the finished picture is crispened (0 off). grain: the paper grain and the dark corners, as a share of what they were.
  *  wobble: how far the ink line wanders off the edge it draws, as a share of what it was (it left the line fuzzy against the colour).
  *  inkFar: the distance in metres by which the fine lines inside things are gone (the outside line of a thing is kept).
+ *  warm: how far a body's shade is warmed toward light off the sand, away from the violet of the shadowed ground (0 off).
+ *  flat, flat0, flat1: how far a body's paint settles to its broad colours with distance, from flat0 to flat1 metres (0 off).
  *  Tests and benches reach this as globalThis.__oreSharp; it is read every frame. */
-export const SHARP = { fill: .85, sun: .78, hatch0: 7, hatch1: 18, sharpen: .3, grain: .3, wobble: .35, inkFar: 34 };
+/** The art style: clean cel (thread "Make models sharp and readable like Borderlands", Mat 2026-12-03: "Clean cel is the direction,
+ *  make it less cluttered feeling but still beautiful"). Figures are lit in two clean tones of broad colour; the world keeps its colour
+ *  and warm light but loses its small marks, so the eye goes to the figures.
+ *  fig: [broad colour from a coarser copy of the figure's picture, two-tone cel shading, edge light all round, extra colour]
+ *  fig2: [the shade tone as a share of the paint, the sunlit tone as a share of the paint, clear the world's small marks (ground
+ *        strokes, ripples, pebbles, cracks, rock seams and grain, the sky's dot screen), unused]
+ *  back: [less colour in the world, less contrast in the world, no pen hatching on the world, more air in front of it]
+ *  All for show. Read every frame; benches reach it as globalThis.__oreStyle. */
+export const STYLE = { fig: [1, 1, 0, .25], fig2: [.58, .95, 1, 0], back: [.1, .08, 1, .15],
+  apply() { SHARED.uSty.value.fromArray(STYLE.fig); SHARED.uSty2.value.fromArray(STYLE.fig2); SHARED.uStyB.value.fromArray(STYLE.back); SKYU.uClean.value = STYLE.fig2[2]; } };
+(globalThis as any).__oreStyle = STYLE;
+export const SHARP = { fill: .85, sun: .78, hatch0: 7, hatch1: 18, sharpen: .3, grain: 0, wobble: .35, inkFar: 34, warm: 0, flat: 0, flat0: 20, flat1: 40 };
 (globalThis as any).__oreSharp = SHARP;
 const SUNV = new THREE.Vector3();
 /** How far the view is up in the air, for the drawing rules that change from high up: 0 at head height, 1 from 54 m up. */
@@ -819,7 +878,7 @@ export class Pipeline {
     cam.layers.set(0); cam.layers.enable(L_VM); scene.overrideMaterial = this.normalMat;
     r.setRenderTarget(this.rtN); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null;
 
-    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uSh.value.set(SHARP.sharpen, SHARP.grain, SHARP.wobble, SHARP.inkFar); SHARED.uBody.value.set(SHARP.fill, SHARP.hatch0, SHARP.hatch1, SHARP.sun); u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
+    const u = this.postMat.uniforms; u.uOrtho.value = (cam as any).isOrthographicCamera ? 1 : 0; u.uSh.value.set(SHARP.sharpen, SHARP.grain, SHARP.wobble, SHARP.inkFar); SHARED.uBody.value.set(SHARP.fill, SHARP.hatch0, SHARP.hatch1, SHARP.sun); SHARED.uBody2.value.set(SHARP.warm, SHARP.flat, SHARP.flat0, SHARP.flat1); STYLE.apply(); u.uProj.value = cam.projectionMatrix.elements[5]; u.uBold.value = this.bold; u.uFarInk.value = this.farInk >= 0 ? this.farInk : farInkOf(cam); FOG_SHEET.dim.value = u.uFarInk.value * u.uNight.value; u.uAO.value = this.ao; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uSat.value = this.sat; u.uFlash.value = this.flashShown(); u.uStatic.value = this.static; u.uTime.value = this.time;
     SUNV.copy(LIGHT).transformDirection(cam.matrixWorldInverse); u.uSun.value.set(SUNV.x, SUNV.y); if (u.uSun.value.lengthSq() < 1e-4) u.uSun.value.set(0, 1); u.uSun.value.normalize();
     SHARED.uGrit.value = this.grit; u.uGlow.value = this.glow * .9 * ENV.glow; SKYU.uTime.value = this.time; SHARED.uCloudO.value.set(this.time * .011 * (1 + ENV.wind * .6), this.time * .004);
     if (this.glow > 0) { const [a, b] = this.rtG, g = this.glowMat, bl = this.blurMat;
